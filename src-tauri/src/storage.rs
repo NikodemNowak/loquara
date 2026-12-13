@@ -168,7 +168,10 @@ impl Storage {
 
     fn migrate(&self) -> Result<(), StorageError> {
         self.connection()?.execute_batch(
-            "PRAGMA foreign_keys = ON;
+            "PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = NORMAL;
+             PRAGMA busy_timeout = 5000;
+             PRAGMA foreign_keys = ON;
              CREATE TABLE IF NOT EXISTS schema_version (
                version INTEGER NOT NULL
              );
@@ -192,6 +195,7 @@ impl Storage {
              );
              CREATE INDEX IF NOT EXISTS history_created_at ON history(created_at DESC);
              CREATE INDEX IF NOT EXISTS history_status ON history(status);
+             CREATE INDEX IF NOT EXISTS history_status_created_at ON history(status, created_at DESC, id DESC);
              CREATE TABLE IF NOT EXISTS vocabulary (
                id INTEGER PRIMARY KEY AUTOINCREMENT,
                term TEXT NOT NULL COLLATE NOCASE UNIQUE,
@@ -384,23 +388,49 @@ impl Storage {
         raw.map(RawRecording::try_into).transpose()
     }
 
-    pub fn list_history(&self, query: &HistoryQuery) -> Result<Vec<Recording>, StorageError> {
-        let search = query
-            .search
-            .as_ref()
-            .map(|value| format!("%{}%", value.trim()))
-            .unwrap_or_else(|| "%".into());
-        let status = query.status.map(RecordingStatus::as_str);
+    pub fn latest_completed_recording(&self) -> Result<Option<Recording>, StorageError> {
         let connection = self.connection()?;
         let mut statement = connection.prepare(
             "SELECT id, created_at, duration_ms, status, text, model, audio_path, source_app, error, peaks
              FROM history
-             WHERE (?1 IS NULL OR status=?1) AND COALESCE(text,'') LIKE ?2
-             ORDER BY created_at DESC, id DESC",
+             WHERE status='completed'
+             ORDER BY created_at DESC, id DESC
+             LIMIT 1",
         )?;
-        let raw = statement
-            .query_map(params![status, search], raw_recording)?
-            .collect::<Result<Vec<_>, _>>()?;
+        let raw = statement.query_row([], raw_recording).optional()?;
+        raw.map(RawRecording::try_into).transpose()
+    }
+
+    pub fn list_history(&self, query: &HistoryQuery) -> Result<Vec<Recording>, StorageError> {
+        let search = query
+            .search
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(|value| format!("%{value}%"));
+        let status = query.status.map(RecordingStatus::as_str);
+        let connection = self.connection()?;
+        let raw = if let Some(pattern) = search {
+            let mut statement = connection.prepare(
+                "SELECT id, created_at, duration_ms, status, text, model, audio_path, source_app, error, peaks
+                 FROM history
+                 WHERE (?1 IS NULL OR status=?1) AND COALESCE(text,'') LIKE ?2
+                 ORDER BY created_at DESC, id DESC",
+            )?;
+            statement
+                .query_map(params![status, pattern], raw_recording)?
+                .collect::<Result<Vec<_>, _>>()?
+        } else {
+            let mut statement = connection.prepare(
+                "SELECT id, created_at, duration_ms, status, text, model, audio_path, source_app, error, peaks
+                 FROM history
+                 WHERE (?1 IS NULL OR status=?1)
+                 ORDER BY created_at DESC, id DESC",
+            )?;
+            statement
+                .query_map(params![status], raw_recording)?
+                .collect::<Result<Vec<_>, _>>()?
+        };
         raw.into_iter().map(TryInto::try_into).collect()
     }
 
@@ -832,20 +862,24 @@ pub fn finish_transcript(text: &str, vocabulary: &Vocabulary) -> String {
 }
 
 fn clean(text: &str, vocabulary: &Vocabulary) -> String {
-    let whitespace = Regex::new(r"\s+").expect("static whitespace regex is valid");
+    static WHITESPACE: std::sync::LazyLock<Regex> =
+        std::sync::LazyLock::new(|| Regex::new(r"\s+").expect("static whitespace regex is valid"));
     // Only a mark that closes the word before it is pulled in: ".env" or
     // ":root" after a space is a token of its own, not stray punctuation.
-    let punctuation = Regex::new(r"\s+([,.;:!?])([^\p{L}\p{N}/\\_]|$)")
-        .expect("static punctuation regex is valid");
-    let processed = whitespace.replace_all(text.trim(), " ");
+    static PUNCTUATION: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+        Regex::new(r"\s+([,.;:!?])([^\p{L}\p{N}/\\_]|$)")
+            .expect("static punctuation regex is valid")
+    });
+    let processed = WHITESPACE.replace_all(text.trim(), " ");
     let processed = vocabulary.apply(&processed);
-    punctuation.replace_all(&processed, "$1$2").into_owned()
+    PUNCTUATION.replace_all(&processed, "$1$2").into_owned()
 }
 
 fn clean_paragraphs(text: &str, vocabulary: &Vocabulary) -> String {
-    let paragraph_break =
-        Regex::new(r"(?:\r?\n)[ \t]*(?:\r?\n)+").expect("static paragraph regex is valid");
-    paragraph_break
+    static PARAGRAPH_BREAK: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+        Regex::new(r"(?:\r?\n)[ \t]*(?:\r?\n)+").expect("static paragraph regex is valid")
+    });
+    PARAGRAPH_BREAK
         .split(text.trim())
         .filter_map(|paragraph| {
             let cleaned = clean(paragraph, vocabulary);

@@ -71,10 +71,15 @@ export function App({ adapter: adapterProp }: { adapter?: AppAdapter }) {
     let unlisten: (() => void) | undefined;
     void adapter.onModelProgress((progress) => {
       if (!active) return;
-      setTransferLive({
-        model: progress.model,
-        done: progress.downloadedBytes,
-        total: progress.totalBytes ?? 0,
+      setTransferLive((prev) => {
+        const done = progress.downloadedBytes;
+        const total = progress.totalBytes ?? 0;
+        const prevPercent = prev && prev.total > 0 ? Math.min(100, Math.round((prev.done / prev.total) * 100)) : -1;
+        const nextPercent = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : -1;
+        if (prev && prev.model === progress.model && prevPercent === nextPercent && total > 0) {
+          return prev;
+        }
+        return { model: progress.model, done, total };
       });
     }).then((dispose) => { if (active) unlisten = dispose; else dispose(); });
     return () => { active = false; unlisten?.(); };

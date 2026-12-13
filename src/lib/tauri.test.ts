@@ -2,15 +2,15 @@ import { describe, expect, test, vi } from "vitest";
 
 import { createBrowserAdapter, platformErrorMessage } from "./tauri";
 
-test("missing manual and favorite microphones block synthetic capture without default fallback", async () => {
+test("missing manual microphone falls back to system default while favorites require opt-in", async () => {
   const adapter = createBrowserAdapter();
   const settings = await adapter.getSettings();
   await adapter.updateSettings({ ...settings, microphones: {
     selection: "manual", selectedId: "missing-endpoint", favorites: [], hiddenIds: [],
     allowSystemDefaultFallback: false, unresolvedLegacyName: null,
   } } as typeof settings);
-  await expect(adapter.startRecording()).rejects.toThrow(/microphone/i);
-  expect((await adapter.getAppSnapshot()).dictation.status).toBe("idle");
+  expect((await adapter.startRecording()).dictation.status).toBe("recording");
+  await adapter.cancelRecording();
   await adapter.updateSettings({ ...settings, microphones: {
     selection: "favorites", selectedId: null, favorites: [{ id: "missing", name: "Lost USB" }], hiddenIds: [],
     allowSystemDefaultFallback: false, unresolvedLegacyName: null,

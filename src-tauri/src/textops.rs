@@ -202,7 +202,16 @@ fn tidy(text: &str) -> String {
     let text = BEFORE_MARK.replace_all(&text, "$1");
     let text = COMMA_STOP.replace_all(&text, "$1");
     let text = SPACES.replace_all(&text, " ");
-    let text = text.trim().trim_start_matches([',', ';', '.', '…']).trim_start();
+    let mut text = text.trim();
+    loop {
+        if let Some(rest) = text.strip_prefix([',', ';', '…']) {
+            text = rest.trim_start();
+        } else if let Some(rest) = text.strip_prefix('.') && !rest.starts_with(|c: char| c.is_alphanumeric()) {
+            text = rest.trim_start();
+        } else {
+            break;
+        }
+    }
     // Nothing but marks left: the take was only hesitation.
     if !text.chars().any(char::is_alphanumeric) {
         return String::new();
@@ -242,16 +251,22 @@ pub fn expand_snippets(text: &str, snippets: &[Snippet]) -> String {
         // offsets: folding keeps character counts, so map through chars.
         let pattern = format!(r"(?i)(^|[^\p{{L}}\p{{N}}])({})([.,!?;:]?)(?:[^\p{{L}}\p{{N}}]|$)", words.join(r"[\s,.-]+"));
         let Ok(regex) = Regex::new(&pattern) else { continue };
+        let mut search_from_chars = 0usize;
         loop {
             let folded = fold(&out);
-            let Some(found) = regex.captures(&folded) else { break };
+            let folded_start = folded.char_indices().nth(search_from_chars).map_or(folded.len(), |(offset, _)| offset);
+            let Some(found) = regex.captures_at(&folded, folded_start) else { break };
             let whole = found.get(2).expect("group 2 always matches");
             let mark = found.get(3).map_or(0, |mark| mark.end() - mark.start());
             let (start, end) = (char_offset(&folded, &out, whole.start()), char_offset(&folded, &out, whole.end() + mark));
             let alone = out[..start].trim().is_empty() && out[end..].trim().is_empty();
             let kept_mark = if alone { "" } else { &out[char_offset(&folded, &out, whole.end())..end] };
-            let kept_mark = if kept_mark == "." && !out[end..].trim().is_empty() { "" } else { kept_mark };
+            let next_starts_lower = out[end..].trim_start().chars().next().is_some_and(char::is_lowercase);
+            let kept_mark = if kept_mark == "." && next_starts_lower { "" } else { kept_mark };
+            let prefix_chars = out[..start].chars().count();
+            let inserted_chars = snippet.text.chars().count() + kept_mark.chars().count();
             out = format!("{}{}{}{}", &out[..start], snippet.text, kept_mark, &out[end..]);
+            search_from_chars = prefix_chars + inserted_chars;
         }
     }
     out
@@ -268,10 +283,10 @@ fn char_offset(folded: &str, original: &str, folded_offset: usize) -> usize {
 // ---------------------------------------------------------------------------
 
 static NEW_PARAGRAPH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)[,.;:]?\s*\b(?:nowy akapit|new paragraph)\b[.,!?;:]*\s*").expect("valid")
+    Regex::new(r"(?i)([:!?…])?[,.;]?\s*\b(?:nowy akapit|new paragraph)\b[.,!?;:]*\s*").expect("valid")
 });
 static NEW_LINE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)[,.;:]?\s*\b(?:nowa linia|nowa linijka|nowy wiersz|następna linia|new line|next line)\b[.,!?;:]*\s*").expect("valid")
+    Regex::new(r"(?i)([:!?…])?[,.;]?\s*\b(?:nowa linia|nowa linijka|nowy wiersz|następna linia|new line|next line)\b[.,!?;:]*\s*").expect("valid")
 });
 /// "Skasuj to" removes the sentence said just before it.
 static SCRATCH: LazyLock<Regex> = LazyLock::new(|| {
@@ -306,8 +321,8 @@ pub fn apply_commands(text: &str) -> (String, bool) {
         let separator = if lead.is_empty() || found.end() == out.len() { lead } else { format!("{lead} ") };
         out = format!("{}{}{}", &out[..found.start()], separator, &out[found.end()..]);
     }
-    out = NEW_PARAGRAPH.replace_all(&out, ".\n\n").into_owned();
-    out = NEW_LINE.replace_all(&out, ".\n").into_owned();
+    out = NEW_PARAGRAPH.replace_all(&out, "${1}.\n\n").into_owned();
+    out = NEW_LINE.replace_all(&out, "${1}.\n").into_owned();
     (finish_lines(&out), send)
 }
 
@@ -325,14 +340,29 @@ fn finish_lines(text: &str) -> String {
     recapitalize(text.trim_start())
 }
 
-/// Capitalises the first letter of the text and of each line.
+/// Capitalises the first letter of the text and of each line, leaving
+/// email addresses, URLs, paths and CamelCase identifiers untouched.
 fn recapitalize(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut start = true;
-    for c in text.chars() {
+    let mut iter = text.char_indices().peekable();
+    while let Some((idx, c)) = iter.next() {
         if start && c.is_alphabetic() {
-            out.extend(c.to_uppercase());
+            let token_end = text[idx..]
+                .find(char::is_whitespace)
+                .map_or(text.len(), |offset| idx + offset);
+            let token = &text[idx..token_end];
+            let trimmed = token.trim_end_matches(|ch: char| matches!(ch, '.' | ',' | ';' | ':' | '!' | '?' | ')' | '"' | '\''));
+            let preserve_case = trimmed.chars().skip(1).any(|ch| ch.is_uppercase())
+                || trimmed.contains(['@', '/', '\\', '_', ':'])
+                || trimmed.contains('.');
+            if !preserve_case {
+                out.extend(c.to_uppercase());
+                start = false;
+                continue;
+            }
             start = false;
+            out.push(c);
             continue;
         }
         if c == '\n' {
@@ -359,8 +389,9 @@ pub fn apply_profile(text: &str, profile: &AppProfile) -> String {
         if let Some(first) = chars.next() {
             // "GitHub" or "API" stay as they are: only a plain capital that
             // sentence casing added is lowered.
-            let second = chars.clone().next();
-            if first.is_uppercase() && second.is_none_or(|c| !c.is_uppercase()) {
+            let first_word = out.split_whitespace().next().unwrap_or("");
+            let has_inner_upper = first_word.chars().skip(1).any(char::is_uppercase);
+            if first.is_uppercase() && !has_inner_upper {
                 out = first.to_lowercase().chain(chars).collect();
             }
         }
@@ -441,8 +472,22 @@ mod tests {
         let terminal = profile_for(&profiles, Some("windowsterminal")).unwrap();
         assert_eq!(apply_profile("Git status.", terminal), "git status");
         assert_eq!(apply_profile("API działa.", terminal), "API działa");
+        assert_eq!(apply_profile("GitHub Actions.", terminal), "GitHub Actions");
         let options = Options { fillers: FillerLevel::Light, commands: true, snippets: &[], profile: profile_for(&profiles, Some("slack")) };
         assert_eq!(polish("Yyy, będę za chwilę.", &options), Polished { text: "Będę za chwilę".into(), press_enter: true });
         assert_eq!(polish("Yyy.", &options), Polished { text: String::new(), press_enter: false });
+    }
+
+    #[test]
+    fn self_referencing_snippet_and_email_and_colon_are_safe() {
+        let snippets = [
+            Snippet { trigger: "mail".into(), text: "mój mail: jan@example.com".into() },
+            Snippet { trigger: "mój mail".into(), text: "jan@example.com".into() },
+        ];
+        assert_eq!(expand_snippets("Napisz na mail.", &snippets), "Napisz na mój mail: jan@example.com.");
+        assert_eq!(expand_snippets("Wyślij na mój mail. Potem zadzwoń.", &snippets), "Wyślij na jan@example.com. Potem zadzwoń.");
+        let options = Options { fillers: FillerLevel::Light, commands: true, snippets: &snippets, profile: None };
+        assert_eq!(polish("Mój mail.", &options).text, "jan@example.com");
+        assert_eq!(apply_commands("Krok 1: nowa linia zrób to"), ("Krok 1:\nZrób to".into(), false));
     }
 }

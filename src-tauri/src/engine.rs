@@ -327,14 +327,26 @@ fn ort_environment() -> Result<parakeet_rs::ort::environment::Environment, Engin
 /// kernel once, so the first real dictation does not pay for it (measured:
 /// 241 ms instead of 52 ms for a short take straight after load).
 fn load_recogniser(directory: &Path) -> Result<ParakeetTDT, EngineError> {
-    let config = ExecutionConfig::new()
-        .with_environment(ort_environment()?)
+    let env = ort_environment()?;
+    let encoder_config = ExecutionConfig::new()
+        .with_environment(env.clone())
         .with_intra_threads(decode_threads())
         .with_custom_configure(|builder| {
             Ok(builder.with_execution_providers([parakeet_rs::ort::ep::CPU::default().with_arena_allocator(false).build()])?)
         });
+    // The TDT decoder/joint runs 100–400 sequential steps per window on tiny
+    // tensors. Using a single intra-op thread avoids thread-pool barrier overhead
+    // on every token step, and enabling its CPU arena reuses the small (<5 MB)
+    // activations without hitting the system allocator hundreds of times per take.
+    let joint_config = ExecutionConfig::new()
+        .with_environment(env)
+        .with_intra_threads(1)
+        .with_custom_configure(|builder| {
+            Ok(builder.with_execution_providers([parakeet_rs::ort::ep::CPU::default().with_arena_allocator(true).build()])?)
+        });
     let mut recogniser =
-        ParakeetTDT::from_pretrained(directory, Some(config)).map_err(|error| EngineError::Load(error.to_string()))?;
+        ParakeetTDT::from_pretrained_with_joint_config(directory, Some(encoder_config), Some(joint_config))
+            .map_err(|error| EngineError::Load(error.to_string()))?;
     warm_up(&mut recogniser);
     Ok(recogniser)
 }
@@ -355,7 +367,7 @@ pub fn encode_target_rate_wav(samples: &[f32]) -> Vec<u8> {
         bits_per_sample: 16,
         sample_format: hound::SampleFormat::Int,
     };
-    let mut cursor = std::io::Cursor::new(Vec::new());
+    let mut cursor = std::io::Cursor::new(Vec::with_capacity(samples.len().saturating_mul(2).saturating_add(44)));
     {
         let mut writer =
             hound::WavWriter::new(&mut cursor, spec).expect("cursor writes cannot fail");
@@ -401,7 +413,7 @@ pub fn read_as_target_rate(path: &Path) -> Result<Vec<f32>, EngineError> {
             .map(|sample| sample.map_err(|error| EngineError::Audio(error.to_string())))
             .collect::<Result<_, _>>()?,
     };
-    let mono = downmix(&interleaved, spec.channels);
+    let mono = if spec.channels <= 1 { interleaved } else { downmix(&interleaved, spec.channels) };
     resample(mono, spec.sample_rate)
 }
 
@@ -661,9 +673,28 @@ pub(crate) fn has_speech(samples: &[f32]) -> bool {
     samples
         .chunks(CUT_FRAME_SAMPLES)
         .filter(|frame| {
+            let mut sum = 0.0_f32;
+            let mut count = 0usize;
+            for &sample in *frame {
+                if sample.is_finite() {
+                    sum += sample;
+                    count += 1;
+                }
+            }
+            if count == 0 {
+                return false;
+            }
+            let mean = sum / count as f32;
             let energy = frame
                 .iter()
-                .map(|sample| if sample.is_finite() { sample * sample } else { 0.0 })
+                .map(|&sample| {
+                    if sample.is_finite() {
+                        let ac = sample - mean;
+                        ac * ac
+                    } else {
+                        0.0
+                    }
+                })
                 .sum::<f32>()
                 / frame.len() as f32;
             energy >= SPEECH_FRAME_RMS * SPEECH_FRAME_RMS

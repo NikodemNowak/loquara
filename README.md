@@ -81,8 +81,10 @@ The installer is per-user and does not require administrator rights.
 ## Features
 
 - **System-wide shortcut.** `Ctrl+Space` on Windows and Linux; `Ctrl+Shift+Space` on macOS. Fully configurable, with toggle or push-to-talk mode.
-- **Local by default.** NVIDIA Parakeet TDT 0.6B v3 (8-bit block-quantized) runs on the CPU through ONNX Runtime, linked statically into the app on every platform.
-- **Live draft.** Local Parakeet and xAI can build a transcript in the app and clipboard while you speak. The destination stays untouched until you stop, then the complete result is pasted once.
+- **Local-only.** NVIDIA Parakeet TDT 0.6B v3 (8-bit block-quantized) runs on the CPU through ONNX Runtime, linked statically into the app on every platform.
+- **Live draft.** Progressive local decoding builds a transcript in the app and clipboard while you speak. The destination stays untouched until you stop, then the complete result is pasted once.
+- **Media muffling.** Automatically muffles background audio while you dictate (like hearing music through a wall), or ducks/pauses playback, and restores it smoothly when you stop.
+- **Voice commands, fillers & snippets.** Strip filler words automatically, trigger spoken commands (new line, undo, press Enter), expand custom snippets, and configure per-app profiles.
 - **Terminal-aware paste.** Uses `Ctrl+V` in standard apps and `Ctrl+Shift+V` in Windows Terminal, WSL, Git Bash, Termius, Alacritty, WezTerm, Ghostty, PuTTY, and Linux terminals when the focused window can be identified.
 - **Floating recorder.** A compact, noise-adaptive overlay with clear start, stop, and transcript-ready states.
 - **25 languages.** The interface itself is available in Polish and English and follows the system language, with a manual override.

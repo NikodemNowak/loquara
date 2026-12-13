@@ -1743,6 +1743,9 @@ fn start_recording_locked(app: &AppHandle, state: &AppState, hold: Option<Arc<Ho
             state.audio.set_stream_sink(None);
             take.cancel.store(true, Ordering::SeqCst);
             take.preview_stop.store(true, Ordering::SeqCst);
+            if let Ok(mut slot) = state.active_take.lock() {
+                *slot = None;
+            }
             drop(live);
             return Err(error.to_string());
         }
@@ -1794,8 +1797,11 @@ fn start_recording_locked(app: &AppHandle, state: &AppState, hold: Option<Arc<Ho
     if state.show_overlay() {
         // Shown without activation so the app the user is dictating into
         // keeps the keyboard. Esc and the configured shortcut are global.
-        platform::show_overlay_without_focus(app, overlay_position(&state))
-            .map_err(|error| error.to_string())?;
+        // Recording and media muffling are already live; a failed overlay
+        // show must not abort the take or leave a zombie recording behind.
+        if let Err(error) = platform::show_overlay_without_focus(app, overlay_position(&state)) {
+            eprintln!("Loquara: failed to show overlay without focus: {error}");
+        }
     }
     crate::sound::play_recording_started();
     emit_state(app, state);
@@ -2112,8 +2118,13 @@ fn complete_take(state: &AppState, take: &FrozenTake, audio_path: &Path, result:
     if !matches!(state.machine.lock().map_err(|_| "coordinator lock poisoned")?.snapshot(),
         DictationState::Processing { recording_id: active, .. } if active == take.recording_id) { return Ok(None); }
     // Silence stays silence: nothing is delivered for an empty final.
-    let transcript = if result.text.trim().is_empty() { String::new() }
-        else { finish_transcript(&result.text, &VocabularyEntry::matcher(&take.vocabulary).protect(state.storage.everyday_words())) };
+    let transcript = if result.text.trim().is_empty() {
+        String::new()
+    } else if take.vocabulary.is_empty() {
+        finish_transcript(&result.text, &VocabularyEntry::matcher(&[]))
+    } else {
+        finish_transcript(&result.text, &VocabularyEntry::matcher(&take.vocabulary).protect(state.storage.everyday_words()))
+    };
     // Fillers, spoken commands, snippets and the target app's profile. The
     // app is only looked up when a profile could use it.
     // The target app is looked up only when something needs it: a profile,
@@ -2607,13 +2618,7 @@ pub fn paste_transcript_inner(recording_id: Option<&str>, state: &AppState) -> R
     let recording = if let Some(id) = recording_id {
         state.storage.get_recording(id)
     } else {
-        state
-            .storage
-            .list_history(&HistoryQuery {
-                search: None,
-                status: Some(RecordingStatus::Completed),
-            })
-            .map(|recordings| recordings.into_iter().next())
+        state.storage.latest_completed_recording()
     }
     .map_err(|error| error.to_string())?
     .ok_or_else(|| "completed transcript not found".to_owned())?;

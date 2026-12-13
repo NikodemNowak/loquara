@@ -972,7 +972,7 @@ pub fn reveal_path(path: &std::path::Path) -> Result<(), PlatformError> {
         // it cannot read — at which point it silently opens Documents.
         Command::new("explorer")
             .raw_arg(explorer_argument(&canonical, path.is_dir()))
-            .status()
+            .spawn()
             .map_err(|error| PlatformError::Other(error.to_string()))?;
         Ok(())
     }
@@ -980,7 +980,7 @@ pub fn reveal_path(path: &std::path::Path) -> Result<(), PlatformError> {
     {
         std::process::Command::new("open")
             .args(["-R", &canonical.display().to_string()])
-            .status()
+            .spawn()
             .map_err(|error| PlatformError::Other(error.to_string()))?;
         Ok(())
     }
@@ -994,7 +994,7 @@ pub fn reveal_path(path: &std::path::Path) -> Result<(), PlatformError> {
         };
         std::process::Command::new("xdg-open")
             .arg(open_dir)
-            .status()
+            .spawn()
             .map_err(|error| PlatformError::Other(error.to_string()))?;
         Ok(())
     }
@@ -1417,6 +1417,12 @@ impl WindowsApi for SystemWindows {
                 return Ok(());
             }
 
+            // Fast path: the overlay uses SW_SHOWNOACTIVATE, so the target window
+            // usually never lost focus — skip the 40 ms settle sleep entirely.
+            if unsafe { GetForegroundWindow() } == hwnd {
+                return Ok(());
+            }
+
             unsafe {
                 // Only call SW_RESTORE if the window is truly minimized (iconic).
                 // Calling SW_RESTORE on a maximized or snapped/split-screen window
@@ -1480,11 +1486,19 @@ impl WindowsApi for SystemWindows {
     }
 
     fn write_clipboard(&mut self, text: &str) -> Result<(), PlatformError> {
-        let mut clipboard = arboard::Clipboard::new()
-            .map_err(|error| PlatformError::ClipboardWrite(error.to_string()))?;
-        clipboard
-            .set_text(text.to_owned())
-            .map_err(|error| PlatformError::ClipboardWrite(error.to_string()))
+        let mut last_error = None;
+        for attempt in 0..4 {
+            match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(text.to_owned())) {
+                Ok(()) => return Ok(()),
+                Err(error) => {
+                    last_error = Some(error.to_string());
+                    if attempt < 3 {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                }
+            }
+        }
+        Err(PlatformError::ClipboardWrite(last_error.unwrap_or_else(|| "clipboard unavailable".into())))
     }
 
     fn send_ctrl_v(&mut self) -> Result<(), PlatformError> {

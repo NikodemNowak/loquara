@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 
 import { Copy, FolderOpen, RotateCcw, Search, Trash2 } from "../../components/Icons";
 import { EmptyState } from "../../components/EmptyState";
@@ -61,17 +61,26 @@ export function HistoryPage({
     item.text?.trim()
       ? item.text
       : item.error ?? (item.status === "completed" ? t("history.transcript.missing") : labels[item.status]);
-  const formatTime = (timestamp: number) =>
-    new Intl.DateTimeFormat(dateLocale(lang), { hour: "2-digit", minute: "2-digit" }).format(timestamp);
+  const locale = dateLocale(lang);
+  const timeFormatter = useMemo(
+    () => new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }),
+    [locale],
+  );
+  const formatTime = (timestamp: number) => timeFormatter.format(timestamp);
 
-  const normalized = search.toLocaleLowerCase("pl");
+  const deferredSearch = useDeferredValue(search);
+  const normalized = deferredSearch.toLocaleLowerCase(locale);
   const filtered = useMemo(() => recordings.filter((item) => {
     const matchesStatus = filter === "all" || item.status === filter;
-    const haystack = `${item.text ?? ""} ${item.error ?? ""} ${item.sourceApp ?? ""}`.toLocaleLowerCase("pl");
+    if (!normalized) return matchesStatus;
+    const haystack = `${item.text ?? ""} ${item.error ?? ""} ${item.sourceApp ?? ""}`.toLocaleLowerCase(locale);
     return matchesStatus && haystack.includes(normalized);
-  }), [filter, normalized, recordings]);
+  }), [filter, locale, normalized, recordings]);
   const selected = filtered.find((item) => item.id === selectedId) ?? filtered[0];
-  const failedCount = recordings.filter((item) => item.status === "failed").length;
+  const failedCount = useMemo(
+    () => recordings.filter((item) => item.status === "failed").length,
+    [recordings],
+  );
   const edited = Boolean(selected) && draft.trim() !== (selected?.text ?? "");
 
   useEffect(() => {

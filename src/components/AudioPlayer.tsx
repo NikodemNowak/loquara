@@ -180,7 +180,11 @@ export function AudioPlayer({
           if (!seekable || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
           seekToPointer(event);
         }}
-        onPointerUp={(event) => event.currentTarget.releasePointerCapture(event.pointerId)}
+        onPointerUp={(event) => {
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+            event.currentTarget.releasePointerCapture(event.pointerId);
+          }
+        }}
       >
         <canvas ref={canvasRef} className="wave" aria-hidden="true" />
       </div>

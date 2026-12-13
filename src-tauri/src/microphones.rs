@@ -45,17 +45,31 @@ pub fn migrate_legacy(name: Option<&str>, devices: &[InputDeviceInfo]) -> Microp
 }
 
 pub fn resolve_preference<'a>(preferences: &MicrophonePreferences, devices: &'a [InputDeviceInfo]) -> Result<&'a InputDeviceInfo, PreferenceError> {
-    if let Some(name) = &preferences.unresolved_legacy_name {
-        return Err(if devices.iter().filter(|device| device.available && &device.name == name).count() > 1 {
-            PreferenceError::Ambiguous
-        } else { PreferenceError::Unavailable });
-    }
     let visible = |device: &&InputDeviceInfo| device.available && !preferences.hidden_ids.contains(&device.id);
+    let fallback_default = || {
+        devices.iter().filter(visible).find(|device| device.is_default)
+            .or_else(|| devices.iter().filter(visible).next())
+            .ok_or(PreferenceError::Unavailable)
+    };
+    if let Some(name) = &preferences.unresolved_legacy_name {
+        let matches: Vec<_> = devices.iter().filter(|device| visible(device) && &device.name == name).collect();
+        if matches.len() == 1 { return Ok(matches[0]); }
+        return fallback_default();
+    }
     match preferences.selection {
         Selection::Manual => {
-            let device = devices.iter().find(|device| device.available && match &preferences.selected_id {
-                Some(id) => &device.id == id, None => device.is_default,
-            }).ok_or(PreferenceError::Unavailable)?;
+            if let Some(id) = &preferences.selected_id {
+                if let Some(device) = devices.iter().find(|device| device.available && &device.id == id) {
+                    if !visible(&device) { return Err(PreferenceError::Hidden); }
+                    return Ok(device);
+                }
+                // Selected endpoint is no longer connected — fall back to the
+                // system default so dictation keeps working without manual reconfiguration.
+                return fallback_default();
+            }
+            let device = devices.iter().find(|device| device.available && device.is_default)
+                .or_else(|| devices.iter().find(|device| visible(device)))
+                .ok_or(PreferenceError::Unavailable)?;
             if !visible(&device) { return Err(PreferenceError::Hidden); }
             Ok(device)
         }
@@ -64,7 +78,7 @@ pub fn resolve_preference<'a>(preferences: &MicrophonePreferences, devices: &'a 
                 if let Some(device) = devices.iter().filter(visible).find(|device| device.id == favorite.id) { return Ok(device); }
             }
             if preferences.allow_system_default_fallback {
-                return devices.iter().filter(visible).find(|device| device.is_default).ok_or(PreferenceError::Unavailable);
+                return fallback_default();
             }
             Err(PreferenceError::Unavailable)
         }
@@ -77,7 +91,7 @@ pub fn device_choices(preferences: &MicrophonePreferences, mut devices: Vec<Inpu
             devices.push(InputDeviceInfo { id: favorite.id.clone(), name: favorite.name.clone(), available: false, is_default: false });
         }
     }
-    for id in preferences.selected_id.iter().chain(preferences.hidden_ids.iter()) {
+    for id in &preferences.hidden_ids {
         if !devices.iter().any(|device| &device.id == id) {
             devices.push(InputDeviceInfo { id: id.clone(), name: id.clone(), available: false, is_default: false });
         }
@@ -104,27 +118,31 @@ mod tests {
              InputDeviceInfo { id: "endpoint-b".into(), name: "Same".into(), is_default: false, available: true }]
     }
     #[test]
-    fn exact_unique_name_migrates_but_duplicate_unknown_and_changed_case_do_not() {
+    fn exact_unique_name_migrates_and_missing_or_ambiguous_legacy_falls_back_to_default() {
         let mut devices = devices();
         let ambiguous = migrate_legacy(Some("Same"), &devices);
-        assert_eq!(resolve_preference(&ambiguous, &devices).unwrap_err().kind(), "ambiguous");
+        assert_eq!(ambiguous.unresolved_legacy_name.as_deref(), Some("Same"));
+        assert_eq!(resolve_preference(&ambiguous, &devices).unwrap().id, "endpoint-a");
         devices[1].name = "USB".into();
         assert_eq!(migrate_legacy(Some("USB"), &devices).selected_id.as_deref(), Some("endpoint-b"));
         for name in ["usb", "Missing"] {
             let migrated = migrate_legacy(Some(name), &devices);
             assert_eq!(migrated.unresolved_legacy_name.as_deref(), Some(name));
-            assert!(resolve_preference(&migrated, &devices).is_err());
+            assert_eq!(resolve_preference(&migrated, &devices).unwrap().id, "endpoint-a");
         }
         assert_eq!(resolve_preference(&migrate_legacy(None, &devices), &devices).unwrap().id, "endpoint-a");
     }
     #[test]
-    fn manual_endpoint_is_exact_and_never_implicitly_uses_favorites_or_default() {
+    fn manual_endpoint_falls_back_to_system_default_when_disconnected() {
         let devices = devices();
         let mut preferences = MicrophonePreferences { selected_id: Some("endpoint-b".into()), ..Default::default() };
         assert_eq!(resolve_preference(&preferences, &devices).unwrap().id, "endpoint-b");
         preferences.selected_id = Some("lost".into());
-        preferences.favorites = vec![Favorite { id: "endpoint-a".into(), name: "Same".into() }];
-        assert!(resolve_preference(&preferences, &devices).is_err());
+        preferences.favorites = vec![Favorite { id: "endpoint-b".into(), name: "Same".into() }];
+        // Falls back to system default (endpoint-a), not to favorites
+        assert_eq!(resolve_preference(&preferences, &devices).unwrap().id, "endpoint-a");
+        // If no devices are available at all, still returns Unavailable
+        assert!(resolve_preference(&preferences, &[]).is_err());
     }
     #[test]
     fn favorites_order_requires_opt_in_and_default_fallback_is_explicit() {
@@ -141,12 +159,13 @@ mod tests {
         assert_eq!(resolve_preference(&preferences, &devices).unwrap().id, "endpoint-a");
     }
     #[test]
-    fn unavailable_selected_favorite_and_hidden_endpoints_remain_editable() {
+    fn unavailable_favorite_and_hidden_endpoints_remain_editable_without_raw_selected_id() {
         let preferences = MicrophonePreferences { selected_id: Some("selected".into()), hidden_ids: vec!["hidden".into()], favorites: vec![Favorite { id: "favorite".into(), name: "Saved USB".into() }], ..Default::default() };
         let choices = device_choices(&preferences, Vec::new());
-        assert_eq!(choices.len(), 3);
+        assert_eq!(choices.len(), 2);
         assert!(choices.iter().all(|device| !device.available && !device.is_default));
         assert!(choices.iter().any(|device| device.name == "Saved USB"));
+        assert!(!choices.iter().any(|device| device.id == "selected"));
         assert!(resolve_preference(&preferences, &choices).is_err());
     }
 }

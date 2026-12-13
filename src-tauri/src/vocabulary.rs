@@ -180,9 +180,12 @@ impl Vocabulary {
                     for suffix in SUFFIXES {
                         let Some(stem) = last_lower.strip_suffix(suffix) else { continue };
                         let stem = stem.trim_end_matches(['\'', '\u{2019}']);
-                        if stem.chars().count() >= 3 && last.text.is_char_boundary(last.text.len() - suffix.len()) {
+                        if stem.chars().count() >= 3
+                            && let Some(split) = last.text.len().checked_sub(suffix.len())
+                            && last.text.is_char_boundary(split)
+                        {
                             let head = keys[first..first + count - 1].concat();
-                            let ending = &last.text[last.text.len() - suffix.len()..];
+                            let ending = &last.text[split..];
                             stems.push(Stem { ending, key: collapse(&(head + &phonetic_key(stem))), common: common(stem) });
                         }
                     }
@@ -289,8 +292,11 @@ impl Vocabulary {
                     && edit_distance(&skeleton(key), &term.skeleton) <= usize::from(term.key.len() >= 9)
                     && distance(key, &term.key) <= allowance(term.key.len()) + 1.0)
         };
-        if let Some(stem) = span.stems.iter().find(|stem| term.inflects && near(&stem.key)) {
-            let heard = &span.original[..span.original.len() - stem.ending.len()];
+        if let Some(stem) = span.stems.iter().find(|stem| term.inflects && near(&stem.key))
+            && let Some(split) = span.original.len().checked_sub(stem.ending.len())
+            && span.original.is_char_boundary(split)
+        {
+            let heard = &span.original[..split];
             return Some(heard.trim_end_matches(['\'', '\u{2019}']).to_owned());
         }
         near(&span.key).then(|| span.original.to_owned())

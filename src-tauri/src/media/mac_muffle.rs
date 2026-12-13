@@ -213,7 +213,7 @@ unsafe extern "C-unwind" fn io_proc(
     let outputs = unsafe { buffers(output) };
     let count = frames(outputs).min(MAX_FRAMES);
     let input_channels: usize = inputs.iter().map(|buffer| buffer.mNumberChannels as usize).sum();
-    let generation = state.controls.generation.load(Ordering::Relaxed);
+    let generation = state.controls.generation.load(Ordering::Acquire);
     if generation != state.generation {
         state.generation = generation;
         let amount = f32::from_bits(state.controls.amount.load(Ordering::Relaxed));
@@ -318,8 +318,12 @@ impl Drop for Muffled {
 }
 
 pub(crate) fn muffle_begin(policy: &Policy, stop: &mut Stop, names: impl Fn(&[i32]) -> Option<Vec<String>>) -> Option<Box<dyn Muffle>> {
-    let version = super::command::run("sw_vers", &["-productVersion"], Duration::from_secs(2))?;
-    if !version_at_least(&version, 14, 2) {
+    static SUPPORTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let supported = *SUPPORTED.get_or_init(|| {
+        super::command::run("sw_vers", &["-productVersion"], Duration::from_secs(2))
+            .is_some_and(|version| version_at_least(&version, 14, 2))
+    });
+    if !supported {
         return None;
     }
     let own = std::process::id() as i32;

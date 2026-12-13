@@ -152,12 +152,13 @@ pub struct ReadyWindow {
 pub struct ProgressiveFinal {
     stream: TargetRateStream,
     next_start: usize,
+    last_source_end: usize,
     windows: Vec<Committed>,
 }
 
 impl ProgressiveFinal {
     pub fn new(channels: u16, sample_rate: u32) -> Result<Self, EngineError> {
-        Ok(Self { stream: TargetRateStream::new(channels, sample_rate)?, next_start: 0, windows: Vec::new() })
+        Ok(Self { stream: TargetRateStream::new(channels, sample_rate)?, next_start: 0, last_source_end: 0, windows: Vec::new() })
     }
 
     pub fn push(&mut self, pcm: &[i16]) -> Result<(), EngineError> {
@@ -173,6 +174,12 @@ impl ProgressiveFinal {
     /// audio that condition and that cut read only samples that will never
     /// change, so the same windows come out.
     pub fn commit(&mut self) -> Vec<ReadyWindow> {
+        // Silence shortening can only shrink the stream, so no new 30 s window
+        // can become final until at least 30 s of fresh raw samples have arrived
+        // past the last committed source position.
+        if self.stream.output().len().saturating_sub(self.last_source_end) <= TRANSCRIBE_WINDOW_SAMPLES {
+            return Vec::new();
+        }
         let shortened = engine::shorten_digital_silence_tracked(self.stream.output());
         let stable = &shortened.samples[..shortened.stable];
         let mut ready = Vec::new();
@@ -184,15 +191,17 @@ impl ProgressiveFinal {
                 start + TRANSCRIBE_WINDOW_SAMPLES,
             );
             let window = &stable[start..end];
+            let source_end = shortened.source_index(end);
             ready.push(ReadyWindow { index: self.windows.len(), samples: window.to_vec() });
             self.windows.push(Committed {
                 start,
                 end,
                 hash: engine::window_hash(window),
-                source_end: shortened.source_index(end),
+                source_end,
                 text: None,
             });
             self.next_start = end;
+            self.last_source_end = source_end;
         }
         ready
     }

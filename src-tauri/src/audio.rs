@@ -43,14 +43,6 @@ pub enum AudioSamples {
 }
 
 impl AudioSamples {
-    fn as_f32(&self) -> Vec<f32> {
-        self.pcm16()
-            .unwrap_or_default()
-            .into_iter()
-            .map(|sample| f32::from(sample) / 32768.0)
-            .collect()
-    }
-
     fn pcm16(&self) -> Result<Vec<i16>, AudioError> {
         match self {
             Self::I8(samples) => Ok(samples
@@ -84,16 +76,6 @@ impl AudioSamples {
             Self::F64(samples) => Ok(samples_f64_to_i16(samples)),
             Self::Error(message) => Err(AudioError::Io(message.clone())),
         }
-    }
-
-    fn write_to(
-        self,
-        writer: &mut hound::WavWriter<std::io::BufWriter<std::fs::File>>,
-    ) -> Result<(), AudioError> {
-        for sample in self.pcm16()? {
-            writer.write_sample(sample).map_err(AudioError::from)?;
-        }
-        Ok(())
     }
 }
 
@@ -479,15 +461,6 @@ pub fn quantize_peaks(peaks: &[f32]) -> Vec<u8> {
         .collect()
 }
 
-/// Loudest absolute sample in a packet, ignoring non-finite values.
-fn packet_peak(samples: &[f32]) -> f32 {
-    samples
-        .iter()
-        .filter(|sample| sample.is_finite())
-        .fold(0.0_f32, |peak, sample| peak.max(sample.abs()))
-        .clamp(0.0, 1.0)
-}
-
 /// Receives every captured packet alongside the WAV writer.
 ///
 /// Used for live transcription, which needs the audio while the take is
@@ -635,7 +608,7 @@ impl AudioRecorder {
         });
         let writer_handle = thread::spawn(move || {
             let mut writer = writer;
-            let mut last_level = Instant::now() - Duration::from_millis(40);
+            let mut last_level: Option<Instant> = None;
             let mut peaks: Vec<f32> = Vec::new();
             while let Ok(message) = writer_receiver.recv() {
                 match message {
@@ -644,16 +617,28 @@ impl AudioRecorder {
                         if let Some(sink) = &stream_sink {
                             sink(&pcm, format);
                         }
-                        let float_samples: Vec<f32> = pcm
+                        let peak = pcm
                             .iter()
-                            .map(|sample| f32::from(*sample) / 32768.0)
-                            .collect();
-                        peaks.push(packet_peak(&float_samples));
-                        if last_level.elapsed() >= Duration::from_millis(40) {
+                            .map(|&sample| (f32::from(sample) / 32768.0).abs())
+                            .fold(0.0_f32, f32::max);
+                        peaks.push(peak.clamp(0.0, 1.0));
+                        if last_level.is_none_or(|prev| prev.elapsed() >= Duration::from_millis(40)) {
                             if let Some(sender) = &level_sender {
-                                let _ = sender.try_send(normalized_rms(&float_samples));
+                                let rms = if pcm.is_empty() {
+                                    0.0
+                                } else {
+                                    let energy: f32 = pcm
+                                        .iter()
+                                        .map(|&sample| {
+                                            let v = f32::from(sample) / 32768.0;
+                                            v * v
+                                        })
+                                        .sum();
+                                    (energy / pcm.len() as f32).sqrt().clamp(0.0, 1.0)
+                                };
+                                let _ = sender.try_send(rms);
                             }
-                            last_level = Instant::now();
+                            last_level = Some(Instant::now());
                         }
                         for sample in pcm {
                             writer.write_sample(sample).map_err(AudioError::from)?;

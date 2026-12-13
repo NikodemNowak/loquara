@@ -645,9 +645,13 @@ mod journal {
         let journal = Journal { pid: std::process::id(), entries };
         if let Some(path) = path()
             && let Ok(text) = serde_json::to_string(&journal)
-            && let Err(error) = std::fs::write(path, text)
         {
-            eprintln!("Loquara media: cannot write ducking journal: {error}");
+            let tmp = path.with_extension("json.tmp");
+            let written = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &path));
+            if let Err(error) = written {
+                let _ = std::fs::remove_file(&tmp);
+                eprintln!("Loquara media: cannot write ducking journal: {error}");
+            }
         }
     }
 

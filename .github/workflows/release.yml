@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   prepare:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       tag: ${{ steps.version.outputs.tag }}
@@ -59,7 +59,7 @@ jobs:
             target: aarch64-apple-darwin
             bundles: app,dmg
           - name: linux-x64
-            os: ubuntu-22.04
+            os: ubuntu-24.04
             target: ""
             bundles: deb,appimage
     runs-on: ${{ matrix.os }}
@@ -141,7 +141,7 @@ jobs:
   publish:
     name: publish release
     needs: [prepare, build]
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/download-artifact@v4
@@ -168,5 +168,5 @@ jobs:
             - **macOS** — open the `.dmg`, drag Loquara to Applications. The build is ad-hoc signed, not notarized by Apple, so the first launch needs **right-click → Open** (or `xattr -dr com.apple.quarantine /Applications/Loquara.app`). Allow the microphone when asked, and add Loquara under **System Settings → Privacy & Security → Accessibility** so it can paste into other apps.
             - **Linux** — install the `.deb`, or make the `.AppImage` executable and run it. Global shortcuts and automatic paste use X11; on Wayland run the app through XWayland. Install `xdotool` for automatic paste in other windows.
 
-            The first start offers a one-click download of the 670 MB speech model. No account, no API key, and no audio leaves the machine unless you configure a cloud engine yourself.
+            The first start offers a one-click download of the 670 MB speech model. Everything runs locally on your machine — no account, no API key, and no audio leaves the device.
           files: release/**/*

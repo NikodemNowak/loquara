@@ -357,13 +357,26 @@ fn run(pids: Vec<u32>, guard: Option<f32>, shared: Arc<Shared>, ready: mpsc::Sen
             return;
         }
     };
+    // WaitForMultipleObjects supports at most MAXIMUM_WAIT_OBJECTS (64) handles,
+    // and render.event occupies slot 0 — cap captured PIDs to 63 so it can never
+    // return WAIT_FAILED and turn this TIME_CRITICAL thread into a busy spin.
+    const MAX_CAPTURES: usize = 63;
+    let mut captured_count = 0usize;
     let mut captures: Vec<Option<Capture>> = pids
         .iter()
-        .map(|pid| match open_capture(*pid) {
-            Ok(capture) => Some(capture),
-            Err(error) => {
-                eprintln!("Loquara media: cannot capture process {pid}: {error}");
-                None
+        .map(|pid| {
+            if captured_count >= MAX_CAPTURES {
+                return None;
+            }
+            match open_capture(*pid) {
+                Ok(capture) => {
+                    captured_count += 1;
+                    Some(capture)
+                }
+                Err(error) => {
+                    eprintln!("Loquara media: cannot capture process {pid}: {error}");
+                    None
+                }
             }
         })
         .collect();
@@ -387,8 +400,11 @@ fn run(pids: Vec<u32>, guard: Option<f32>, shared: Arc<Shared>, ready: mpsc::Sen
     let mut events: Vec<*mut core::ffi::c_void> = vec![render.event.0.0];
     events.extend(captures.iter().flatten().map(|capture| capture.event.0.0));
     while !shared.stop.load(Ordering::SeqCst) {
-        unsafe {
-            windows_sys::Win32::System::Threading::WaitForMultipleObjects(events.len() as u32, events.as_ptr(), 0, 20);
+        let waited = unsafe {
+            windows_sys::Win32::System::Threading::WaitForMultipleObjects(events.len() as u32, events.as_ptr(), 0, 20)
+        };
+        if waited == u32::MAX {
+            std::thread::sleep(Duration::from_millis(10));
         }
         let current = shared.generation.load(Ordering::SeqCst);
         if current != generation {

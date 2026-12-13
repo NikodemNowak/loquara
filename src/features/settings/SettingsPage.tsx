@@ -416,7 +416,11 @@ export function SettingsPage({
             <Select
               label={t("settings.mic.label")}
               disabled={devicesLoading || Boolean(deviceError) || microphones.selection === "favorites"}
-              value={microphones.unresolvedLegacyName ? UNRESOLVED_DEVICE : microphones.selectedId ?? SYSTEM_DEFAULT_DEVICE}
+              value={microphones.unresolvedLegacyName
+                ? UNRESOLVED_DEVICE
+                : microphones.selectedId && microphoneOptions.some((device) => device.id === microphones.selectedId)
+                  ? microphones.selectedId
+                  : SYSTEM_DEFAULT_DEVICE}
               onChange={(next) => saveMicrophones({ selectedId: next === SYSTEM_DEFAULT_DEVICE ? null : next, unresolvedLegacyName: null,
                 hiddenIds: microphones.hiddenIds.filter((id) => id !== next) })}
               options={[

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { currentMonitor, getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 
 import { ErrorCircleRegular } from "@fluentui/react-icons";
 import { Check, RotateCcw, Square, X } from "../../components/Icons";
@@ -41,9 +42,10 @@ export function clampOverlayPosition(
 }
 
 export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
-  const { t } = useI18n();
+  const { t, applyPreference } = useI18n();
   const [snapshot, setSnapshot] = useState<AppSnapshot>();
-  const [level, setLevel] = useState(0);
+  const levelRef = useRef(0);
+  const rootRef = useRef<HTMLElement>(null);
   const [pending, setPending] = useState(false);
   const [actionError, setActionError] = useState("");
   const [initError, setInitError] = useState("");
@@ -100,7 +102,10 @@ export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
     }).catch(fail);
     void adapter.onLevel((next) => {
       if (statusRef.current !== "recording") return;
-      setLevel(Math.max(0, Math.min(1, next)));
+      const clamped = Math.max(0, Math.min(1, next));
+      levelRef.current = clamped;
+      const canvas = rootRef.current?.querySelector<HTMLCanvasElement>(".overlay-wave");
+      if (canvas) canvas.dataset.level = clamped.toFixed(2);
     })
       .then((unlisten) => {
         if (!active || failed) unlisten();
@@ -134,7 +139,15 @@ export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
   const status = snapshot?.dictation.status;
   statusRef.current = status;
   const recordingId = snapshot?.dictation.status === "recording" ? snapshot.dictation.recordingId : null;
-  useEffect(() => { setLevel(0); setActionError(""); }, [recordingId]);
+  useEffect(() => {
+    levelRef.current = 0;
+    const canvas = rootRef.current?.querySelector<HTMLCanvasElement>(".overlay-wave");
+    if (canvas) canvas.dataset.level = "0.00";
+    setActionError("");
+  }, [recordingId]);
+  useEffect(() => {
+    if (snapshot?.settings.language) applyPreference(snapshot.settings.language);
+  }, [snapshot?.settings.language, applyPreference]);
 
   const wanted = overlayWindowSize(status, "mini", Boolean(initError || actionError));
   const applied = useRef({ width: 0, height: 0 });
@@ -144,7 +157,6 @@ export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
     if (applied.current.width === wanted.width && applied.current.height === wanted.height) return;
     let active = true;
     resizeQueue.current = resizeQueue.current.catch(() => {}).then(async () => {
-      const { getCurrentWindow, LogicalSize, currentMonitor } = await import("@tauri-apps/api/window");
       if (!active) return;
       const overlay = getCurrentWindow();
       const position = await overlay.outerPosition();
@@ -177,17 +189,14 @@ export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
     let dispose: (() => void) | undefined;
     let latest: { x: number; y: number } | undefined;
     let timer: number | undefined;
-    void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => {
-      if (!active) return;
-      getCurrentWindow().onMoved(({ payload }) => {
-        if (!active || selfMoving.current) return;
-        latest = { x: payload.x, y: payload.y };
-        window.clearTimeout(timer);
-        timer = window.setTimeout(() => {
-          if (latest) void adapter.saveOverlayPosition(latest.x, latest.y);
-        }, 250);
-      }).then((unlisten) => { if (active) dispose = unlisten; else unlisten(); });
-    });
+    void getCurrentWindow().onMoved(({ payload }) => {
+      if (!active || selfMoving.current) return;
+      latest = { x: payload.x, y: payload.y };
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (latest) void adapter.saveOverlayPosition(latest.x, latest.y);
+      }, 250);
+    }).then((unlisten) => { if (active) dispose = unlisten; else unlisten(); });
     return () => {
       active = false;
       window.clearTimeout(timer);
@@ -197,9 +206,7 @@ export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
 
   useEffect(() => {
     if (!isTauri) return;
-    void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => {
-      void getCurrentWindow().setTheme("dark");
-    });
+    void getCurrentWindow().setTheme("dark");
   }, []);
 
   const action = async (command: () => Promise<AppSnapshot>) => {
@@ -221,9 +228,7 @@ export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
     if (event.button !== 0) return;
     if ((event.target as HTMLElement).closest(DRAG_IGNORE)) return;
     if (!isTauri) return;
-    void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => {
-      void getCurrentWindow().startDragging();
-    });
+    void getCurrentWindow().startDragging();
   };
 
   const state = snapshot?.dictation;
@@ -231,7 +236,7 @@ export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
   // Keep the native window stable so the capsule can fold around its centre
   // without moving the saved desktop position or resizing WebView mid-animation.
   const solo = !initError && (!state || state.status === "processing" || state.status === "pasting"
-    || (state.status === "idle" && (notice?.kind === "copied" || notice?.kind === "pasteRequested")));
+    || (state.status === "idle" && !notice?.micLevel && (notice?.kind === "copied" || notice?.kind === "pasteRequested")));
   const cancel = () => state?.status === "cancelling" ? adapter.requestCancel() : adapter.cancelRecording();
   const cancelButton = <button type="button" className="overlay-icon-button overlay-icon-button--cancel" disabled={pending}
     aria-label={t("overlay.cancel")} title={t("overlay.cancel")} onClick={() => void action(cancel)}><X size={14} /></button>;
@@ -290,7 +295,7 @@ export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
     return <div className={`overlay-main overlay-main--interactive ${recording ? "overlay-main--recording" : "overlay-main--processing"}`}>
       <div className="overlay-reading">
         <Logo size={20} motion={recording ? undefined : "working"} />
-        {recording ? <LevelMeter level={level} variant="compact" height={18} barWidth={2} gap={2}
+        {recording ? <LevelMeter level={0} levelRef={levelRef} variant="compact" height={18} barWidth={2} gap={2}
           className="overlay-wave" label={t("overlay.micLevel")} colorToken="--pill-accent" />
           : <span className="overlay-sr-only" role="status" aria-label={t("overlay.transcribing")}>{t("overlay.transcribing")}</span>}
       </div>
@@ -302,7 +307,7 @@ export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
     </div>;
   })();
 
-  return <main className={`recorder-overlay recorder-overlay--${initError ? "init-error" : state?.status ?? "initializing"}`}
+  return <main ref={rootRef} className={`recorder-overlay recorder-overlay--${initError ? "init-error" : state?.status ?? "initializing"}`}
     style={!isTauri ? { width: wanted.width, height: wanted.height } : undefined}
     aria-live="polite" title={actionError || undefined} data-tauri-drag-region onMouseDown={startDrag} onContextMenu={(event) => event.preventDefault()}>
     <div className={`overlay-pill${solo ? " overlay-pill--solo" : state?.status === "recording" && !initError ? " overlay-pill--recording" : ""}`}>{body}</div>

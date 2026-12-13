@@ -304,7 +304,7 @@ pub fn run() {
             }
             // Quitting mid-take must not leave other apps ducked or paused.
             if matches!(event, tauri::RunEvent::Exit) && let Some(state) = app.try_state::<AppState>() {
-                state.end_media_and_wait(std::time::Duration::from_millis(600));
+                state.end_media_and_wait(std::time::Duration::from_millis(1500));
             }
             #[cfg(windows)]
             if matches!(event, tauri::RunEvent::Exit) && let Some(monitor) = app.try_state::<windows_microphones::MicrophoneMonitor>() { monitor.shutdown(); }
