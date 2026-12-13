@@ -1,6 +1,6 @@
 export type Os = "windows" | "macos" | "linux";
 
-export const RELEASE = "0.10.0";
+export const RELEASE = "0.11.0";
 
 const BASE = `https://github.com/NikodemNowak/loquara/releases/download/v${RELEASE}/`;
 
@@ -13,21 +13,21 @@ export const PRIMARY: Record<
     labelPl: "Pobierz dla Windows",
     href: `${BASE}Loquara_${RELEASE}_x64-setup.exe`,
     file: `Loquara_${RELEASE}_x64-setup.exe`,
-    size: "17.6 MB",
+    size: "9.9 MB",
   },
   macos: {
     labelEn: "Download for macOS",
     labelPl: "Pobierz dla macOS",
-    href: `${BASE}Loquara_${RELEASE}_universal.dmg`,
-    file: `Loquara_${RELEASE}_universal.dmg`,
-    size: "44.0 MB",
+    href: `${BASE}Loquara_${RELEASE}_aarch64.dmg`,
+    file: `Loquara_${RELEASE}_aarch64.dmg`,
+    size: "14.6 MB",
   },
   linux: {
     labelEn: "Download for Linux",
     labelPl: "Pobierz dla Linuksa",
     href: `${BASE}Loquara_${RELEASE}_amd64.deb`,
     file: `Loquara_${RELEASE}_amd64.deb`,
-    size: "22.1 MB",
+    size: "17.9 MB",
   },
 };
 
