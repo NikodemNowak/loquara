@@ -103,15 +103,24 @@ export function LevelMeter({
     const contentWidth = count * step - gap;
     const offset = Math.max(0, (width - contentWidth) / 2);
     const heights = new Array<number>(count).fill(IDLE_LEVEL);
+    const envelope = new Float32Array(count);
     const historyLen = variant === "expanded" ? 64 : 28;
     const history = new Array<number>(historyLen).fill(IDLE_LEVEL);
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const loud = cssColor(colorToken, "#e5e5e5");
     const quiet = cssColor(quietToken, "#969696");
+    const parseHex = (colour: string): [number, number, number] | null => {
+      const hex = colour.trim();
+      if (!/^#[0-9a-f]{6}$/i.test(hex)) return null;
+      return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+    };
+    const quietRgb = parseHex(quiet);
+    const loudRgb = parseHex(loud);
     let energy = 0;
     let floor = 0;
     let voice = 0;
     let lastPush = 0;
+    let lastDataLevel = "";
     let raf = 0;
     let running = true;
 
@@ -123,6 +132,13 @@ export function LevelMeter({
       }
       const time = reduceMotion ? 0 : now / 1000;
       const raw = Math.max(0, levelRef?.current ?? propLevelRef.current);
+      if (levelRef) {
+        const formatted = raw.toFixed(2);
+        if (formatted !== lastDataLevel) {
+          canvas.dataset.level = formatted;
+          lastDataLevel = formatted;
+        }
+      }
       floor = trackRoom(raw, floor);
       const excess = aboveRoom(raw, floor);
       const shaped = mode === "thinking"
@@ -146,9 +162,29 @@ export function LevelMeter({
         ? Math.max(0, Math.min(count, Math.ceil(remaining * count)))
         : count;
 
-      const envelope = resampleEnvelope(history, count);
+      if (mode !== "thinking") {
+        for (let index = 0; index < count; index += 1) {
+          const start = Math.floor((index * history.length) / count);
+          const end = Math.max(start + 1, Math.floor(((index + 1) * history.length) / count));
+          let loudest = 0;
+          for (let cursor = start; cursor < Math.min(end, history.length); cursor += 1) {
+            const value = history[cursor];
+            if (Number.isFinite(value) && value > loudest) loudest = value;
+          }
+          envelope[index] = loudest;
+        }
+      }
       context.clearRect(0, 0, width, height);
-      context.fillStyle = mode === "live" ? mixColour(quiet, loud, voice) : loud;
+      if (mode === "live") {
+        if (quietRgb && loudRgb) {
+          const ratio = Math.max(0, Math.min(1, voice));
+          context.fillStyle = `rgb(${Math.round(quietRgb[0] + (loudRgb[0] - quietRgb[0]) * ratio)}, ${Math.round(quietRgb[1] + (loudRgb[1] - quietRgb[1]) * ratio)}, ${Math.round(quietRgb[2] + (loudRgb[2] - quietRgb[2]) * ratio)})`;
+        } else {
+          context.fillStyle = mixColour(quiet, loud, voice);
+        }
+      } else {
+        context.fillStyle = loud;
+      }
 
       for (let index = 0; index < count; index += 1) {
         let target: number;

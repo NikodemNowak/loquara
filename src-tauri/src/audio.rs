@@ -43,14 +43,6 @@ pub enum AudioSamples {
 }
 
 impl AudioSamples {
-    fn as_f32(&self) -> Vec<f32> {
-        self.pcm16()
-            .unwrap_or_default()
-            .into_iter()
-            .map(|sample| f32::from(sample) / 32768.0)
-            .collect()
-    }
-
     fn pcm16(&self) -> Result<Vec<i16>, AudioError> {
         match self {
             Self::I8(samples) => Ok(samples
@@ -84,16 +76,6 @@ impl AudioSamples {
             Self::F64(samples) => Ok(samples_f64_to_i16(samples)),
             Self::Error(message) => Err(AudioError::Io(message.clone())),
         }
-    }
-
-    fn write_to(
-        self,
-        writer: &mut hound::WavWriter<std::io::BufWriter<std::fs::File>>,
-    ) -> Result<(), AudioError> {
-        for sample in self.pcm16()? {
-            writer.write_sample(sample).map_err(AudioError::from)?;
-        }
-        Ok(())
     }
 }
 
@@ -439,6 +421,30 @@ pub fn downsample_peaks(source: &[f32]) -> Vec<f32> {
         .collect()
 }
 
+/// What the take's envelope says about the microphone's input level.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MicLevel {
+    /// The signal hit full scale often enough to distort words.
+    Clipping,
+    /// Nothing loud enough for speech reached the microphone.
+    Quiet,
+}
+
+/// Judges an envelope from `downsample_peaks`. A single full-scale click is
+/// forgiven; distortion across several moments of speech is not.
+pub fn assess_level(peaks: &[f32]) -> Option<MicLevel> {
+    if peaks.len() < 10 {
+        return None;
+    }
+    let clipped = peaks.iter().filter(|peak| **peak >= 0.985).count();
+    if clipped >= 3.max(peaks.len() / 50) {
+        return Some(MicLevel::Clipping);
+    }
+    let loudest = peaks.iter().copied().fold(0.0_f32, f32::max);
+    (loudest < 0.02).then_some(MicLevel::Quiet)
+}
+
 /// Maps one peak into `0.0..=1.0`, treating non-finite input as silence.
 fn sanitize_peak(peak: f32) -> f32 {
     if peak.is_finite() { peak.clamp(0.0, 1.0) } else { 0.0 }
@@ -453,15 +459,6 @@ pub fn quantize_peaks(peaks: &[f32]) -> Vec<u8> {
         .iter()
         .map(|peak| (sanitize_peak(*peak) * 255.0).round() as u8)
         .collect()
-}
-
-/// Loudest absolute sample in a packet, ignoring non-finite values.
-fn packet_peak(samples: &[f32]) -> f32 {
-    samples
-        .iter()
-        .filter(|sample| sample.is_finite())
-        .fold(0.0_f32, |peak, sample| peak.max(sample.abs()))
-        .clamp(0.0, 1.0)
 }
 
 /// Receives every captured packet alongside the WAV writer.
@@ -611,7 +608,7 @@ impl AudioRecorder {
         });
         let writer_handle = thread::spawn(move || {
             let mut writer = writer;
-            let mut last_level = Instant::now() - Duration::from_millis(40);
+            let mut last_level: Option<Instant> = None;
             let mut peaks: Vec<f32> = Vec::new();
             while let Ok(message) = writer_receiver.recv() {
                 match message {
@@ -620,16 +617,28 @@ impl AudioRecorder {
                         if let Some(sink) = &stream_sink {
                             sink(&pcm, format);
                         }
-                        let float_samples: Vec<f32> = pcm
+                        let peak = pcm
                             .iter()
-                            .map(|sample| f32::from(*sample) / 32768.0)
-                            .collect();
-                        peaks.push(packet_peak(&float_samples));
-                        if last_level.elapsed() >= Duration::from_millis(40) {
+                            .map(|&sample| (f32::from(sample) / 32768.0).abs())
+                            .fold(0.0_f32, f32::max);
+                        peaks.push(peak.clamp(0.0, 1.0));
+                        if last_level.is_none_or(|prev| prev.elapsed() >= Duration::from_millis(40)) {
                             if let Some(sender) = &level_sender {
-                                let _ = sender.try_send(normalized_rms(&float_samples));
+                                let rms = if pcm.is_empty() {
+                                    0.0
+                                } else {
+                                    let energy: f32 = pcm
+                                        .iter()
+                                        .map(|&sample| {
+                                            let v = f32::from(sample) / 32768.0;
+                                            v * v
+                                        })
+                                        .sum();
+                                    (energy / pcm.len() as f32).sqrt().clamp(0.0, 1.0)
+                                };
+                                let _ = sender.try_send(rms);
                             }
-                            last_level = Instant::now();
+                            last_level = Some(Instant::now());
                         }
                         for sample in pcm {
                             writer.write_sample(sample).map_err(AudioError::from)?;
@@ -1172,4 +1181,19 @@ mod tests {
     fn quantising_spans_the_full_byte_range() {
         assert_eq!(quantize_peaks(&[0.0, 0.5, 1.0, 1.4, -0.3]), vec![0, 128, 255, 255, 0]);
     }
+
+    #[test]
+    fn level_flags_distortion_and_silence_but_not_one_click() {
+        let speech: Vec<f32> = (0..200).map(|i| if i % 7 == 0 { 0.6 } else { 0.2 }).collect();
+        assert_eq!(assess_level(&speech), None);
+        let mut click = speech.clone();
+        click[50] = 1.0;
+        assert_eq!(assess_level(&click), None);
+        let mut loud = speech.clone();
+        for i in [10, 40, 80, 120, 160] { loud[i] = 1.0; }
+        assert_eq!(assess_level(&loud), Some(MicLevel::Clipping));
+        assert_eq!(assess_level(&vec![0.005; 200]), Some(MicLevel::Quiet));
+        assert_eq!(assess_level(&[0.0; 4]), None);
+    }
+
 }
