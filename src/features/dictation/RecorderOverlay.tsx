@@ -139,12 +139,15 @@ export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
   const status = snapshot?.dictation.status;
   statusRef.current = status;
   const recordingId = snapshot?.dictation.status === "recording" ? snapshot.dictation.recordingId : null;
-  useEffect(() => {
+  const prevRecordingId = useRef<string | null>(null);
+  if (prevRecordingId.current !== recordingId) {
+    const hadRecording = prevRecordingId.current !== null;
+    prevRecordingId.current = recordingId;
     levelRef.current = 0;
     const canvas = rootRef.current?.querySelector<HTMLCanvasElement>(".overlay-wave");
     if (canvas) canvas.dataset.level = "0.00";
-    setActionError("");
-  }, [recordingId]);
+    if (hadRecording && actionError) setActionError("");
+  }
   useEffect(() => {
     if (snapshot?.settings.language) applyPreference(snapshot.settings.language);
   }, [snapshot?.settings.language, applyPreference]);

@@ -338,6 +338,17 @@ impl ProgressiveSession {
         self.core.lock().ok()?.as_ref()?.decoded_prefix()
     }
 
+    /// Returns `(total_resampled_samples, tail_samples)` directly from the
+    /// single 16 kHz `TargetRateStream`, avoiding a second resampler on the
+    /// WAV writer thread and keeping sample offsets aligned with `decoded_prefix`.
+    pub fn preview_tail(&self, max_samples: usize) -> Option<(u64, Vec<f32>)> {
+        let core = self.core.lock().ok()?;
+        let output = core.as_ref()?.stream.output();
+        let generation = output.len() as u64;
+        let start = output.len().saturating_sub(max_samples);
+        Some((generation, output[start..].to_vec()))
+    }
+
     /// Gives up on this take: the stop path will use the batch pass.
     pub fn fail(&self) {
         self.failed.store(true, Ordering::SeqCst);

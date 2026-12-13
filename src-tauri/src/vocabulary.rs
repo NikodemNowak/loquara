@@ -186,14 +186,17 @@ impl Vocabulary {
                         {
                             let head = keys[first..first + count - 1].concat();
                             let ending = &last.text[split..];
-                            stems.push(Stem { ending, key: collapse(&(head + &phonetic_key(stem))), common: common(stem) });
+                            let stem_key = collapse(&(head + &phonetic_key(stem)));
+                            let stem_skeleton = skeleton(&stem_key);
+                            stems.push(Stem { ending, key: stem_key, skeleton: stem_skeleton, common: common(stem) });
                         }
                     }
                 }
                 let everyday = |word: &String| common(word) || self.protected.contains(word);
                 let ordinary = &lowers[first..first + count];
+                let span_skeleton = skeleton(&key);
                 visit(&Span {
-                    start, end, original, key, stems, words: count,
+                    start, end, original, key, skeleton: span_skeleton, stems, words: count,
                     common: count == 1 && common(&lower),
                     loose: if count == 1 { !everyday(&lower) } else { !ordinary.iter().any(|word| common(word)) },
                     lower,
@@ -251,8 +254,8 @@ impl Vocabulary {
         }
         // The user's own everyday words, and phrases built from them, are
         // only replaced when they sound exactly like the term.
-        let fuzzy = |key: &str| if span.loose { fuzzy(term, key) } else { None };
-        let mut best = fuzzy(&span.key).map(|distance| (distance, ""));
+        let fuzzy = |key: &str, skel: &str| if span.loose { fuzzy_with_skeleton(term, key, skel) } else { None };
+        let mut best = fuzzy(&span.key, &span.skeleton).map(|distance| (distance, ""));
         // "kloda" is "Claude" with a Polish ending: keep the ending.
         if term.inflects {
             for stem in &span.stems {
@@ -263,7 +266,7 @@ impl Vocabulary {
                 } else if stem.key == term.key {
                     Some(0.0)
                 } else {
-                    fuzzy(&stem.key)
+                    fuzzy(&stem.key, &stem.skeleton)
                 };
                 if let Some(distance) = found.map(|distance| distance + 0.25)
                     && best.is_none_or(|(current, _)| distance < current)
@@ -283,23 +286,23 @@ impl Vocabulary {
         if term.key.len() < 5 || span.key.len() < 5 || span.words > term.words + 1 || span.lower.starts_with(&term.lower) {
             return None;
         }
-        let near = |key: &str| {
+        let near = |key: &str, skel: &str| {
             key == term.key
-                || fuzzy(term, key).is_some()
+                || fuzzy_with_skeleton(term, key, skel).is_some()
                 || (span.loose
                     && key.len().abs_diff(term.key.len()) <= 2
                     && key.get(..2) == term.key.get(..2)
-                    && edit_distance(&skeleton(key), &term.skeleton) <= usize::from(term.key.len() >= 9)
+                    && edit_distance(skel, &term.skeleton) <= usize::from(term.key.len() >= 9)
                     && distance(key, &term.key) <= allowance(term.key.len()) + 1.0)
         };
-        if let Some(stem) = span.stems.iter().find(|stem| term.inflects && near(&stem.key))
+        if let Some(stem) = span.stems.iter().find(|stem| term.inflects && near(&stem.key, &stem.skeleton))
             && let Some(split) = span.original.len().checked_sub(stem.ending.len())
             && span.original.is_char_boundary(split)
         {
             let heard = &span.original[..split];
             return Some(heard.trim_end_matches(['\'', '\u{2019}']).to_owned());
         }
-        near(&span.key).then(|| span.original.to_owned())
+        near(&span.key, &span.skeleton).then(|| span.original.to_owned())
     }
 }
 
@@ -309,6 +312,7 @@ struct Span<'s> {
     original: &'s str,
     lower: String,
     key: String,
+    skeleton: String,
     words: usize,
     /// A single common word: never rewritten.
     common: bool,
@@ -322,6 +326,7 @@ struct Span<'s> {
 struct Stem<'s> {
     ending: &'s str,
     key: String,
+    skeleton: String,
     /// The rest is itself a common word ("kodeks-u"): never rewritten.
     common: bool,
 }
@@ -345,11 +350,11 @@ fn fold(text: &str) -> String {
         .collect()
 }
 
-fn fuzzy(term: &Term, key: &str) -> Option<f32> {
+fn fuzzy_with_skeleton(term: &Term, key: &str, key_skeleton: &str) -> Option<f32> {
     if term.key.len() < FUZZY_MIN_KEY || key.len().abs_diff(term.key.len()) > 3 {
         return None;
     }
-    if first_sound(key) != first_sound(&term.key) || edit_distance(&skeleton(key), &term.skeleton) > usize::from(term.key.len() >= 8) {
+    if first_sound(key) != first_sound(&term.key) || edit_distance(key_skeleton, &term.skeleton) > usize::from(term.key.len() >= 8) {
         return None;
     }
     let found = distance(key, &term.key);
