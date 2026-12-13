@@ -360,6 +360,16 @@ impl ProgressiveSession {
         }
     }
 
+    /// Wakes the background worker immediately so it observes `stop`/`cancel`
+    /// without waiting for the 500 ms `park_timeout` or starting a new preview.
+    pub fn wake_worker(&self) {
+        if let Ok(worker) = self.worker.lock()
+            && let Some(handle) = worker.as_ref()
+        {
+            handle.thread().unpark();
+        }
+    }
+
     /// The take was cancelled or replaced: drop the cache and the audio.
     pub fn discard(&self) {
         self.fail();

@@ -14,8 +14,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-/// Polish case endings a spoken term can carry ("Claude'a", "GitHuby").
-const SUFFIXES: &[&str] = &["owi", "ach", "ami", "ów", "em", "om", "ie", "ze", "a", "e", "u", "y", "i"];
+/// Polish case endings a spoken term can carry ("Claude'a", "GitHuby", "Loquarę").
+const SUFFIXES: &[&str] = &["owi", "ach", "ami", "ów", "em", "om", "ie", "ze", "a", "e", "u", "y", "i", "ę", "ą"];
 /// Fuzzy matches are only trusted from this many key characters up.
 const FUZZY_MIN_KEY: usize = 7;
 
@@ -496,10 +496,26 @@ fn fold_word(word: &str) -> String {
         }
         if character.is_ascii_alphanumeric() {
             out.push(character);
+        } else if let Some(folded) = fold_latin_diacritic(character) {
+            out.push(folded);
         }
         rest = &rest[character.len_utf8()..];
     }
     out
+}
+
+fn fold_latin_diacritic(c: char) -> Option<char> {
+    Some(match c {
+        'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'í' | 'ì' | 'î' | 'ï' => 'i',
+        'ò' | 'ô' | 'ö' | 'õ' | 'ø' => 'o',
+        'ú' | 'ù' | 'û' | 'ü' => 'u',
+        'ç' => 's',
+        'ñ' => 'n',
+        'ý' | 'ÿ' => 'i',
+        _ => return None,
+    })
 }
 
 fn is_vowel(c: char) -> bool {

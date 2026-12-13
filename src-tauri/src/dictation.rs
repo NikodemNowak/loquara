@@ -1969,6 +1969,17 @@ async fn stop_recording_owned(app: AppHandle, state: AppState, hold: Option<Arc<
         if hold.as_ref().is_some_and(|gesture| gesture.cancelled()) {
             return Err("hold cancelled".into());
         }
+        // Signal the preview/progressive worker to stop BEFORE flushing audio
+        // to disk, so it never starts a throwaway 0.5–1.5 s preview decode
+        // during the Stop critical path.
+        if let Ok(slot) = blocking_state.active_take.lock()
+            && let Some(active) = slot.as_ref()
+        {
+            active.preview_stop.store(true, Ordering::SeqCst);
+            if let Some(progressive) = &active.progressive {
+                progressive.wake_worker();
+            }
+        }
         let completed = stop_capture_or_abandon(&blocking_state)?;
         // Detach this take while cancellation/new starts are still excluded.
         // Delaying this until after releasing the lock could steal a new take.
@@ -2002,7 +2013,11 @@ async fn stop_recording_owned(app: AppHandle, state: AppState, hold: Option<Arc<
 fn stop_capture_or_abandon(state: &AppState) -> Result<CompletedRecording, String> {
     // The caller holds the lifecycle gate. A duplicate/stale stop is not an
     // audio failure and must not revoke the already-processing take.
-    if !matches!(state.snapshot()?.dictation, DictationState::Recording { .. }) {
+    let is_recording = matches!(
+        state.machine.lock().map_err(|_| "coordinator lock poisoned")?.snapshot(),
+        DictationState::Recording { .. }
+    );
+    if !is_recording {
         return Err(CoordinatorError::InvalidState.to_string());
     }
     match stop_recording_committed(state) {
@@ -2012,7 +2027,7 @@ fn stop_capture_or_abandon(state: &AppState) -> Result<CompletedRecording, Strin
 }
 
 fn stop_recording_committed(state: &AppState) -> Result<CompletedRecording, String> {
-    let (recording_id, audio_path_string) = match state.snapshot()?.dictation {
+    let (recording_id, audio_path_string) = match state.machine.lock().map_err(|_| "coordinator lock poisoned")?.snapshot() {
         DictationState::Recording {
             recording_id,
             audio_path,
@@ -2165,7 +2180,12 @@ async fn transcribe_recording(
         }
     };
     match outcome {
-        Ok(Ok(result)) => finish_success(&app, &state, &recording_id, &audio_path, result, &take),
+        Ok(Ok(result)) => {
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                finish_success(&app, &state, &recording_id, &audio_path, result, &take);
+            })
+            .await;
+        }
         Ok(Err(error)) => finish_failure(&app, &state, &recording_id, error, &take),
         Err(error) => finish_failure(&app, &state, &recording_id, error.to_string(), &take),
     }
@@ -2184,22 +2204,30 @@ fn complete_take(state: &AppState, take: &FrozenTake, audio_path: &Path, result:
     if !matches!(state.machine.lock().map_err(|_| "coordinator lock poisoned")?.snapshot(),
         DictationState::Processing { recording_id: active, .. } if active == take.recording_id) { return Ok(None); }
     // Silence stays silence: nothing is delivered for an empty final.
+    // Strip fillers BEFORE vocabulary matching so multi-word terms like
+    // "Claude Code" still match when a hesitation landed in the middle
+    // ("Claude yyy Code").
     let transcript = if result.text.trim().is_empty() {
         String::new()
-    } else if take.vocabulary.is_empty() {
-        finish_transcript(&result.text, &VocabularyEntry::matcher(&[]))
     } else {
-        finish_transcript(&result.text, &VocabularyEntry::matcher(&take.vocabulary).protect(state.storage.everyday_words()))
+        let defilled = crate::textops::remove_fillers(&result.text, take.settings.filler_removal);
+        if defilled.trim().is_empty() {
+            String::new()
+        } else if take.vocabulary.is_empty() {
+            finish_transcript(&defilled, &VocabularyEntry::matcher(&[]))
+        } else {
+            finish_transcript(&defilled, &VocabularyEntry::matcher(&take.vocabulary).protect(state.storage.everyday_words()))
+        }
     };
-    // Fillers, spoken commands, snippets and the target app's profile. The
-    // app is only looked up when a profile could use it.
-    // The target app is looked up only when something needs it: a profile,
-    // or a send command whose Enter must land in that same app.
+    // Fillers were already applied above; now apply snippets, spoken commands
+    // and the target app's profile. The target app is looked up only when
+    // something needs it: a profile, or a send command whose Enter must land
+    // in that same app.
     let wants_app = !take.settings.app_profiles.is_empty()
         || (take.settings.voice_commands && crate::textops::ends_with_send(&transcript));
     let app = if wants_app { windows.target_app(take.target) } else { None };
     let polished = crate::textops::polish(&transcript, &crate::textops::Options {
-        fillers: take.settings.filler_removal,
+        fillers: crate::textops::FillerLevel::Off,
         commands: take.settings.voice_commands,
         snippets: &take.settings.snippets,
         profile: crate::textops::profile_for(&take.settings.app_profiles, app.as_deref()),

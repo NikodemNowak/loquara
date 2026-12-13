@@ -526,10 +526,28 @@ pub(crate) fn quietest_cut(samples: &[f32], from: usize, to: usize) -> usize {
     let frames: Vec<f32> = samples[from..to]
         .chunks(CUT_FRAME_SAMPLES)
         .map(|frame| {
+            let mut sum = 0.0_f32;
+            let mut count = 0usize;
+            for &sample in frame {
+                if sample.is_finite() {
+                    sum += sample;
+                    count += 1;
+                }
+            }
+            if count == 0 {
+                return 0.0;
+            }
+            let mean = sum / count as f32;
             frame
                 .iter()
-                .filter(|sample| sample.is_finite())
-                .map(|sample| sample * sample)
+                .map(|&sample| {
+                    if sample.is_finite() {
+                        let ac = sample - mean;
+                        ac * ac
+                    } else {
+                        0.0
+                    }
+                })
                 .sum::<f32>()
                 / frame.len() as f32
         })
