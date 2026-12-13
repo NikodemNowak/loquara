@@ -55,16 +55,16 @@ pub enum Accelerator {
 
 /// Threads to give ONNX Runtime.
 ///
-/// Measured on the 8-bit Parakeet encoder, eight threads beat four by about
-/// 15% on a 24-thread desktop, and more than eight bring nothing but
-/// scheduling overhead. Half the logical processors approximates the physical
-/// cores, so hyper-threads do not fight over the same core; small machines
-/// still get at least four (or every processor they have).
+/// Measured on the 8-bit Parakeet encoder, 12 threads beat 8 by ~10-12% on a
+/// 16-core/24-thread desktop while staying equal on short takes, and more than
+/// 12 bring diminishing returns. Half the logical processors approximates the
+/// physical cores, so hyper-threads do not fight over the same core; small
+/// machines still get at least four (or every processor they have).
 fn decode_threads() -> usize {
     let logical = std::thread::available_parallelism()
         .map(|count| count.get())
         .unwrap_or(4);
-    (logical / 2).clamp(4, 8).min(logical)
+    (logical / 2).clamp(4, 12).min(logical)
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -1208,6 +1208,75 @@ mod tests {
         let engine = Engine::new(models);
 
         assert_eq!(engine.transcribe("parakeet", Path::new(&wav), None).unwrap(), "");
+    }
+
+    #[test]
+    #[ignore = "needs a downloaded model"]
+    fn profile_transcription_pipeline() {
+        let models = PathBuf::from(std::env::var("LOQUARA_TEST_MODELS").expect("LOQUARA_TEST_MODELS"));
+        let wav = PathBuf::from(std::env::var("LOQUARA_TEST_WAV").expect("LOQUARA_TEST_WAV"));
+        let model_dir = models.join("parakeet");
+
+        let t0 = std::time::Instant::now();
+        let samples = read_as_target_rate(&wav).unwrap();
+        let t_read = t0.elapsed();
+
+        let t1 = std::time::Instant::now();
+        let shortened = shorten_digital_silence(&samples);
+        let windows = transcription_windows(&shortened);
+        let t_prep = t1.elapsed();
+
+        let audio_sec = samples.len() as f64 / TARGET_SAMPLE_RATE as f64;
+        let short_sec = shortened.len() as f64 / TARGET_SAMPLE_RATE as f64;
+        println!(
+            "WAV={:?} audio={:.2}s shortened={:.2}s windows={} | read+resample={:?} shorten+win={:?}",
+            wav.file_name().unwrap_or_default(),
+            audio_sec,
+            short_sec,
+            windows.len(),
+            t_read,
+            t_prep,
+        );
+
+        for (enc_t, joint_t, enc_arena, joint_arena) in [
+            (4, 1, false, true),
+            (6, 1, false, true),
+            (8, 1, false, true),
+            (8, 2, false, true),
+            (8, 8, false, false),
+            (10, 1, false, true),
+            (12, 1, false, true),
+            (16, 1, false, true),
+        ] {
+            let env = ort_environment().unwrap();
+            let enc_cfg = ExecutionConfig::new()
+                .with_environment(env.clone())
+                .with_intra_threads(enc_t)
+                .with_custom_configure(move |b| {
+                    Ok(b.with_execution_providers([parakeet_rs::ort::ep::CPU::default().with_arena_allocator(enc_arena).build()])?)
+                });
+            let joint_cfg = ExecutionConfig::new()
+                .with_environment(env)
+                .with_intra_threads(joint_t)
+                .with_custom_configure(move |b| {
+                    Ok(b.with_execution_providers([parakeet_rs::ort::ep::CPU::default().with_arena_allocator(joint_arena).build()])?)
+                });
+            let t_load = std::time::Instant::now();
+            let mut rec = ParakeetTDT::from_pretrained_with_joint_config(&model_dir, Some(enc_cfg), Some(joint_cfg)).unwrap();
+            warm_up(&mut rec);
+            let load_ms = t_load.elapsed().as_millis();
+
+            let t_dec = std::time::Instant::now();
+            let mut total_chars = 0usize;
+            for &(s, e) in &windows {
+                let text = decode_window(&mut rec, &shortened[s..e]).unwrap();
+                total_chars += text.len();
+            }
+            let dec_ms = t_dec.elapsed().as_millis();
+            println!(
+                "  enc={enc_t:>2} joint={joint_t:>2} arena=({enc_arena},{joint_arena}) => load+warm={load_ms:>4}ms  decode={dec_ms:>4}ms  chars={total_chars}"
+            );
+        }
     }
 
     #[test]
