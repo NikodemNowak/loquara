@@ -471,8 +471,12 @@ fn start_live_session(app: &AppHandle, state: &AppState, take: &FrozenTake) -> O
         return None;
     }
     let sink = start_draft_publisher(app, state, take);
-    let pump = Arc::new(Mutex::new(None::<streaming::AudioPump>));
-    let buffer = Arc::new(Mutex::new(crate::buffered::PreviewBuffer::default()));
+    let has_progressive = progressive.is_some();
+    // Only allocate the standalone AudioPump + PreviewBuffer when no
+    // ProgressiveSession is present; otherwise share ProgressiveSession's
+    // single 16 kHz TargetRateStream so live preview adds zero resampling CPU.
+    let pump = (!has_progressive).then(|| Arc::new(Mutex::new(None::<streaming::AudioPump>)));
+    let buffer = (!has_progressive).then(|| Arc::new(Mutex::new(crate::buffered::PreviewBuffer::default())));
     {
         let engine = state.engine.clone(); let model = settings.model.clone();
         let stop = take.preview_stop.clone(); let cancel = take.cancel.clone(); let buffer = buffer.clone(); let sink = sink.clone();
@@ -480,25 +484,44 @@ fn start_live_session(app: &AppHandle, state: &AppState, take: &FrozenTake) -> O
         // whatever follows them, so the two never queue on the model lock and
         // committed audio is decoded once.
         let preview_engine = engine.clone(); let preview_model = model.clone(); let preview_stop = stop.clone(); let preview_cancel = cancel.clone();
-        let mut last = 0;
+        let mut last = 0u64;
         let mut last_preview = Instant::now();
+        let mut preview_interval = Duration::from_millis(1800);
         let mut rebased = 0;
         let mut preview = Some(crate::buffered::LocalPreview::default());
         let mut tick = move |progressive: Option<&crate::progressive::ProgressiveSession>| {
+            const PREVIEW_LIMIT: usize = 16_000 * 30;
             let (stop, cancel) = (&preview_stop, &preview_cancel);
             let Some(local) = preview.as_mut() else { return };
-            if last_preview.elapsed() < Duration::from_millis(1800) { return; }
+            if last_preview.elapsed() < preview_interval { return; }
             last_preview = Instant::now();
             if let Some((count, text, consumed)) = progressive.and_then(|progressive| progressive.decoded_prefix()) && count > rebased {
                 rebased = count;
                 local.rebase(text, consumed);
             }
-            let (generation, samples) = match buffer.lock() { Ok(buffer) => buffer.snapshot(), Err(_) => { preview = None; return } };
+            let (generation, samples) = if let Some(progressive) = progressive {
+                let Some(pair) = progressive.preview_tail(PREVIEW_LIMIT) else { return };
+                pair
+            } else if let Some(buffer) = &buffer {
+                match buffer.lock() { Ok(buffer) => buffer.snapshot(), Err(_) => { preview = None; return } }
+            } else {
+                return;
+            };
             if generation == last || samples.len() < 8_000 { return; }
+            // Skip redundant preview decodes when only silence arrived since the last pass.
+            let delta = (generation.saturating_sub(last) as usize).min(samples.len());
+            if last > 0 && delta > 0 && !crate::engine::has_speech(&samples[samples.len() - delta..]) {
+                last = generation;
+                return;
+            }
             last = generation;
-            // One decode in flight. Slow machines skip intermediate snapshots.
+            let started = Instant::now();
+            // One decode in flight. Slow machines adapt cadence so Stop is never starved.
             match local.update(generation, &samples, |chunk| preview_engine.transcribe_audio_samples(&preview_model, chunk, stop).map_err(|error| error.to_string())) {
-                Ok(text) if !stop.load(Ordering::SeqCst) && !cancel.load(Ordering::SeqCst) => { let _ = sink.publish(&text); }
+                Ok(text) if !stop.load(Ordering::SeqCst) && !cancel.load(Ordering::SeqCst) => {
+                    preview_interval = Duration::from_millis(1800).max(started.elapsed().saturating_mul(2));
+                    let _ = sink.publish(&text);
+                }
                 // The preview gives up; the final windows keep decoding.
                 Err(error) if !stop.load(Ordering::SeqCst) && !cancel.load(Ordering::SeqCst) => { sink.failed(&error.to_string()); preview = None; }
                 _ => {}
@@ -518,14 +541,17 @@ fn start_live_session(app: &AppHandle, state: &AppState, take: &FrozenTake) -> O
         }
     }
     state.audio.set_stream_sink(Some(Arc::new(move |pcm, format| {
-        if let Some(progressive) = &progressive { progressive.feed(pcm, format.channels, format.sample_rate); }
-        // The preview only ever sees what converted cleanly; the final pass
-        // reads the WAV, so a failed conversion costs the preview at most.
-        let frames = pump.lock().map_err(|_| "audio pump lock poisoned".to_owned()).and_then(|mut pump| {
-            if pump.is_none() { *pump = Some(streaming::AudioPump::new(format.channels, format.sample_rate)?); }
-            pump.as_mut().map_or(Ok(Vec::new()), |pump| pump.push(pcm))
-        });
-        if let Ok(frames) = frames && !frames.is_empty() && let Ok(mut buffer) = buffer.lock() { buffer.push(&frames); }
+        if let Some(progressive) = &progressive {
+            progressive.feed(pcm, format.channels, format.sample_rate);
+            return;
+        }
+        if let (Some(pump), Some(buffer)) = (&pump, &buffer) {
+            let frames = pump.lock().map_err(|_| "audio pump lock poisoned".to_owned()).and_then(|mut pump| {
+                if pump.is_none() { *pump = Some(streaming::AudioPump::new(format.channels, format.sample_rate)?); }
+                pump.as_mut().map_or(Ok(Vec::new()), |pump| pump.push(pcm))
+            });
+            if let Ok(frames) = frames && !frames.is_empty() && let Ok(mut buffer) = buffer.lock() { buffer.push(&frames); }
+        }
     })));
     Some(ActiveLiveSession { recording_id: String::new() })
 }
@@ -807,6 +833,7 @@ pub struct SettingsUpdateResult {
 pub struct AppState {
     pub machine: Arc<Mutex<CoordinatorMachine>>,
     pub audio: Arc<AudioRecorder>,
+    cached_devices: Arc<Mutex<Option<(Instant, Vec<InputDeviceInfo>)>>>,
     pub storage: Arc<Storage>,
     pub engine: Arc<Engine>,
     /// When the engine last finished work, so a keep-alive watchdog can unload
@@ -1170,6 +1197,7 @@ impl AppState {
         Self {
             machine: Arc::new(Mutex::new(CoordinatorMachine::default())),
             audio: Arc::new(audio),
+            cached_devices: Arc::new(Mutex::new(None)),
             storage: Arc::new(storage),
             engine: Arc::new(Engine::new(model_home.clone())),
             engine_last_used: Arc::new(Mutex::new(Instant::now())),
@@ -1521,9 +1549,29 @@ pub fn set_input_device(state: &AppState, device: String) {
 
 pub fn input_device_choices(state: &AppState) -> Result<Vec<InputDeviceInfo>, String> {
     let devices = state.audio.list_devices().map_err(|error| error.to_string())?;
+    if let Ok(mut cache) = state.cached_devices.lock() {
+        *cache = Some((Instant::now(), devices.clone()));
+    }
     let settings = state.settings.read().map_err(|_| "settings lock poisoned")?;
     let preferences = settings.microphones.clone().unwrap_or_else(|| crate::microphones::migrate_legacy(settings.input_device.as_deref(), &devices));
     Ok(crate::microphones::device_choices(&preferences, devices))
+}
+
+fn list_devices_fast(state: &AppState) -> Result<Vec<InputDeviceInfo>, String> {
+    #[cfg(not(test))]
+    {
+        if let Ok(cache) = state.cached_devices.lock()
+            && let Some((at, devices)) = cache.as_ref()
+            && at.elapsed() < Duration::from_secs(10)
+        {
+            return Ok(devices.clone());
+        }
+    }
+    let devices = state.audio.list_devices().map_err(|error| error.to_string())?;
+    if let Ok(mut cache) = state.cached_devices.lock() {
+        *cache = Some((Instant::now(), devices.clone()));
+    }
+    Ok(devices)
 }
 
 #[tauri::command]
@@ -1724,7 +1772,7 @@ fn start_recording_locked(app: &AppHandle, state: &AppState, hold: Option<Arc<Ho
     warm_up_model(app, state);
     let mut windows = SystemWindows;
     let target = windows.foreground_window();
-    let devices = state.audio.list_devices().map_err(|error| error.to_string())?;
+    let devices = list_devices_fast(state)?;
     let preferences = settings.microphones.clone().unwrap_or_else(|| crate::microphones::migrate_legacy(settings.input_device.as_deref(), &devices));
     let device = crate::microphones::resolve_preference(&preferences, &devices).map_err(|error| error.to_string())?.id.clone();
     // Opened before the capture starts, so the first packet already has
@@ -1739,15 +1787,33 @@ fn start_recording_locked(app: &AppHandle, state: &AppState, hold: Option<Arc<Ho
     let live = start_live_session(app, state, &take);
     let started = match state.audio.start(Some(&device)) {
         Ok(started) => started,
-        Err(error) => {
-            state.audio.set_stream_sink(None);
-            take.cancel.store(true, Ordering::SeqCst);
-            take.preview_stop.store(true, Ordering::SeqCst);
-            if let Ok(mut slot) = state.active_take.lock() {
-                *slot = None;
+        Err(first_error) => {
+            // If the cached device disappeared right before start, refresh once
+            // and retry with the newly resolved (e.g. system default) endpoint.
+            if let Ok(mut cache) = state.cached_devices.lock() {
+                *cache = None;
             }
-            drop(live);
-            return Err(error.to_string());
+            let retry = state.audio.list_devices().ok().and_then(|fresh| {
+                if let Ok(mut cache) = state.cached_devices.lock() {
+                    *cache = Some((Instant::now(), fresh.clone()));
+                }
+                let prefs = settings.microphones.clone().unwrap_or_else(|| crate::microphones::migrate_legacy(settings.input_device.as_deref(), &fresh));
+                let fallback = crate::microphones::resolve_preference(&prefs, &fresh).ok()?.id.clone();
+                if fallback != device { state.audio.start(Some(&fallback)).ok() } else { None }
+            });
+            match retry {
+                Some(started) => started,
+                None => {
+                    state.audio.set_stream_sink(None);
+                    take.cancel.store(true, Ordering::SeqCst);
+                    take.preview_stop.store(true, Ordering::SeqCst);
+                    if let Ok(mut slot) = state.active_take.lock() {
+                        *slot = None;
+                    }
+                    drop(live);
+                    return Err(first_error.to_string());
+                }
+            }
         }
     };
     take.recording_id = started.id.clone();
@@ -1903,6 +1969,17 @@ async fn stop_recording_owned(app: AppHandle, state: AppState, hold: Option<Arc<
         if hold.as_ref().is_some_and(|gesture| gesture.cancelled()) {
             return Err("hold cancelled".into());
         }
+        // Signal the preview/progressive worker to stop BEFORE flushing audio
+        // to disk, so it never starts a throwaway 0.5–1.5 s preview decode
+        // during the Stop critical path.
+        if let Ok(slot) = blocking_state.active_take.lock()
+            && let Some(active) = slot.as_ref()
+        {
+            active.preview_stop.store(true, Ordering::SeqCst);
+            if let Some(progressive) = &active.progressive {
+                progressive.wake_worker();
+            }
+        }
         let completed = stop_capture_or_abandon(&blocking_state)?;
         // Detach this take while cancellation/new starts are still excluded.
         // Delaying this until after releasing the lock could steal a new take.
@@ -1936,7 +2013,11 @@ async fn stop_recording_owned(app: AppHandle, state: AppState, hold: Option<Arc<
 fn stop_capture_or_abandon(state: &AppState) -> Result<CompletedRecording, String> {
     // The caller holds the lifecycle gate. A duplicate/stale stop is not an
     // audio failure and must not revoke the already-processing take.
-    if !matches!(state.snapshot()?.dictation, DictationState::Recording { .. }) {
+    let is_recording = matches!(
+        state.machine.lock().map_err(|_| "coordinator lock poisoned")?.snapshot(),
+        DictationState::Recording { .. }
+    );
+    if !is_recording {
         return Err(CoordinatorError::InvalidState.to_string());
     }
     match stop_recording_committed(state) {
@@ -1946,7 +2027,7 @@ fn stop_capture_or_abandon(state: &AppState) -> Result<CompletedRecording, Strin
 }
 
 fn stop_recording_committed(state: &AppState) -> Result<CompletedRecording, String> {
-    let (recording_id, audio_path_string) = match state.snapshot()?.dictation {
+    let (recording_id, audio_path_string) = match state.machine.lock().map_err(|_| "coordinator lock poisoned")?.snapshot() {
         DictationState::Recording {
             recording_id,
             audio_path,
@@ -2099,7 +2180,12 @@ async fn transcribe_recording(
         }
     };
     match outcome {
-        Ok(Ok(result)) => finish_success(&app, &state, &recording_id, &audio_path, result, &take),
+        Ok(Ok(result)) => {
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                finish_success(&app, &state, &recording_id, &audio_path, result, &take);
+            })
+            .await;
+        }
         Ok(Err(error)) => finish_failure(&app, &state, &recording_id, error, &take),
         Err(error) => finish_failure(&app, &state, &recording_id, error.to_string(), &take),
     }
@@ -2118,22 +2204,30 @@ fn complete_take(state: &AppState, take: &FrozenTake, audio_path: &Path, result:
     if !matches!(state.machine.lock().map_err(|_| "coordinator lock poisoned")?.snapshot(),
         DictationState::Processing { recording_id: active, .. } if active == take.recording_id) { return Ok(None); }
     // Silence stays silence: nothing is delivered for an empty final.
+    // Strip fillers BEFORE vocabulary matching so multi-word terms like
+    // "Claude Code" still match when a hesitation landed in the middle
+    // ("Claude yyy Code").
     let transcript = if result.text.trim().is_empty() {
         String::new()
-    } else if take.vocabulary.is_empty() {
-        finish_transcript(&result.text, &VocabularyEntry::matcher(&[]))
     } else {
-        finish_transcript(&result.text, &VocabularyEntry::matcher(&take.vocabulary).protect(state.storage.everyday_words()))
+        let defilled = crate::textops::remove_fillers(&result.text, take.settings.filler_removal);
+        if defilled.trim().is_empty() {
+            String::new()
+        } else if take.vocabulary.is_empty() {
+            finish_transcript(&defilled, &VocabularyEntry::matcher(&[]))
+        } else {
+            finish_transcript(&defilled, &VocabularyEntry::matcher(&take.vocabulary).protect(state.storage.everyday_words()))
+        }
     };
-    // Fillers, spoken commands, snippets and the target app's profile. The
-    // app is only looked up when a profile could use it.
-    // The target app is looked up only when something needs it: a profile,
-    // or a send command whose Enter must land in that same app.
+    // Fillers were already applied above; now apply snippets, spoken commands
+    // and the target app's profile. The target app is looked up only when
+    // something needs it: a profile, or a send command whose Enter must land
+    // in that same app.
     let wants_app = !take.settings.app_profiles.is_empty()
         || (take.settings.voice_commands && crate::textops::ends_with_send(&transcript));
     let app = if wants_app { windows.target_app(take.target) } else { None };
     let polished = crate::textops::polish(&transcript, &crate::textops::Options {
-        fillers: take.settings.filler_removal,
+        fillers: crate::textops::FillerLevel::Off,
         commands: take.settings.voice_commands,
         snippets: &take.settings.snippets,
         profile: crate::textops::profile_for(&take.settings.app_profiles, app.as_deref()),

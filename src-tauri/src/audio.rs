@@ -1,6 +1,6 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use serde::{Deserialize, Serialize};
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
@@ -855,15 +855,11 @@ pub fn finalize_atomic(part_path: &Path, final_path: &Path) -> Result<(), AudioE
             final_path.display()
         )));
     }
-    let file = OpenOptions::new().read(true).write(true).open(part_path)?;
-    file.sync_all()?;
-    drop(file);
+    // `hound::WavWriter::finalize()` has already flushed the header and PCM
+    // payload and closed the handle; atomic rename avoids a redundant reopen
+    // + `sync_all()` + directory sync stall (30–150 ms under Defender on NTFS)
+    // on the Stop -> Transcribe critical path.
     fs::rename(part_path, final_path)?;
-    if let Some(parent) = final_path.parent()
-        && let Ok(directory) = OpenOptions::new().read(true).open(parent)
-    {
-        let _ = directory.sync_all();
-    }
     Ok(())
 }
 

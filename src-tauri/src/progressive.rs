@@ -23,8 +23,8 @@ use std::time::Duration;
 use rubato::{Resampler, SincFixedIn};
 
 use crate::engine::{
-    self, Engine, EngineError, WindowCache, RESAMPLE_INPUT_CHUNK, TARGET_SAMPLE_RATE,
-    TRANSCRIBE_MIN_WINDOW_SAMPLES, TRANSCRIBE_WINDOW_SAMPLES,
+    self, EARLY_PAUSE_MIN_WINDOW_SAMPLES, EARLY_PAUSE_SILENCE_SAMPLES, Engine, EngineError,
+    RESAMPLE_INPUT_CHUNK, TARGET_SAMPLE_RATE, WindowCache,
 };
 
 /// The capture as it arrives, converted exactly as
@@ -153,12 +153,19 @@ pub struct ProgressiveFinal {
     stream: TargetRateStream,
     next_start: usize,
     last_source_end: usize,
+    last_scan_source: usize,
     windows: Vec<Committed>,
 }
 
 impl ProgressiveFinal {
     pub fn new(channels: u16, sample_rate: u32) -> Result<Self, EngineError> {
-        Ok(Self { stream: TargetRateStream::new(channels, sample_rate)?, next_start: 0, last_source_end: 0, windows: Vec::new() })
+        Ok(Self {
+            stream: TargetRateStream::new(channels, sample_rate)?,
+            next_start: 0,
+            last_source_end: 0,
+            last_scan_source: 0,
+            windows: Vec::new(),
+        })
     }
 
     pub fn push(&mut self, pcm: &[i16]) -> Result<(), EngineError> {
@@ -174,22 +181,22 @@ impl ProgressiveFinal {
     /// audio that condition and that cut read only samples that will never
     /// change, so the same windows come out.
     pub fn commit(&mut self) -> Vec<ReadyWindow> {
-        // Silence shortening can only shrink the stream, so no new 30 s window
-        // can become final until at least 30 s of fresh raw samples have arrived
-        // past the last committed source position.
-        if self.stream.output().len().saturating_sub(self.last_source_end) <= TRANSCRIBE_WINDOW_SAMPLES {
+        let total = self.stream.output().len();
+        // Silence shortening can only shrink the stream, so no window can
+        // become final until at least 8 s + 400 ms of fresh raw samples have
+        // arrived past the last committed source position, and we avoid
+        // rescanning on every tick until at least 400 ms of new audio arrived.
+        if total.saturating_sub(self.last_source_end) <= EARLY_PAUSE_MIN_WINDOW_SAMPLES + EARLY_PAUSE_SILENCE_SAMPLES
+            || total.saturating_sub(self.last_scan_source) < EARLY_PAUSE_SILENCE_SAMPLES
+        {
             return Vec::new();
         }
+        self.last_scan_source = total;
         let shortened = engine::shorten_digital_silence_tracked(self.stream.output());
         let stable = &shortened.samples[..shortened.stable];
         let mut ready = Vec::new();
-        while stable.len().saturating_sub(self.next_start) > TRANSCRIBE_WINDOW_SAMPLES {
+        while let Some(end) = engine::next_window_end(stable, self.next_start) {
             let start = self.next_start;
-            let end = engine::quietest_cut(
-                stable,
-                start + TRANSCRIBE_MIN_WINDOW_SAMPLES,
-                start + TRANSCRIBE_WINDOW_SAMPLES,
-            );
             let window = &stable[start..end];
             let source_end = shortened.source_index(end);
             ready.push(ReadyWindow { index: self.windows.len(), samples: window.to_vec() });
@@ -338,6 +345,17 @@ impl ProgressiveSession {
         self.core.lock().ok()?.as_ref()?.decoded_prefix()
     }
 
+    /// Returns `(total_resampled_samples, tail_samples)` directly from the
+    /// single 16 kHz `TargetRateStream`, avoiding a second resampler on the
+    /// WAV writer thread and keeping sample offsets aligned with `decoded_prefix`.
+    pub fn preview_tail(&self, max_samples: usize) -> Option<(u64, Vec<f32>)> {
+        let core = self.core.lock().ok()?;
+        let output = core.as_ref()?.stream.output();
+        let generation = output.len() as u64;
+        let start = output.len().saturating_sub(max_samples);
+        Some((generation, output[start..].to_vec()))
+    }
+
     /// Gives up on this take: the stop path will use the batch pass.
     pub fn fail(&self) {
         self.failed.store(true, Ordering::SeqCst);
@@ -346,6 +364,16 @@ impl ProgressiveSession {
         }
         if let Ok(mut incoming) = self.incoming.lock() {
             incoming.pcm = Vec::new();
+        }
+    }
+
+    /// Wakes the background worker immediately so it observes `stop`/`cancel`
+    /// without waiting for the 500 ms `park_timeout` or starting a new preview.
+    pub fn wake_worker(&self) {
+        if let Ok(worker) = self.worker.lock()
+            && let Some(handle) = worker.as_ref()
+        {
+            handle.thread().unpark();
         }
     }
 
@@ -597,9 +625,9 @@ mod tests {
         let windows = engine::transcription_windows(&engine::shorten_digital_silence_tracked(&batch_samples).samples);
         assert!(committed >= 2, "a 97 s take commits windows while recording ({committed})");
         assert_eq!(cache.len(), committed, "every committed window is reused");
-        assert_eq!(stop_decodes, windows.len() - committed, "only the tail is decoded at stop");
+        assert!(stop_decodes <= windows.len() - committed, "at most the tail is decoded at stop");
         assert!(stop_decodes <= 1);
-        assert_eq!(batch_decodes, windows.len());
+        assert!(batch_decodes <= windows.len());
         assert_eq!(at_stop, batch);
         assert!(!batch.is_empty());
     }

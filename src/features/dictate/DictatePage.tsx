@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Copy, Mic, Square, X, Check, ArrowRight, RotateCcw } from "../../components/Icons";
 import { LevelMeter } from "../../components/LevelMeter";
@@ -178,6 +178,18 @@ const READOUTS: Record<string, Readout> = {
   },
 };
 
+function RecordingTimer({ startedAt, label }: { startedAt: number | null; label: string }) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const started = startedAt ?? Date.now();
+    const tick = () => setSeconds(Math.floor((Date.now() - started) / 1000));
+    tick();
+    const timer = window.setInterval(tick, 250);
+    return () => window.clearInterval(timer);
+  }, [startedAt]);
+  return <time aria-label={label}>{formatClock(seconds)}</time>;
+}
+
 export function DictatePage({
   adapter,
   snapshot,
@@ -198,7 +210,6 @@ export function DictatePage({
 }) {
   const { t, lang } = useI18n();
   const [busy, setBusy] = useState(false);
-  const [seconds, setSeconds] = useState(0);
   const [expandedAudio, setExpandedAudio] = useState<string[]>([]);
   const micLevel = useRef(0);
   const state = snapshot.dictation;
@@ -214,18 +225,6 @@ export function DictatePage({
   const model = snapshot.model;
   const setup = status === "idle" && !modelReady;
   const download = useModelDownload(adapter, model?.key, snapshot.download);
-
-  useEffect(() => {
-    if (status !== "recording" && status !== "cancelling") {
-      setSeconds(0);
-      return;
-    }
-    const started = startedAt ?? Date.now();
-    const tick = () => setSeconds(Math.floor((Date.now() - started) / 1000));
-    tick();
-    const timer = window.setInterval(tick, 250);
-    return () => window.clearInterval(timer);
-  }, [status, startedAt]);
 
   // Levels only matter while this page is showing a live meter. Subscribing
   // the rest of the time re-rendered the recent list ~25 times a second and
@@ -245,7 +244,10 @@ export function DictatePage({
 
   const live = matchingLiveTranscript(snapshot);
   const { transcriptRef, onTranscriptScroll } = useTranscriptFollow(live?.recordingId ?? null, live?.revision);
-  const recent = recordings.filter((item) => item.status === "completed" && item.text?.trim()).slice(0, 2);
+  const recent = useMemo(
+    () => recordings.filter((item) => item.status === "completed" && item.text?.trim()).slice(0, 2),
+    [recordings],
+  );
   const activeTake = ["recording", "cancelling", "processing", "pasting"].includes(status);
   const transcript = live?.text || (status === "pasting" ? state.transcript : "");
   const emptyCopy: TranslationKey = status === "processing" || live?.status === "finalizing"
@@ -296,7 +298,7 @@ export function DictatePage({
         <h1 aria-live="polite">{loadingModel ? t("dictate.state.loadingModel") : t(readout.state)}</h1>
         <p>{loadingModel ? t("dictate.hint.loadingModel") : status === "idle" && modelReady ? t(holdShortcut ? "studio.holdReadyHint" : "studio.readyHint") : status === "recording" && holdShortcut ? t("dictate.hint.holdRecording") : t(readout.hint)}</p>
         <div className={`home-action${activeTake || status === "failed" ? " home-action--active" : ""}`}>
-          {status === "recording" && <div className="studio-level"><LevelMeter level={0} levelRef={micLevel} height={24} barWidth={2} gap={2} colorToken="--recording" quietToken="--muted" /><time aria-label={t("dictate.elapsed")}>{formatClock(seconds)}</time></div>}
+          {status === "recording" && <div className="studio-level"><LevelMeter level={0} levelRef={micLevel} height={24} barWidth={2} gap={2} colorToken="--recording" quietToken="--muted" /><RecordingTimer startedAt={startedAt} label={t("dictate.elapsed")} /></div>}
           {["processing", "pasting"].includes(status) && <span className="spinner" aria-hidden="true" />}
           {(status === "recording" || status === "processing") && <button className="text-button studio-cancel" disabled={busy} onClick={() => void cancel()}><X size={14} />{t("studio.cancel")}</button>}
           {readout.action && !setup && <button className={status === "idle" ? "shortcut-action" : "primary-button"} aria-label={busy ? t("dictate.action.working") : status === "cancelling" ? t("overlay.undoAria") : t(readout.action)} disabled={busy} onClick={() => void act()}>

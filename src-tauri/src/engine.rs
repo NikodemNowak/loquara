@@ -55,16 +55,16 @@ pub enum Accelerator {
 
 /// Threads to give ONNX Runtime.
 ///
-/// Measured on the 8-bit Parakeet encoder, eight threads beat four by about
-/// 15% on a 24-thread desktop, and more than eight bring nothing but
-/// scheduling overhead. Half the logical processors approximates the physical
-/// cores, so hyper-threads do not fight over the same core; small machines
-/// still get at least four (or every processor they have).
+/// Measured on the 8-bit Parakeet encoder, 12 threads beat 8 by ~10-12% on a
+/// 16-core/24-thread desktop while staying equal on short takes, and more than
+/// 12 bring diminishing returns. Half the logical processors approximates the
+/// physical cores, so hyper-threads do not fight over the same core; small
+/// machines still get at least four (or every processor they have).
 fn decode_threads() -> usize {
     let logical = std::thread::available_parallelism()
         .map(|count| count.get())
         .unwrap_or(4);
-    (logical / 2).clamp(4, 8).min(logical)
+    (logical / 2).clamp(4, 12).min(logical)
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -497,6 +497,89 @@ pub(crate) fn target_rate_resampler(from_rate: u32) -> Result<SincFixedIn<f32>, 
 /// a duplicated, half-cut phrase at each boundary ("coś poszło nie tak. Zło
 /// nie tak."). Cutting in a pause, with no overlap, means no word is ever
 /// split and nothing is transcribed twice.
+/// Earliest point where a genuine inter-sentence pause (≥500 ms) can commit a
+/// progressive window early, so 11–29 s takes decode in the background while
+/// the user is still speaking instead of waiting until 30 s.
+pub(crate) const EARLY_PAUSE_MIN_WINDOW_SAMPLES: usize = TARGET_SAMPLE_RATE as usize * 10;
+/// Duration of a genuine inter-sentence pause (500 ms = 25 × 20 ms frames).
+pub(crate) const EARLY_PAUSE_SILENCE_FRAMES: usize = 25;
+pub(crate) const EARLY_PAUSE_SILENCE_SAMPLES: usize = CUT_FRAME_SAMPLES * EARLY_PAUSE_SILENCE_FRAMES;
+/// DC-free RMS threshold below which a 20 ms frame counts as pause silence.
+const EARLY_PAUSE_RMS: f32 = 0.008;
+
+/// Computes the DC-free mean-square energy of a single audio frame.
+#[inline]
+fn frame_ac_energy(frame: &[f32]) -> f32 {
+    let mut sum = 0.0_f32;
+    let mut count = 0usize;
+    for &sample in frame {
+        if sample.is_finite() {
+            sum += sample;
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return 0.0;
+    }
+    let mean = sum / count as f32;
+    frame
+        .iter()
+        .map(|&sample| {
+            if sample.is_finite() {
+                let ac = sample - mean;
+                ac * ac
+            } else {
+                0.0
+            }
+        })
+        .sum::<f32>()
+        / frame.len() as f32
+}
+
+/// Returns the end sample of the next committed window starting at `start`,
+/// or `None` if `samples[start..]` is still accumulating.
+///
+/// Both [`transcription_windows`] (batch) and [`crate::progressive::ProgressiveFinal::commit`]
+/// call this function, guaranteeing bit-identical window boundaries:
+/// 1. Once at least 8 s + 400 ms have accumulated, commit at the midpoint of
+///    the first genuine ≥400 ms silence pause (provided real speech preceded it).
+/// 2. If the user speaks continuously for >30 s with no 400 ms pause, fall back
+///    to [`quietest_cut`] between 18 s and 30 s.
+pub(crate) fn next_window_end(samples: &[f32], start: usize) -> Option<usize> {
+    let remaining = samples.len().saturating_sub(start);
+    if remaining > EARLY_PAUSE_MIN_WINDOW_SAMPLES + EARLY_PAUSE_SILENCE_SAMPLES {
+        let search_from = start + EARLY_PAUSE_MIN_WINDOW_SAMPLES;
+        let search_to = (start + TRANSCRIBE_WINDOW_SAMPLES).min(samples.len());
+        let pause_threshold = EARLY_PAUSE_RMS * EARLY_PAUSE_RMS;
+        let mut quiet_run = 0usize;
+        for (frame_idx, frame) in samples[search_from..search_to].chunks_exact(CUT_FRAME_SAMPLES).enumerate() {
+            if frame_ac_energy(frame) < pause_threshold {
+                quiet_run += 1;
+                if quiet_run == EARLY_PAUSE_SILENCE_FRAMES {
+                    let pause_end = search_from + (frame_idx + 1) * CUT_FRAME_SAMPLES;
+                    let pause_start = pause_end - EARLY_PAUSE_SILENCE_SAMPLES;
+                    if has_speech(&samples[start..pause_start]) {
+                        return Some(pause_start + EARLY_PAUSE_SILENCE_SAMPLES / 2);
+                    }
+                    // No speech yet in this window (e.g. long initial silence);
+                    // keep scanning rather than cutting empty silence.
+                    quiet_run = 0;
+                }
+            } else {
+                quiet_run = 0;
+            }
+        }
+    }
+    if remaining > TRANSCRIBE_WINDOW_SAMPLES {
+        return Some(quietest_cut(
+            samples,
+            start + TRANSCRIBE_MIN_WINDOW_SAMPLES,
+            start + TRANSCRIBE_WINDOW_SAMPLES,
+        ));
+    }
+    None
+}
+
 pub(crate) fn transcription_windows(samples: &[f32]) -> Vec<(usize, usize)> {
     let sample_count = samples.len();
     if sample_count == 0 {
@@ -504,12 +587,7 @@ pub(crate) fn transcription_windows(samples: &[f32]) -> Vec<(usize, usize)> {
     }
     let mut windows = Vec::new();
     let mut start = 0;
-    while sample_count - start > TRANSCRIBE_WINDOW_SAMPLES {
-        let end = quietest_cut(
-            samples,
-            start + TRANSCRIBE_MIN_WINDOW_SAMPLES,
-            start + TRANSCRIBE_WINDOW_SAMPLES,
-        );
+    while let Some(end) = next_window_end(samples, start) {
         windows.push((start, end));
         start = end;
     }
@@ -525,14 +603,7 @@ pub(crate) fn quietest_cut(samples: &[f32], from: usize, to: usize) -> usize {
     let to = to.min(samples.len());
     let frames: Vec<f32> = samples[from..to]
         .chunks(CUT_FRAME_SAMPLES)
-        .map(|frame| {
-            frame
-                .iter()
-                .filter(|sample| sample.is_finite())
-                .map(|sample| sample * sample)
-                .sum::<f32>()
-                / frame.len() as f32
-        })
+        .map(frame_ac_energy)
         .collect();
     if frames.len() <= CUT_SMOOTH_FRAMES {
         return to;
@@ -1018,11 +1089,9 @@ mod tests {
 
     #[test]
     fn decode_threads_stay_in_the_measured_range() {
-        // More than eight only added scheduling overhead; fewer than four
-        // happens only on machines that have fewer processors than that.
         let threads = decode_threads();
         let logical = std::thread::available_parallelism().map(|count| count.get()).unwrap_or(4);
-        assert!(threads <= 8 && threads >= 1, "{threads}");
+        assert!(threads <= 12 && threads >= 1, "{threads}");
         assert!(threads >= 4.min(logical), "{threads}");
     }
 
@@ -1190,6 +1259,59 @@ mod tests {
         let engine = Engine::new(models);
 
         assert_eq!(engine.transcribe("parakeet", Path::new(&wav), None).unwrap(), "");
+    }
+
+    #[test]
+    #[ignore = "needs a downloaded model"]
+    fn profile_transcription_pipeline() {
+        let models = PathBuf::from(std::env::var("LOQUARA_TEST_MODELS").expect("LOQUARA_TEST_MODELS"));
+        let wav = PathBuf::from(std::env::var("LOQUARA_TEST_WAV").expect("LOQUARA_TEST_WAV"));
+        let model_dir = models.join("parakeet");
+
+        let t0 = std::time::Instant::now();
+        let samples = read_as_target_rate(&wav).unwrap();
+        let t_read = t0.elapsed();
+
+        let t1 = std::time::Instant::now();
+        let shortened = shorten_digital_silence(&samples);
+        let windows = transcription_windows(&shortened);
+        let t_prep = t1.elapsed();
+
+        let audio_sec = samples.len() as f64 / TARGET_SAMPLE_RATE as f64;
+        let short_sec = shortened.len() as f64 / TARGET_SAMPLE_RATE as f64;
+        let win_lens: Vec<String> = windows
+            .iter()
+            .map(|(s, e)| format!("{:.1}s", (e - s) as f64 / TARGET_SAMPLE_RATE as f64))
+            .collect();
+        println!(
+            "WAV={:?} audio={:.2}s shortened={:.2}s windows={} {:?} | read+resample={:?} shorten+win={:?}",
+            wav.file_name().unwrap_or_default(),
+            audio_sec,
+            short_sec,
+            windows.len(),
+            win_lens,
+            t_read,
+            t_prep,
+        );
+
+        let mut rec = load_recogniser(&model_dir).unwrap();
+        let t_all = std::time::Instant::now();
+        let mut last_ms = 0u128;
+        let mut parts = Vec::new();
+        for &(s, e) in &windows {
+            let t_w = std::time::Instant::now();
+            let text = decode_window(&mut rec, &shortened[s..e]).unwrap();
+            last_ms = t_w.elapsed().as_millis();
+            parts.push(text);
+        }
+        let all_ms = t_all.elapsed().as_millis();
+        println!(
+            "  default(enc={}, joint=1) => total_decode={}ms  STOP_TAIL_DECODE={}ms  text={:?}",
+            decode_threads(),
+            all_ms,
+            last_ms,
+            join_window_transcripts(&parts),
+        );
     }
 
     #[test]
