@@ -743,22 +743,35 @@ fn schedule_overlay_expiry(app: &AppHandle, state: &AppState, notice: OverlayNot
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn dismiss_overlay_notice(app: AppHandle, state: State<'_, AppState>, key: String, generation: u64) -> Result<AppSnapshot, String> {
-    let _gate = state.lifecycle.lock().map_err(|_| "lifecycle lock poisoned")?;
-    if clear_overlay_notice(&state, &key, generation, None) { platform::hide_overlay(&app); emit_state(&app, &state); }
-    state.snapshot()
+pub async fn dismiss_overlay_notice(app: AppHandle, state: State<'_, AppState>, key: String, generation: u64) -> Result<AppSnapshot, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _gate = state.lifecycle.lock().map_err(|_| "lifecycle lock poisoned")?;
+        if clear_overlay_notice(&state, &key, generation, None) { platform::hide_overlay(&app); emit_state(&app, &state); }
+        state.snapshot()
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn open_overlay_details(app: AppHandle, state: State<'_, AppState>, key: String, generation: u64) -> Result<(), String> {
-    let _gate = state.lifecycle.lock().map_err(|_| "lifecycle lock poisoned")?;
-    let detail = state.overlay_feedback.lock().map_err(|_| "feedback lock poisoned")?.notice.as_ref()
-        .filter(|notice| notice.key == key && notice.generation == generation).and_then(|notice| notice.detail.clone());
-    if let Some(detail) = detail {
-        platform::show_main(&app).map_err(|error| error.to_string())?;
-        let _ = app.emit("dictation://paste_error", detail);
-    }
-    Ok(())
+pub async fn open_overlay_details(app: AppHandle, state: State<'_, AppState>, key: String, generation: u64) -> Result<(), String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let detail = {
+            let _gate = state.lifecycle.lock().map_err(|_| "lifecycle lock poisoned")?;
+            state.overlay_feedback.lock().map_err(|_| "feedback lock poisoned")?.notice.as_ref()
+                .filter(|notice| notice.key == key && notice.generation == generation)
+                .and_then(|notice| notice.detail.clone())
+        };
+        if let Some(detail) = detail {
+            platform::show_main(&app).map_err(|error| error.to_string())?;
+            let _ = app.emit("dictation://paste_error", detail);
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -1875,16 +1888,24 @@ fn start_recording_locked(app: &AppHandle, state: &AppState, hold: Option<Arc<Ho
 }
 
 #[tauri::command]
-pub fn start_recording(app: AppHandle, state: State<'_, AppState>) -> Result<AppSnapshot, String> {
-    start_recording_inner(&app, &state)
+pub async fn start_recording(app: AppHandle, state: State<'_, AppState>) -> Result<AppSnapshot, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || start_recording_inner(&app, &state))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
-pub fn hide_overlay(app: AppHandle, state: State<'_, AppState>) {
-    let Ok(_gate) = state.lifecycle.lock() else { return };
-    if let Ok(snapshot) = state.snapshot() {
-        if matches!(snapshot.dictation, DictationState::Idle) && snapshot.overlay_notice.is_none() { platform::hide_overlay(&app); }
-    }
+pub async fn hide_overlay(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let state = state.inner().clone();
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        let Ok(_gate) = state.lifecycle.lock() else { return };
+        if let Ok(snapshot) = state.snapshot() {
+            if matches!(snapshot.dictation, DictationState::Idle) && snapshot.overlay_notice.is_none() { platform::hide_overlay(&app); }
+        }
+    })
+    .await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -2323,8 +2344,11 @@ fn finish_failure(app: &AppHandle, state: &AppState, recording_id: &str, error: 
 }
 
 #[tauri::command]
-pub fn cancel_recording(app: AppHandle, state: State<'_, AppState>) -> Result<AppSnapshot, String> {
-    cancel_recording_inner(&app, &state)
+pub async fn cancel_recording(app: AppHandle, state: State<'_, AppState>) -> Result<AppSnapshot, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || cancel_recording_inner(&app, &state))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 pub fn cancel_recording_inner(app: &AppHandle, state: &AppState) -> Result<AppSnapshot, String> {
@@ -2514,8 +2538,11 @@ fn hide_overlay_quietly(app: &AppHandle, state: &AppState) {
 }
 
 #[tauri::command]
-pub fn request_cancel(app: AppHandle, state: State<'_, AppState>) -> Result<AppSnapshot, String> {
-    request_cancel_inner(&app, &state)
+pub async fn request_cancel(app: AppHandle, state: State<'_, AppState>) -> Result<AppSnapshot, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || request_cancel_inner(&app, &state))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 /// What a press of the cancel key means, given what dictation is doing.
@@ -2608,70 +2635,78 @@ pub fn request_cancel_inner(app: &AppHandle, state: &AppState) -> Result<AppSnap
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn retry_transcription(
+pub async fn retry_transcription(
     recording_id: String,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AppSnapshot, String> {
-    let (audio_path, take) = {
-        let _lifecycle = lifecycle_guard(&state.lifecycle).map_err(|error| error.to_string())?;
-        let mut machine = state
-            .machine
-            .lock()
-            .map_err(|_| "coordinator lock poisoned")?;
-        if !matches!(
-            machine.snapshot(),
-            DictationState::Idle
-                | DictationState::Failed { .. }
-                | DictationState::Cancelling { .. }
-        ) {
-            return Err(CoordinatorError::InvalidState.to_string());
-        }
-        let recording = state
-            .storage
-            .get_recording(&recording_id)
-            .map_err(|error| error.to_string())?
-            .ok_or_else(|| "recording not found".to_owned())?;
-        let audio_path = retry_audio_path(&recording).map_err(|error| error.to_string())?;
-        let settings = state
-            .settings
-            .read()
-            .map_err(|_| "settings lock poisoned")?
-            .clone();
-        if !state.engine.is_installed(&settings.model) {
-            return Err(format!(
-                "The selected model is not ready. Download it before retrying: {}.",
-                settings.model
-            ));
-        }
-        match state.storage.mark_retrying(&recording_id) {
-            Ok(true) => {}
-            Ok(false) => return Err("recording disappeared before retry".into()),
-            Err(error) => return Err(error.to_string()),
-        }
-        machine
-            .retry_recording(&recording_id, audio_path.to_string_lossy().into_owned())
-            .map_err(|error| error.to_string())?;
-        if let Ok(previous) = state.active_take.lock() && let Some(previous) = previous.as_ref() {
-            previous.cancel.store(true, Ordering::SeqCst); previous.preview_stop.store(true, Ordering::SeqCst);
-        }
-        // A retry is started from History, long after the original window may
-        // be gone: deliver to the clipboard only and never type anywhere.
-        let mut settings = settings;
-        settings.auto_paste = false;
-        begin_overlay_attempt(&state);
-        let take = FrozenTake::capture(&state, settings, None, recording_id.clone());
-        *state.active_take.lock().map_err(|_| "take lock poisoned")? = Some(take.clone());
-        *state.live_transcript.lock().map_err(|_| "draft lock poisoned")? = None;
-        (audio_path, take)
-    };
-    emit_state(&app, &state);
-    let background_state = state.inner().clone();
-    let background_app = app.clone();
+    let state = state.inner().clone();
+    let app_for_task = app.clone();
+    let state_for_task = state.clone();
+    let recording_id_for_task = recording_id.clone();
+    let (audio_path, take, snapshot) = tauri::async_runtime::spawn_blocking(move || {
+        let (audio_path, take) = {
+            let _lifecycle = lifecycle_guard(&state.lifecycle).map_err(|error| error.to_string())?;
+            let mut machine = state
+                .machine
+                .lock()
+                .map_err(|_| "coordinator lock poisoned")?;
+            if !matches!(
+                machine.snapshot(),
+                DictationState::Idle
+                    | DictationState::Failed { .. }
+                    | DictationState::Cancelling { .. }
+            ) {
+                return Err(CoordinatorError::InvalidState.to_string());
+            }
+            let recording = state
+                .storage
+                .get_recording(&recording_id)
+                .map_err(|error| error.to_string())?
+                .ok_or_else(|| "recording not found".to_owned())?;
+            let audio_path = retry_audio_path(&recording).map_err(|error| error.to_string())?;
+            let settings = state
+                .settings
+                .read()
+                .map_err(|_| "settings lock poisoned")?
+                .clone();
+            if !state.engine.is_installed(&settings.model) {
+                return Err(format!(
+                    "The selected model is not ready. Download it before retrying: {}.",
+                    settings.model
+                ));
+            }
+            match state.storage.mark_retrying(&recording_id) {
+                Ok(true) => {}
+                Ok(false) => return Err("recording disappeared before retry".into()),
+                Err(error) => return Err(error.to_string()),
+            }
+            machine
+                .retry_recording(&recording_id, audio_path.to_string_lossy().into_owned())
+                .map_err(|error| error.to_string())?;
+            if let Ok(previous) = state.active_take.lock() && let Some(previous) = previous.as_ref() {
+                previous.cancel.store(true, Ordering::SeqCst); previous.preview_stop.store(true, Ordering::SeqCst);
+            }
+            // A retry is started from History, long after the original window may
+            // be gone: deliver to the clipboard only and never type anywhere.
+            let mut settings = settings;
+            settings.auto_paste = false;
+            begin_overlay_attempt(&state);
+            let take = FrozenTake::capture(&state, settings, None, recording_id.clone());
+            *state.active_take.lock().map_err(|_| "take lock poisoned")? = Some(take.clone());
+            *state.live_transcript.lock().map_err(|_| "draft lock poisoned")? = None;
+            (audio_path, take)
+        };
+        emit_state(&app, &state);
+        let snapshot = state.snapshot()?;
+        Ok::<_, String>((audio_path, take, snapshot))
+    })
+    .await
+    .map_err(|error| error.to_string())??;
     tauri::async_runtime::spawn(async move {
-        transcribe_recording(background_app, background_state, recording_id, audio_path, take).await;
+        transcribe_recording(app_for_task, state_for_task, recording_id_for_task, audio_path, take).await;
     });
-    state.snapshot()
+    Ok(snapshot)
 }
 
 fn retry_audio_path(recording: &Recording) -> Result<PathBuf, AppError> {
@@ -2701,11 +2736,14 @@ fn retry_audio_path(recording: &Recording) -> Result<PathBuf, AppError> {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn paste_transcript(
+pub async fn paste_transcript(
     recording_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    paste_transcript_inner(recording_id.as_deref(), &state)
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || paste_transcript_inner(recording_id.as_deref(), &state))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 pub fn paste_transcript_inner(recording_id: Option<&str>, state: &AppState) -> Result<(), String> {

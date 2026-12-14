@@ -741,28 +741,92 @@ fn overlay_origin(
     }
 }
 
+/// Ensures the overlay HWND never steals foreground focus when shown, clicked
+/// or dragged, and stays out of Alt+Tab/taskbar while floating topmost.
+#[cfg(windows)]
+pub fn configure_overlay_window<R: Runtime>(app: &AppHandle<R>) {
+    let Some(window) = app.get_webview_window("overlay") else {
+        return;
+    };
+    if let Ok(hwnd) = window.hwnd() {
+        apply_overlay_no_activate_style(hwnd.0);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn configure_overlay_window<R: Runtime>(_app: &AppHandle<R>) {}
+
+#[cfg(windows)]
+fn apply_overlay_no_activate_style(hwnd: windows_sys::Win32::Foundation::HWND) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GetWindowLongPtrW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_EX_TOPMOST,
+    };
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let desired = style | (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST) as isize;
+        if desired != style {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, desired);
+            SetWindowPos(
+                hwnd,
+                std::ptr::null_mut(),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+    }
+}
+
 /// Visible, topmost, and not the keyboard target.
 ///
 /// `SW_SHOWNOACTIVATE` alone leaves the HWND where it was in the Z-order —
 /// usually under the app the user is dictating into. Pinning `HWND_TOPMOST`
-/// with `SWP_NOACTIVATE` is the Win32 way to float without stealing focus.
+/// with `SWP_NOACTIVATE` (plus `WS_EX_NOACTIVATE` on the HWND) floats the pill
+/// atomically at `(x, y)` without stealing focus on show or click.
 #[cfg(windows)]
-fn show_overlay_hwnd_topmost(hwnd: windows_sys::Win32::Foundation::HWND, activate: bool) {
+fn show_overlay_hwnd_topmost(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    x: i32,
+    y: i32,
+    activate: bool,
+) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_SHOWWINDOW,
-        SW_SHOW, SW_SHOWNOACTIVATE, SetForegroundWindow, SetWindowPos, ShowWindow,
+        HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_SHOWWINDOW,
+        SetForegroundWindow, SetWindowPos,
     };
-    let mut flags = SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER;
+    if !activate {
+        apply_overlay_no_activate_style(hwnd);
+    }
+    let mut flags = SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER;
     if !activate {
         flags |= SWP_NOACTIVATE;
     }
     unsafe {
-        ShowWindow(hwnd, if activate { SW_SHOW } else { SW_SHOWNOACTIVATE });
-        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags);
+        SetWindowPos(hwnd, HWND_TOPMOST, x, y, 0, 0, flags);
         if activate {
             SetForegroundWindow(hwnd);
         }
     }
+}
+
+#[cfg(windows)]
+fn overlay_hwnd_size(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+) -> Result<PhysicalWindowSize, PlatformError> {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect;
+    let mut rect = RECT::default();
+    if unsafe { GetWindowRect(hwnd, &mut rect) } == 0 {
+        return Err(PlatformError::Other("GetWindowRect failed".into()));
+    }
+    Ok(PhysicalWindowSize {
+        width: rect.right.saturating_sub(rect.left).max(0) as u32,
+        height: rect.bottom.saturating_sub(rect.top).max(0) as u32,
+    })
 }
 
 pub fn show_overlay_without_focus<R: Runtime>(
@@ -774,27 +838,13 @@ pub fn show_overlay_without_focus<R: Runtime>(
         .ok_or_else(|| PlatformError::Other("overlay window is missing".into()))?;
     #[cfg(windows)]
     {
-        let size = window
-            .outer_size()
-            .map_err(|error| PlatformError::Other(error.to_string()))?;
-        let work = windows_monitor_work_area(position)?;
-        let (x, y) = overlay_origin(
-            work,
-            work,
-            PhysicalWindowSize {
-                width: size.width,
-                height: size.height,
-            },
-            position,
-        );
-        window
-            .set_position(PhysicalPosition::new(x, y))
-            .map_err(|error| PlatformError::Other(error.to_string()))?;
-        let _ = window.set_always_on_top(true);
         let hwnd = window
             .hwnd()
             .map_err(|error| PlatformError::Other(error.to_string()))?;
-        show_overlay_hwnd_topmost(hwnd.0, false);
+        let size = overlay_hwnd_size(hwnd.0)?;
+        let work = windows_monitor_work_area(position)?;
+        let (x, y) = overlay_origin(work, work, size, position);
+        show_overlay_hwnd_topmost(hwnd.0, x, y, false);
         Ok(())
     }
     #[cfg(not(windows))]
@@ -858,27 +908,13 @@ pub fn show_overlay_with_focus<R: Runtime>(
         .ok_or_else(|| PlatformError::Other("overlay window is missing".into()))?;
     #[cfg(windows)]
     {
-        let size = window
-            .outer_size()
-            .map_err(|error| PlatformError::Other(error.to_string()))?;
-        let work = windows_monitor_work_area(position)?;
-        let (x, y) = overlay_origin(
-            work,
-            work,
-            PhysicalWindowSize {
-                width: size.width,
-                height: size.height,
-            },
-            position,
-        );
-        window
-            .set_position(PhysicalPosition::new(x, y))
-            .map_err(|error| PlatformError::Other(error.to_string()))?;
-        let _ = window.set_always_on_top(true);
         let hwnd = window
             .hwnd()
             .map_err(|error| PlatformError::Other(error.to_string()))?;
-        show_overlay_hwnd_topmost(hwnd.0, true);
+        let size = overlay_hwnd_size(hwnd.0)?;
+        let work = windows_monitor_work_area(position)?;
+        let (x, y) = overlay_origin(work, work, size, position);
+        show_overlay_hwnd_topmost(hwnd.0, x, y, true);
         // SetForegroundWindow can be refused by the OS; Tauri's set_focus is
         // a best-effort fallback so the DOM receives the keydown.
         let _ = window.set_focus();
@@ -1408,7 +1444,7 @@ impl WindowsApi for SystemWindows {
         {
             use windows_sys::Win32::UI::WindowsAndMessaging::{
                 BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsIconic,
-                SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow,
+                IsWindow, SW_RESTORE, SetForegroundWindow, ShowWindow,
             };
             use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 
@@ -1416,42 +1452,59 @@ impl WindowsApi for SystemWindows {
             if hwnd.is_null() {
                 return Ok(());
             }
+            if unsafe { IsWindow(hwnd) } == 0 {
+                return Err(PlatformError::FocusFailed(
+                    "target unavailable; final text is in the clipboard".into(),
+                ));
+            }
 
-            // Fast path: the overlay uses SW_SHOWNOACTIVATE, so the target window
-            // usually never lost focus — skip the 40 ms settle sleep entirely.
+            // Fast path: the overlay uses WS_EX_NOACTIVATE + SWP_NOACTIVATE, so the
+            // target window usually never lost focus — skip the 40 ms settle sleep.
             if unsafe { GetForegroundWindow() } == hwnd {
                 return Ok(());
             }
 
             unsafe {
                 // Only call SW_RESTORE if the window is truly minimized (iconic).
-                // Calling SW_RESTORE on a maximized or snapped/split-screen window
-                // causes Windows to unsnap/unmaximize it and reset its size and position!
+                // Calling SW_RESTORE or SW_SHOW on a maximized or snapped window
+                // can unsnap/unmaximize it or disrupt its layout.
                 if IsIconic(hwnd) != 0 {
                     ShowWindow(hwnd, SW_RESTORE);
-                } else {
-                    ShowWindow(hwnd, SW_SHOW);
                 }
 
                 let current_thread = GetCurrentThreadId();
-                let target_thread = GetWindowThreadProcessId(hwnd, std::ptr::null_mut());
-                if current_thread != target_thread && target_thread != 0 {
-                    AttachThreadInput(current_thread, target_thread, 1);
-                    let success = SetForegroundWindow(hwnd);
-                    BringWindowToTop(hwnd);
-                    AttachThreadInput(current_thread, target_thread, 0);
-                    if success == 0 {
-                        return Err(PlatformError::FocusFailed(
-                            "Windows refused to restore the target foreground window".into(),
-                        ));
-                    }
+                let fg_hwnd = GetForegroundWindow();
+                let fg_thread = if !fg_hwnd.is_null() {
+                    GetWindowThreadProcessId(fg_hwnd, std::ptr::null_mut())
                 } else {
-                    if SetForegroundWindow(hwnd) == 0 {
-                        return Err(PlatformError::FocusFailed(
-                            "Windows refused to restore the target foreground window".into(),
-                        ));
-                    }
-                    BringWindowToTop(hwnd);
+                    0
+                };
+                let target_thread = GetWindowThreadProcessId(hwnd, std::ptr::null_mut());
+
+                // Attach to the current foreground thread (and target thread if distinct)
+                // so Windows allows SetForegroundWindow from a background worker thread.
+                let attached_fg = fg_thread != 0
+                    && fg_thread != current_thread
+                    && AttachThreadInput(current_thread, fg_thread, 1) != 0;
+                let attached_target = target_thread != 0
+                    && target_thread != current_thread
+                    && target_thread != fg_thread
+                    && AttachThreadInput(current_thread, target_thread, 1) != 0;
+
+                let success = SetForegroundWindow(hwnd);
+                BringWindowToTop(hwnd);
+
+                if attached_target {
+                    AttachThreadInput(current_thread, target_thread, 0);
+                }
+                if attached_fg {
+                    AttachThreadInput(current_thread, fg_thread, 0);
+                }
+
+                if success == 0 && GetForegroundWindow() != hwnd {
+                    return Err(PlatformError::FocusFailed(
+                        "Windows refused to restore the target foreground window".into(),
+                    ));
                 }
             }
 

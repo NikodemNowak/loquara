@@ -72,7 +72,10 @@ fn write_health_atomically(path: &Path, status: &HealthStatus) -> std::io::Resul
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            let _ = platform::show_main(app);
+            let app = app.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let _ = platform::show_main(&app);
+            });
         }))
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(
@@ -186,11 +189,16 @@ pub fn run() {
                         });
                     }
                     "paste" => {
-                        let state = app.state::<AppState>();
-                        let _ = dictation::paste_transcript_inner(None, &state);
+                        let state = app.state::<AppState>().inner().clone();
+                        tauri::async_runtime::spawn_blocking(move || {
+                            let _ = dictation::paste_transcript_inner(None, &state);
+                        });
                     }
                     "open" => {
-                        let _ = platform::show_main(app);
+                        let app = app.clone();
+                        tauri::async_runtime::spawn_blocking(move || {
+                            let _ = platform::show_main(&app);
+                        });
                     }
                     "quit" => app.exit(0),
                     id if id.starts_with("mic:") => {
@@ -212,7 +220,10 @@ pub fn run() {
                             ..
                         }
                     ) {
-                        let _ = platform::show_main(tray.app_handle());
+                        let app = tray.app_handle().clone();
+                        tauri::async_runtime::spawn_blocking(move || {
+                            let _ = platform::show_main(&app);
+                        });
                     }
                 });
             if let Some(icon) = app.default_window_icon() {
@@ -222,6 +233,7 @@ pub fn run() {
                 }
             }
             tray.build(app)?;
+            platform::configure_overlay_window(app.handle());
             dictation::spawn_microphone_fault_worker(app.handle(), &state);
             #[cfg(windows)]
             match windows_microphones::spawn(app.handle().clone(), state.clone()) {
