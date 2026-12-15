@@ -71,12 +71,46 @@ pub enum EngineError {
     Audio(String),
     #[error("transcription failed: {0}")]
     Decode(String),
+    /// The engine process died or hung (see [`crate::worker`]).
+    #[error("the speech engine stopped: {0}")]
+    Crashed(String),
 }
 
 /// The recogniser for one model, plus which model it is.
 struct Loaded {
     key: String,
-    recogniser: Recogniser,
+    recogniser: Runner,
+}
+
+/// Where a loaded model runs: in a child process in the app, in this process
+/// in unit tests and inside that child.
+enum Runner {
+    Local(Recogniser),
+    Worker(crate::worker::Worker),
+}
+
+impl Runner {
+    fn decode(&mut self, window: &[f32]) -> Result<String, EngineError> {
+        match self {
+            Runner::Local(recogniser) => recogniser.decode(window),
+            Runner::Worker(worker) => worker.decode(window),
+        }
+    }
+
+    fn configure(&mut self, options: &DecodeOptions) {
+        match self {
+            Runner::Local(recogniser) => recogniser.configure(options),
+            Runner::Worker(worker) => worker.configure(options),
+        }
+    }
+
+    fn accelerator(&self) -> Accelerator {
+        let gpu = match self {
+            Runner::Local(recogniser) => recogniser.on_gpu,
+            Runner::Worker(worker) => worker.on_gpu(),
+        };
+        if gpu { Accelerator::Gpu } else { Accelerator::Cpu }
+    }
 }
 
 /// How the text should come out, from the user's settings.
@@ -95,7 +129,7 @@ impl Default for DecodeOptions {
 }
 
 /// A loaded model's session and the options it decodes with.
-struct Recogniser {
+pub(crate) struct Recogniser {
     session: Session,
     options: RunOptions,
     /// The weights, kept to rebuild the session on the processor.
@@ -104,11 +138,15 @@ struct Recogniser {
 }
 
 impl Recogniser {
+    pub(crate) fn configure(&mut self, options: &DecodeOptions) {
+        self.options = run_options(options);
+    }
+
     /// Decodes one window. A graphics driver can fail mid-run (device lost,
     /// out of memory, a bad driver update); the model is then rebuilt on the
     /// processor and the window decoded again, so a dictation is never lost
     /// to the GPU. Later windows stay on the processor until the next load.
-    fn decode(&mut self, window: &[f32]) -> Result<String, EngineError> {
+    pub(crate) fn decode(&mut self, window: &[f32]) -> Result<String, EngineError> {
         match self.session.run(window, &self.options) {
             Ok(result) => Ok(unquote(result.text.trim()).to_owned()),
             Err(_) if self.on_gpu => {
@@ -176,7 +214,7 @@ impl Engine {
         if let Ok(mut guard) = self.loaded.lock()
             && let Some(loaded) = guard.as_mut()
         {
-            loaded.recogniser.options = run_options(&options);
+            loaded.recogniser.configure(&options);
         }
     }
 
@@ -203,6 +241,16 @@ impl Engine {
     /// Whether a load is in flight.
     pub fn is_loading(&self) -> bool {
         self.status.lock().map(|status| status.loading).unwrap_or(false)
+    }
+
+    /// Keeps the reported device honest after a GPU fault moved the model to
+    /// the processor mid-dictation.
+    fn note_accelerator(&self, accelerator: Accelerator) {
+        if let Ok(mut status) = self.status.lock()
+            && status.accelerator.is_some()
+        {
+            status.accelerator = Some(accelerator);
+        }
     }
 
     fn set_status(&self, status: Status) {
@@ -241,7 +289,13 @@ impl Engine {
         *guard = None;
 
         let options = self.options.lock().map(|options| options.clone()).unwrap_or_default();
-        match load_recogniser(&model_file(&directory), &options) {
+        let path = model_file(&directory);
+        let loaded = if crate::worker::enabled() {
+            crate::worker::Worker::start(&path, &options).map(|(worker, accelerator)| (Runner::Worker(worker), accelerator))
+        } else {
+            load_recogniser(&path, &options).map(|(recogniser, accelerator)| (Runner::Local(recogniser), accelerator))
+        };
+        match loaded {
             Ok((recogniser, accelerator)) => {
                 *guard = Some(Loaded { key: key.to_owned(), recogniser });
                 self.set_status(Status {
@@ -268,7 +322,9 @@ impl Engine {
         self.ensure_loaded(key)?;
         let mut guard = self.loaded.lock().map_err(|_| EngineError::Decode("engine lock poisoned".into()))?;
         let loaded = guard.as_mut().ok_or_else(|| EngineError::Decode("model unloaded".into()))?;
-        let text = transcribe_samples(&mut loaded.recogniser, samples, Some(cancel))?;
+        let text = transcribe_samples(&mut loaded.recogniser, samples, Some(cancel));
+        self.note_accelerator(loaded.recogniser.accelerator());
+        let text = text?;
         if cancel.load(Ordering::SeqCst) { return Err(EngineError::Decode("preview cancelled".into())); }
         Ok(text)
     }
@@ -288,7 +344,9 @@ impl Engine {
         if stop.load(Ordering::SeqCst) { return Ok(None); }
         let mut guard = self.loaded.lock().map_err(|_| EngineError::Decode("engine lock poisoned".into()))?;
         let loaded = guard.as_mut().ok_or_else(|| EngineError::Decode("model unloaded".into()))?;
-        window_text(window, |window| decode_window(&mut loaded.recogniser, window)).map(Some)
+        let text = window_text(window, |window| decode_window(&mut loaded.recogniser, window)).map(Some);
+        self.note_accelerator(loaded.recogniser.accelerator());
+        text
     }
 
     /// The final pass over a take already converted to 16 kHz mono, reusing
@@ -312,7 +370,9 @@ impl Engine {
                 .as_mut()
                 .and_then(|guard| guard.as_mut())
                 .ok_or_else(|| EngineError::Decode("model was unloaded mid-transcription".into()))?;
-            decode_window(&mut loaded.recogniser, window)
+            let text = decode_window(&mut loaded.recogniser, window);
+            self.note_accelerator(loaded.recogniser.accelerator());
+            text
         })
     }
 
@@ -335,7 +395,9 @@ impl Engine {
         let loaded = guard
             .as_mut()
             .ok_or_else(|| EngineError::Decode("model was unloaded mid-transcription".into()))?;
-        transcribe_samples(&mut loaded.recogniser, &samples, cancel)
+        let text = transcribe_samples(&mut loaded.recogniser, &samples, cancel);
+        self.note_accelerator(loaded.recogniser.accelerator());
+        text
     }
 }
 
@@ -376,7 +438,7 @@ fn run_options(options: &DecodeOptions) -> RunOptions {
 /// driver compile its shaders. Vulkan does that once per machine and caches
 /// the result (about 17 s the very first time, a fraction of a second after),
 /// so the first real dictation does not pay for it.
-fn load_recogniser(path: &Path, options: &DecodeOptions) -> Result<(Recogniser, Accelerator), EngineError> {
+pub(crate) fn load_recogniser(path: &Path, options: &DecodeOptions) -> Result<(Recogniser, Accelerator), EngineError> {
     let options = run_options(options);
     if let Ok((session, true)) = load_session(path, Placement::Best) {
         let mut recogniser = Recogniser { session, options: options.clone(), path: path.to_owned(), on_gpu: true };
@@ -838,14 +900,14 @@ pub(crate) fn has_speech(samples: &[f32]) -> bool {
 }
 
 fn transcribe_samples(
-    recogniser: &mut Recogniser,
+    recogniser: &mut Runner,
     samples: &[f32],
     cancel: Option<&AtomicBool>,
 ) -> Result<String, EngineError> {
     final_text(samples, &WindowCache::new(), cancel, |window| decode_window(recogniser, window))
 }
 
-fn decode_window(recogniser: &mut Recogniser, window: &[f32]) -> Result<String, EngineError> {
+fn decode_window(recogniser: &mut Runner, window: &[f32]) -> Result<String, EngineError> {
     recogniser.decode(window)
 }
 
@@ -1291,6 +1353,34 @@ mod tests {
         assert!(second < first, "the model should not be reloaded");
     }
 
+    /// The whole out-of-process path against the built app: transcription
+    /// through the worker, then the same with the worker crashing on its
+    /// first GPU decode, which must fall back to the processor and still
+    /// return the text. Needs `LOQUARA_WORKER_EXE` (a built loquara.exe)
+    /// besides the variables above.
+    #[test]
+    #[ignore = "needs a downloaded model and a built app"]
+    fn transcribes_through_the_worker_and_survives_a_gpu_crash() {
+        let models = std::env::var("LOQUARA_TEST_MODELS").expect("LOQUARA_TEST_MODELS");
+        let wav = std::env::var("LOQUARA_TEST_WAV").expect("LOQUARA_TEST_WAV");
+        let exe = std::env::var("LOQUARA_WORKER_EXE").expect("LOQUARA_WORKER_EXE");
+        crate::worker::enable(PathBuf::from(exe));
+        let key = std::env::var("LOQUARA_TEST_MODEL").unwrap_or_else(|_| "cohere-nano".into());
+
+        let engine = Engine::new(&models);
+        let text = engine.transcribe(&key, Path::new(&wav), None).unwrap();
+        println!("worker on {:?}: {text}", engine.accelerator());
+        assert!(!text.is_empty());
+
+        // SAFETY: test-only, single-threaded at this point.
+        unsafe { std::env::set_var(crate::worker::FAULT_ENV, "1") };
+        let engine = Engine::new(&models);
+        let recovered = engine.transcribe(&key, Path::new(&wav), None).unwrap();
+        unsafe { std::env::remove_var(crate::worker::FAULT_ENV) };
+        println!("after a crash on {:?}: {recovered}", engine.accelerator());
+        assert!(!recovered.is_empty());
+    }
+
     /// The backends are registered once per process: a reload after an
     /// unload (keep-alive) or from a second engine must reuse them, not fail.
     #[test]
@@ -1349,7 +1439,8 @@ mod tests {
             t_prep,
         );
 
-        let (mut rec, accelerator) = load_recogniser(&model_file(&model_dir), &DecodeOptions::default()).unwrap();
+        let (rec, accelerator) = load_recogniser(&model_file(&model_dir), &DecodeOptions::default()).unwrap();
+        let mut rec = Runner::Local(rec);
         println!("accelerator: {accelerator:?}");
         let t_all = std::time::Instant::now();
         let mut last_ms = 0u128;

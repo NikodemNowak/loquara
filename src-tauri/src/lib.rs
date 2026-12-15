@@ -1,6 +1,7 @@
 pub mod models;
 pub mod engine;
 pub mod hardware;
+pub mod worker;
 pub mod audio;
 pub mod microphones;
 #[cfg(windows)]
@@ -71,6 +72,11 @@ fn write_health_atomically(path: &Path, status: &HealthStatus) -> std::io::Resul
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // The speech engine runs in a child process (the same executable), so a
+    // graphics driver crash cannot close the app.
+    if let Ok(executable) = std::env::current_exe() {
+        worker::enable(executable);
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             let app = app.clone();

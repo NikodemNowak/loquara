@@ -6,9 +6,18 @@
 //! simply lists the processor.
 
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
 use transcribe_cpp::DeviceType;
+
+static CPU_ONLY: AtomicBool = AtomicBool::new(false);
+
+/// Keeps every graphics driver out of this process: only the CPU backend is
+/// registered. Must be called before anything touches the engine.
+pub fn restrict_to_cpu() {
+    CPU_ONLY.store(true, Ordering::SeqCst);
+}
 
 /// Registers the backend modules exactly once, before any device query or
 /// model load. Later calls return the first outcome.
@@ -16,13 +25,18 @@ pub fn ensure_backends() -> Result<(), String> {
     static INIT: OnceLock<Result<(), String>> = OnceLock::new();
     INIT.get_or_init(|| {
         transcribe_cpp::disable_logging();
-        transcribe_cpp::init_backends_default().map_err(|error| error.to_string())
+        if CPU_ONLY.load(Ordering::SeqCst) {
+            transcribe_cpp::init_backends_with(None::<&std::path::Path>, transcribe_cpp::BackendMask::CPU)
+        } else {
+            transcribe_cpp::init_backends_default()
+        }
+        .map_err(|error| error.to_string())
     })
     .clone()
 }
 
 /// The graphics processor a model would run on, if any.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Gpu {
     pub name: String,
@@ -32,7 +46,7 @@ pub struct Gpu {
     pub dedicated: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Hardware {
     /// The best graphics processor found, dedicated ones first.
@@ -43,17 +57,34 @@ pub struct Hardware {
 
 /// Probed once: devices do not come and go while the app runs, and a
 /// Vulkan enumeration costs tens of milliseconds.
+///
+/// In the app the probe runs in a child process ([`crate::worker`]), because
+/// enumerating devices loads the graphics driver, and a driver that crashes
+/// there must not take the app down with it. A probe that fails or crashes
+/// reports no GPU, which leads to the model that runs anywhere.
 pub fn detect() -> &'static Hardware {
     static HARDWARE: OnceLock<Hardware> = OnceLock::new();
     HARDWARE.get_or_init(|| {
-        let gpus = if ensure_backends().is_ok() { gpus() } else { Vec::new() };
-        let gpu = best_gpu(gpus);
-        Hardware {
-            recommended_model: recommend(gpu.as_ref()).to_owned(),
-            gpu,
-            cpu_threads: std::thread::available_parallelism().map(|count| count.get()).unwrap_or(4),
+        if crate::worker::enabled() {
+            crate::worker::probe_hardware().unwrap_or_else(|| describe(None))
+        } else {
+            probe_here()
         }
     })
+}
+
+/// Enumerates the devices in this process.
+pub fn probe_here() -> Hardware {
+    let gpus = if ensure_backends().is_ok() { gpus() } else { Vec::new() };
+    describe(best_gpu(gpus))
+}
+
+fn describe(gpu: Option<Gpu>) -> Hardware {
+    Hardware {
+        recommended_model: recommend(gpu.as_ref()).to_owned(),
+        gpu,
+        cpu_threads: std::thread::available_parallelism().map(|count| count.get()).unwrap_or(4),
+    }
 }
 
 /// The model this machine should use.
