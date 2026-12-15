@@ -220,27 +220,6 @@ pub(crate) fn resume(mut paused: Vec<String>) {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Read-only probe of the live system: `cargo test media::win -- --ignored --nocapture`.
-    #[test]
-    #[ignore]
-    fn lists_capturers_and_candidates_without_touching_them() {
-        let _thread = init_thread().expect("COM");
-        let capturers = foreign_capturers();
-        println!("capturers: {capturers:?}");
-        let policy = Policy::from_capturers(capturers.as_deref());
-        println!("policy: {policy:?}");
-        let (mut mixer, targets) = duck_targets(&Policy::from_capturers(Some(&[]))).expect("render sessions");
-        println!("duck candidates: {:?}", targets.iter().map(|target| (&target.key, &target.original)).collect::<Vec<_>>());
-        println!("current: {:?}", mixer.read(&targets));
-        let players: Vec<_> = media_sessions().iter().map(|session| (app_id(session), status(session))).collect();
-        println!("media sessions: {players:?}");
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Muffle ("music in the next room")
 // ---------------------------------------------------------------------------
@@ -395,3 +374,24 @@ impl Muffle for Muffled {
 }
 
 pub(crate) fn recover_muffle() {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Read-only probe of the live system: `cargo test media::win -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn lists_capturers_and_candidates_without_touching_them() {
+        let _thread = init_thread().expect("COM");
+        let capturers = foreign_capturers();
+        println!("capturers: {capturers:?}");
+        let policy = Policy::from_capturers(capturers.as_deref());
+        println!("policy: {policy:?}");
+        let (mut mixer, targets) = duck_targets(&Policy::from_capturers(Some(&[]))).expect("render sessions");
+        println!("duck candidates: {:?}", targets.iter().map(|target| (&target.key, &target.original)).collect::<Vec<_>>());
+        println!("current: {:?}", mixer.read(&targets));
+        let players: Vec<_> = media_sessions().iter().map(|session| (app_id(session), status(session))).collect();
+        println!("media sessions: {players:?}");
+    }
+}

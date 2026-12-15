@@ -1002,7 +1002,7 @@ fn ends_sentence(word: &str) -> bool {
 /// Upper-cases the first letter of an ordinary word; leaves anything that
 /// looks like code, a path, a URL, an address or a mixed-case name alone.
 fn capitalize_word(word: &str) -> String {
-    let core = word.trim_end_matches(|c: char| matches!(c, ',' | '.' | '?' | '!' | ':' | ';' | '"' | '\'' | '”' | '»' | ')' | ']'));
+    let core = word.trim_end_matches([',', '.', '?', '!', ':', ';', '"', '\'', '”', '»', ')', ']']);
     let looks_like_code = core.chars().any(|c| {
         c.is_ascii_digit()
             || matches!(c, '@' | '/' | '\\' | '_' | '`' | '{' | '}' | '[' | ']' | '<' | '>' | '=' | '#' | '$' | '%' | '^' | '&' | '*' | '|' | '~' | '(' | ')' | '+')

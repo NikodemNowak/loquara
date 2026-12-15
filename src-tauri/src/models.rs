@@ -27,6 +27,16 @@ pub struct ModelFile {
     pub sha256: &'static str,
 }
 
+/// What a model is for, which decides where it is recommended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tier {
+    /// The most accurate model; fast only with a graphics card.
+    Accurate,
+    /// Small enough to be quick on any processor.
+    Fast,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct ModelSpec {
     pub key: &'static str,
@@ -39,6 +49,10 @@ pub struct ModelSpec {
     /// `<base_url>/<remote>`.
     pub base_url: &'static str,
     pub files: &'static [ModelFile],
+    pub tier: Tier,
+    /// Graphics memory the model wants before a GPU is recommended for it.
+    pub min_vram_gb: f32,
+    pub min_ram_gb: f32,
 }
 
 impl ModelSpec {
@@ -50,76 +64,85 @@ impl ModelSpec {
     pub fn url(&self, file: &ModelFile) -> String {
         format!("{}/{}", self.base_url, file.remote)
     }
+
+    /// The GGUF file the engine loads.
+    pub fn weights(&self) -> &'static str {
+        self.files[0].local
+    }
 }
 
-/// Sizes are the published file sizes, used to show progress before the
-/// server has answered and to estimate the download before it starts.
-///
-/// NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0), exported to ONNX by istupakov and
-/// quantized by Loquara with ONNX Runtime's weight-only block quantizer
-/// (8-bit, block 32), with the encoder's weights in a separate, memory-mappable
-/// file since release r2 (same weights). On the user's own takes it matched the fp32 model on
-/// 99.3% of words, where the sherpa-onnx int8 export it replaces differed on
-/// 11.8%; that export is where "Cloud Code" became "Clad Cod".
-pub const CATALOGUE: &[ModelSpec] = &[ModelSpec {
-    key: "parakeet",
-    display: "Parakeet TDT 0.6B v3",
-    provider: "NVIDIA",
-    languages: "25 języków",
-    id: "nvidia/parakeet-tdt-0.6b-v3 (8-bit, block 32)",
-    base_url: "https://github.com/NikodemNowak/loquara/releases/download/model-parakeet-tdt-0.6b-v3-q8b32-r2",
-    // The weights come first and the graph that points at them last: a
-    // download interrupted in between leaves no encoder graph, which reads
-    // as "not installed" rather than as a model that fails to load.
-    files: &[
-        ModelFile {
-            remote: "encoder-model.onnx.data",
-            local: "encoder-model.onnx.data",
-            bytes: 965_013_504,
-            sha256: "5075348d125cbf8fdd0f5ef230b34900b08c5675768cb034d8c04b5a4ad97a87",
-        },
-        ModelFile {
-            remote: "encoder-model.onnx",
-            local: "encoder-model.onnx",
-            bytes: 873_009,
-            sha256: "2ed0629253d0ecbc9082a6a2e16d9e124c167993d10a5ab1b7e2c11052c958a5",
-        },
-        ModelFile {
-            remote: "decoder_joint-model.onnx",
-            local: "decoder_joint-model.onnx",
-            bytes: 54_375_348,
-            sha256: "dcec3a9b35cb1504b050921f9c3cfe33b53e18a6f114d19b724d05bf05dd5811",
-        },
-        ModelFile {
-            remote: "vocab.txt",
-            local: "vocab.txt",
-            bytes: 93_939,
-            sha256: "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d",
-        },
-    ],
-}];
+/// The file every model is stored under, whatever the publisher called it.
+pub const WEIGHTS_FILE: &str = "model.gguf";
 
-/// Files of the sherpa-onnx int8 model earlier versions downloaded into the
-/// same directory. The engine cannot read them, so an upgraded installation
-/// reports the model as not installed (and offers the download); once the new
-/// files are in place these are deleted to give the space back.
-pub const LEGACY_FILES: &[&str] = &["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"];
+/// Cohere Transcribe 2 (Apache-2.0), converted to GGUF and validated against
+/// Cohere's reference by the transcribe.cpp project. URLs are pinned to a
+/// revision so the published hash can never change under the app.
+///
+/// Measured on the user's machine (FLEURS, 150 Polish and 100 English clips):
+/// the 2B model makes 2.8% word errors in Polish against Parakeet's 7.0%, and
+/// decodes ten seconds of speech in about 100 ms on a desktop GPU through
+/// Vulkan, but about 2.5 s on the processor alone. Nano makes 6.3% and runs
+/// at 18x real time on the processor, which is why it is the choice without
+/// a graphics card.
+pub const CATALOGUE: &[ModelSpec] = &[
+    ModelSpec {
+        key: "cohere-2b",
+        display: "Cohere Transcribe 2",
+        provider: "Cohere",
+        languages: "14 języków",
+        id: "CohereLabs/cohere-transcribe-2.0 (Q8_0)",
+        base_url: "https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf/resolve/c5ee570b152bafdede71a08da15a10526d889209",
+        files: &[ModelFile {
+            remote: "cohere-transcribe-2.0-Q8_0.gguf",
+            local: WEIGHTS_FILE,
+            bytes: 2_352_361_856,
+            sha256: "5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca",
+        }],
+        tier: Tier::Accurate,
+        min_vram_gb: 4.0,
+        min_ram_gb: 4.0,
+    },
+    ModelSpec {
+        key: "cohere-nano",
+        display: "Cohere Transcribe 2 Nano",
+        provider: "Cohere",
+        languages: "14 języków",
+        id: "CohereLabs/cohere-transcribe-2.0-nano (Q8_0)",
+        base_url: "https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/e964315c3683c5c767418452ccce0819f455ac11",
+        files: &[ModelFile {
+            remote: "cohere-transcribe-2.0-nano-Q8_0.gguf",
+            local: WEIGHTS_FILE,
+            bytes: 527_797_280,
+            sha256: "2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89",
+        }],
+        tier: Tier::Fast,
+        min_vram_gb: 0.0,
+        min_ram_gb: 2.0,
+    },
+];
+
+/// Model directories of earlier versions (the ONNX Parakeet engine). The new
+/// engine cannot read them; they are deleted once a current model is
+/// installed, so an upgrade never leaves the user with no model at all.
+pub const SUPERSEDED_MODELS: &[&str] = &["parakeet"];
 
 pub fn spec(key: &str) -> Option<&'static ModelSpec> {
     CATALOGUE.iter().find(|model| model.key == key)
 }
 
+/// The model that works on every machine.
 pub fn default_model() -> &'static str {
-    CATALOGUE[0].key
+    "cohere-nano"
 }
 
 /// Maps a stored model key onto one that still exists.
 ///
 /// Settings outlive the catalogue: an installation that was configured for a
 /// model Loquara no longer offers would otherwise sit there warming a model
-/// that cannot be found, reporting nothing and transcribing nothing.
+/// that cannot be found, reporting nothing and transcribing nothing. A key
+/// that is gone becomes the model recommended for this machine.
 pub fn resolve(key: &str) -> &'static str {
-    spec(key).map(|model| model.key).unwrap_or_else(default_model)
+    spec(key).map(|model| model.key).unwrap_or_else(crate::hardware::recommended_model)
 }
 
 /// Progress of a download in flight.
@@ -166,17 +189,24 @@ fn is_intact(path: &Path, file: &ModelFile) -> bool {
         && file_sha256(path).is_ok_and(|hash| hash == file.sha256)
 }
 
-/// Deletes the previous engine's model files, returning the bytes freed.
-pub fn remove_legacy(directory: &Path) -> u64 {
+/// Deletes the model directories of earlier engines under `root`, returning
+/// the bytes freed.
+pub fn remove_superseded(root: &Path) -> u64 {
     let mut freed = 0;
-    for name in LEGACY_FILES {
-        let path = directory.join(name);
-        let size = fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
-        if fs::remove_file(&path).is_ok() {
+    for name in SUPERSEDED_MODELS {
+        let directory = root.join(name);
+        let size = dir_bytes(&directory);
+        if fs::remove_dir_all(&directory).is_ok() {
             freed += size;
         }
     }
     freed
+}
+
+fn dir_bytes(directory: &Path) -> u64 {
+    fs::read_dir(directory)
+        .map(|entries| entries.flatten().filter_map(|entry| entry.metadata().ok()).map(|meta| meta.len()).sum())
+        .unwrap_or(0)
 }
 
 /// How many connections one file is fetched over.
@@ -253,7 +283,9 @@ pub fn download(
             .map_err(|error| DownloadError::Disk(error.to_string()))?;
     }
     // The new model is complete; the old engine's files are dead weight now.
-    remove_legacy(directory);
+    if let Some(root) = directory.parent() {
+        remove_superseded(root);
+    }
     on_progress(total, total);
     Ok(())
 }
@@ -396,7 +428,6 @@ pub fn sweep_parts(root: &Path) -> u64 {
 /// Removes a downloaded model, including any interrupted parts.
 pub fn remove(key: &str, directory: &Path) -> Result<(), DownloadError> {
     let spec = spec(key).ok_or_else(|| DownloadError::UnknownModel(key.to_owned()))?;
-    remove_legacy(directory);
     for file in spec.files {
         for path in [
             directory.join(file.local),
@@ -436,24 +467,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_model_that_no_longer_exists_falls_back_to_the_default() {
-        // Upgrades carry old settings forward; "cohere" was offered by an
+    fn a_model_that_no_longer_exists_falls_back_to_one_in_the_catalogue() {
+        // Upgrades carry old settings forward; "parakeet" was offered by an
         // earlier version and would otherwise leave the app with nothing.
-        assert_eq!(resolve("cohere"), default_model());
-        assert_eq!(resolve(""), default_model());
+        for old in ["parakeet", "cohere", ""] {
+            assert!(spec(resolve(old)).is_some(), "{old}");
+        }
     }
 
     #[test]
     fn a_known_model_is_left_alone() {
-        assert_eq!(resolve("parakeet"), "parakeet");
+        assert_eq!(resolve("cohere-2b"), "cohere-2b");
+        assert_eq!(resolve("cohere-nano"), "cohere-nano");
     }
 
     #[test]
-    fn the_declared_size_matches_what_the_host_serves() {
-        // Taken from the published Content-Length; a number copied from a
-        // half-finished download would make progress run past 100%.
-        let model = spec("parakeet").unwrap();
-        assert_eq!(model.total_bytes(), 1_020_355_800);
+    fn the_declared_sizes_match_what_the_host_serves() {
+        assert_eq!(spec("cohere-2b").unwrap().total_bytes(), 2_352_361_856);
+        assert_eq!(spec("cohere-nano").unwrap().total_bytes(), 527_797_280);
     }
 
     #[test]
@@ -462,25 +493,20 @@ mod tests {
     }
 
     #[test]
-    fn every_model_lists_the_files_the_engine_looks_for() {
-        // The engine loads fixed names; a spec that fetches something else
-        // would download successfully and then fail to load.
+    fn every_model_is_one_gguf_under_the_name_the_engine_loads() {
         for model in CATALOGUE {
-            let locals: Vec<_> = model.files.iter().map(|file| file.local).collect();
-            for required in crate::engine::MODEL_FILES.iter().chain([&crate::engine::ENCODER_DATA_FILE]) {
-                assert!(locals.contains(required), "{} lacks {required}", model.key);
-            }
+            assert_eq!(model.files.len(), 1, "{}", model.key);
+            assert_eq!(model.weights(), WEIGHTS_FILE);
+            assert!(model.files[0].remote.ends_with(".gguf"));
         }
     }
 
     #[test]
-    fn urls_point_at_a_public_release_without_a_token() {
-        let model = spec("parakeet").unwrap();
-        let url = model.url(&model.files[0]);
-
+    fn urls_are_pinned_to_a_revision_of_a_public_repository() {
+        let model = spec("cohere-nano").unwrap();
         assert_eq!(
-            url,
-            "https://github.com/NikodemNowak/loquara/releases/download/model-parakeet-tdt-0.6b-v3-q8b32-r2/encoder-model.onnx.data"
+            model.url(&model.files[0]),
+            "https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/e964315c3683c5c767418452ccce0819f455ac11/cohere-transcribe-2.0-nano-Q8_0.gguf"
         );
     }
 
@@ -513,28 +539,16 @@ mod tests {
     }
 
     #[test]
-    fn the_previous_engines_files_are_removed_and_the_new_ones_kept() {
+    fn the_previous_engines_model_is_removed_and_current_ones_kept() {
         let temp = tempfile::tempdir().unwrap();
-        for name in LEGACY_FILES {
-            fs::write(temp.path().join(name), vec![0_u8; 10]).unwrap();
-        }
-        fs::write(temp.path().join("vocab.txt"), b"x").unwrap();
+        fs::create_dir_all(temp.path().join("parakeet")).unwrap();
+        fs::write(temp.path().join("parakeet").join("vocab.txt"), vec![0_u8; 40]).unwrap();
+        fs::create_dir_all(temp.path().join("cohere-nano")).unwrap();
+        fs::write(temp.path().join("cohere-nano").join(WEIGHTS_FILE), b"x").unwrap();
 
-        assert_eq!(remove_legacy(temp.path()), 40);
-        assert!(LEGACY_FILES.iter().all(|name| !temp.path().join(name).exists()));
-        assert!(temp.path().join("vocab.txt").exists());
-    }
-
-    #[test]
-    fn the_advertised_size_is_the_sum_of_the_files() {
-        let model = spec("parakeet").unwrap();
-
-        assert_eq!(
-            model.total_bytes(),
-            model.files.iter().map(|file| file.bytes).sum::<u64>()
-        );
-        // Sanity: the encoder dominates, so the total must be in that region.
-        assert!(model.total_bytes() > 500_000_000);
+        assert_eq!(remove_superseded(temp.path()), 40);
+        assert!(!temp.path().join("parakeet").exists());
+        assert!(temp.path().join("cohere-nano").join(WEIGHTS_FILE).exists());
     }
 
     /// Reaches the real host, so it is not part of the ordinary run.
@@ -544,30 +558,24 @@ mod tests {
     fn four_streams_reassemble_a_file_byte_for_byte() {
         use std::sync::atomic::AtomicU64;
 
-        let model = spec("parakeet").unwrap();
-        let tokens = model.files.iter().find(|file| file.local == "vocab.txt").unwrap();
+        // The first 4 MB of the published file, fetched as one span and as
+        // four: a host that follows a redirect must keep the range.
+        let model = spec("cohere-nano").unwrap();
+        let url = model.url(&model.files[0]);
+        let size = 4 << 20;
         let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join("tokens.part");
+        let path = temp.path().join("head.part");
         let counted = AtomicU64::new(0);
 
-        fetch(
-            &model.url(tokens),
-            &path,
-            tokens.bytes,
-            &|bytes| { counted.fetch_add(bytes, Ordering::Relaxed); },
-            &|| true,
-        )
-        .unwrap();
+        fetch(&url, &path, size, &|bytes| { counted.fetch_add(bytes, Ordering::Relaxed); }, &|| true).unwrap();
 
         let written = fs::read(&path).unwrap();
-        assert_eq!(written.len() as u64, tokens.bytes, "size");
-        // Every span landed where it belongs: a file stitched wrongly still
-        // has the right length, so the content is what has to be checked.
-        let single = ureq::get(&model.url(tokens)).call().unwrap();
+        assert_eq!(written.len() as u64, size, "size");
+        let single = ureq::get(&url).set("Range", &format!("bytes=0-{}", size - 1)).call().unwrap();
         let mut expected = Vec::new();
         std::io::Read::read_to_end(&mut single.into_reader(), &mut expected).unwrap();
         assert_eq!(written, expected, "content");
-        assert_eq!(counted.load(Ordering::Relaxed), tokens.bytes, "reported bytes");
+        assert_eq!(counted.load(Ordering::Relaxed), size, "reported bytes");
     }
 
     #[test]
@@ -582,17 +590,15 @@ mod tests {
     #[test]
     fn removing_a_model_clears_finished_and_interrupted_files() {
         let temp = tempfile::tempdir().unwrap();
-        let directory = temp.path().join("parakeet");
+        let directory = temp.path().join("cohere-nano");
         fs::create_dir_all(&directory).unwrap();
-        fs::write(directory.join("vocab.txt"), b"x").unwrap();
-        fs::write(directory.join("encoder-model.part"), b"x").unwrap();
-        fs::write(directory.join("tokens.txt"), b"x").unwrap();
+        fs::write(directory.join(WEIGHTS_FILE), b"x").unwrap();
+        fs::write(directory.join("model.part"), b"x").unwrap();
 
-        remove("parakeet", &directory).unwrap();
+        remove("cohere-nano", &directory).unwrap();
 
-        assert!(!directory.join("vocab.txt").exists());
-        assert!(!directory.join("encoder-model.part").exists());
-        assert!(!directory.join("tokens.txt").exists(), "the old engine's files go too");
+        assert!(!directory.join(WEIGHTS_FILE).exists());
+        assert!(!directory.join("model.part").exists());
     }
 
     #[test]
@@ -613,12 +619,12 @@ mod tests {
     #[test]
     fn installed_bytes_counts_only_what_is_actually_there() {
         let temp = tempfile::tempdir().unwrap();
-        let directory = temp.path().join("parakeet");
+        let directory = temp.path().join("cohere-nano");
         fs::create_dir_all(&directory).unwrap();
-        assert_eq!(installed_bytes("parakeet", &directory), 0);
+        assert_eq!(installed_bytes("cohere-nano", &directory), 0);
 
-        fs::write(directory.join("vocab.txt"), vec![0_u8; 100]).unwrap();
+        fs::write(directory.join(WEIGHTS_FILE), vec![0_u8; 100]).unwrap();
 
-        assert_eq!(installed_bytes("parakeet", &directory), 100);
+        assert_eq!(installed_bytes("cohere-nano", &directory), 100);
     }
 }

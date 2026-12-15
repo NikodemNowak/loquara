@@ -660,7 +660,7 @@ mod tests {
     /// measures stop-to-text against the batch pass and checks both agree.
     ///
     /// ```text
-    /// LOQUARA_TEST_MODELS=<dir containing parakeet/>
+    /// LOQUARA_TEST_MODELS=<dir containing cohere-nano/>
     /// LOQUARA_TEST_WAVS=<a.wav>;<b.wav>   (default: three takes from %APPDATA%)
     /// LOQUARA_TEST_SPEED=<x real time>     (default 1)
     ///   cargo test --release --lib progressive::tests::real -- --ignored --nocapture
@@ -672,7 +672,7 @@ mod tests {
         let wavs = std::env::var("LOQUARA_TEST_WAVS").expect("LOQUARA_TEST_WAVS");
         let speed: f64 = std::env::var("LOQUARA_TEST_SPEED").ok().and_then(|speed| speed.parse().ok()).unwrap_or(1.0);
         let engine = Arc::new(Engine::new(models));
-        engine.ensure_loaded("parakeet").unwrap();
+        engine.ensure_loaded("cohere-nano").unwrap();
         for wav in wavs.split(';').filter(|wav| !wav.is_empty()) {
             let path = Path::new(wav);
             let mut reader = hound::WavReader::open(path).unwrap();
@@ -683,7 +683,7 @@ mod tests {
             let session = ProgressiveSession::new();
             let stop = Arc::new(AtomicBool::new(false));
             let cancel = Arc::new(AtomicBool::new(false));
-            session.spawn_worker(engine.clone(), "parakeet".into(), stop.clone(), cancel.clone(), |_| {});
+            session.spawn_worker(engine.clone(), "cohere-nano".into(), stop.clone(), cancel.clone(), |_| {});
             // 10 ms packets, paced like a microphone.
             let packet = spec.sample_rate as usize / 100 * usize::from(spec.channels);
             let started = std::time::Instant::now();
@@ -698,11 +698,11 @@ mod tests {
             let stopped = std::time::Instant::now();
             let (samples, cache) = session.finish(path).expect("progressive state matches the WAV");
             let reused = cache.len();
-            let progressive = engine.transcribe_prepared("parakeet", &samples, &cache, None).unwrap();
+            let progressive = engine.transcribe_prepared("cohere-nano", &samples, &cache, None).unwrap();
             let progressive_latency = stopped.elapsed();
 
             let batch_started = std::time::Instant::now();
-            let batch = engine.transcribe("parakeet", path, None).unwrap();
+            let batch = engine.transcribe("cohere-nano", path, None).unwrap();
             let batch_latency = batch_started.elapsed();
 
             println!(

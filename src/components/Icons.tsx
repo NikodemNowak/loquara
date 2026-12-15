@@ -2,24 +2,19 @@ import {
   AddRegular,
   ArrowCounterclockwiseRegular,
   ArrowRightRegular,
-  BookOpenRegular,
   CheckmarkCircleRegular,
   CheckmarkRegular,
   ChevronDownRegular,
-  ColorRegular,
   CopyRegular,
   DeleteRegular,
+  DeveloperBoardRegular,
   DesktopRegular,
   DismissRegular,
   ErrorCircleRegular,
-  HistoryRegular,
-  HomeRegular,
+  FlashRegular,
   InfoRegular,
-  KeyboardRegular,
-  LocalLanguageRegular,
   MicRegular,
   OpenFolderRegular,
-  OptionsRegular,
   PauseRegular,
   PlayRegular,
   SearchRegular,
@@ -27,6 +22,7 @@ import {
   StopFilled,
   SquareRegular,
   SubtractRegular,
+  TargetArrowRegular,
 } from "@fluentui/react-icons";
 import type { ComponentType, CSSProperties } from "react";
 
@@ -45,9 +41,7 @@ function wrap(Fluent: FluentComponent) {
   };
 }
 
-export const Home = wrap(HomeRegular);
 export const ArrowRight = wrap(ArrowRightRegular);
-export const Clock3 = wrap(HistoryRegular);
 export const Settings = wrap(SettingsRegular);
 export const Mic = wrap(MicRegular);
 export const Minus = wrap(SubtractRegular);
@@ -62,14 +56,12 @@ export const Plus = wrap(AddRegular);
 export const Check = wrap(CheckmarkRegular);
 export const Square = wrap(StopFilled);
 export const WindowMaximize = wrap(SquareRegular);
-export const BookOpen = wrap(BookOpenRegular);
 export const Cpu = wrap(DesktopRegular);
-export const Languages = wrap(LocalLanguageRegular);
 export const FolderOpen = wrap(OpenFolderRegular);
-export const Palette = wrap(ColorRegular);
-export const SlidersHorizontal = wrap(OptionsRegular);
 export const ChevronDown = wrap(ChevronDownRegular);
-export const Keyboard = wrap(KeyboardRegular);
 export const ErrorCircle = wrap(ErrorCircleRegular);
 export const CheckCircle = wrap(CheckmarkCircleRegular);
 export const Info = wrap(InfoRegular);
+export const Gpu = wrap(DeveloperBoardRegular);
+export const Bolt = wrap(FlashRegular);
+export const Target = wrap(TargetArrowRegular);

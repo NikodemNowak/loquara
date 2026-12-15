@@ -578,3 +578,18 @@ input[type="checkbox"]:disabled { opacity: 0.45; cursor: not-allowed; }
   .record-inspector > * { flex-shrink:0; }
   .record-inspector .inspector-transcript { flex:1 0 auto; min-height:160px; }
 }
+
+/* How a model suits this machine: what was found, two meters, one reason. */
+.model-setup__fit { display:grid; justify-items:center; gap:10px; width:100%; padding:14px 16px; border:1px solid var(--border); border-radius:10px; background:var(--surface); }
+.model-setup__picked { display:flex; align-items:center; gap:8px; margin:0; color:var(--muted); font-size:var(--t-small); }
+.model-setup__reason { margin:0; color:var(--text); font-size:var(--t-small); text-align:center; }
+.hardware-chip { display:inline-flex; align-items:center; gap:6px; padding:3px 9px; border-radius:var(--r-full); background:var(--surface-active); color:var(--text); font-size:12px; font-weight:var(--w-medium); white-space:nowrap; }
+.model-fit { display:inline-grid; gap:4px; }
+.model-fit__row { display:grid; grid-template-columns:14px 104px auto; align-items:center; gap:8px; color:var(--muted); font-size:12px; }
+.model-fit__row--weak .model-fit__meter i.on { background:var(--warning, #d39b3a); }
+.model-fit__meter { display:inline-flex; gap:3px; }
+.model-fit__meter i { width:14px; height:5px; border-radius:var(--r-full); background:var(--surface-active); }
+.model-fit__meter i.on { background:var(--accent); }
+.model-badge { display:inline-flex; align-items:center; gap:4px; margin-left:8px; padding:1px 7px; border-radius:var(--r-full); background:var(--success-soft); color:var(--success); font-size:11px; font-weight:var(--w-medium); vertical-align:middle; }
+.model-option__fit { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; margin-top:6px; }
+.model-option__tier { color:var(--muted); font-size:12px; }

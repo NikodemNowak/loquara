@@ -5,7 +5,8 @@ import { LevelMeter } from "../../components/LevelMeter";
 import { AudioPlayer } from "../../components/AudioPlayer";
 import { ErrorNote, type ToastKind } from "../../components/Toast";
 import type { AppAdapter } from "../../lib/tauri";
-import type { AppSnapshot, DownloadStatus, Recording } from "../../lib/types";
+import type { AppSnapshot, DownloadStatus, HardwareInfo, ModelDescriptor, Recording } from "../../lib/types";
+import { HardwareChip, ModelTraits, recommendationReason } from "../../components/ModelFit";
 import { matchingLiveTranscript } from "../../lib/types";
 import { useTranscriptFollow } from "../../lib/useTranscriptFollow";
 import { errorDetail, normalizeError } from "../../lib/errors";
@@ -225,6 +226,17 @@ export function DictatePage({
   const model = snapshot.model;
   const setup = status === "idle" && !modelReady;
   const download = useModelDownload(adapter, model?.key, snapshot.download);
+  // Only the first-run screen explains the choice; it is fetched while shown.
+  const [hardware, setHardware] = useState<HardwareInfo>();
+  const [catalogue, setCatalogue] = useState<ModelDescriptor[]>([]);
+  useEffect(() => {
+    if (!setup) return;
+    let active = true;
+    void adapter.getHardware().then((found) => { if (active) setHardware(found); }).catch(() => undefined);
+    void adapter.listModels().then((found) => { if (active) setCatalogue(found); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [adapter, setup]);
+  const setupTier = catalogue.find((item) => item.key === model?.key)?.tier;
 
   // Levels only matter while this page is showing a live meter. Subscribing
   // the rest of the time re-rendered the recent list ~25 times a second and
@@ -309,6 +321,13 @@ export function DictatePage({
         {status === "idle" && modelReady && <span className="home-welcome__note">{t("dictate.shortcut.outside")}</span>}
         {setup && model && (
           <div className="model-setup">
+            {hardware && setupTier && (
+              <div className="model-setup__fit">
+                <p className="model-setup__picked"><span>{t("dictate.model.pickedFor")}</span><HardwareChip hardware={hardware} /></p>
+                <ModelTraits tier={setupTier} hardware={hardware} />
+                <p className="model-setup__reason">{t(recommendationReason(setupTier, hardware))}</p>
+              </div>
+            )}
             <p className="model-setup__meta">
               {t("dictate.model.meta", {
                 model: model.display,

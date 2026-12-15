@@ -12,7 +12,7 @@ const fallbackSettings: AppSettings = {
   startMinimized: false,
   showOverlay: true,
   overlaySize: "mini",
-  model: "parakeet",
+  model: "cohere-2b",
   streaming: true,
   language: "system",
   modelKeepAliveSecs: 0,

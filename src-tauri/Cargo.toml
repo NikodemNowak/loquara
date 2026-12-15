@@ -16,12 +16,10 @@ cpal = "=0.18.2"
 hound = "3.5"
 regex = "1.11"
 rubato = "0.16"
-# Local speech engine: Parakeet TDT through ONNX Runtime, linked statically
-# from the `ort` prebuilt binaries on every platform. Exact versions, because
-# `ort` is still a release candidate whose API changes between candidates.
-parakeet-rs = { version = "=0.4.4", default-features = false, features = ["cpu", "ort-defaults", "api-28"] }
-ort = { version = "=2.0.0-rc.15", default-features = false }
-ort-sys = { version = "=2.0.0-rc.15", default-features = false }
+# Local speech engine: transcribe.cpp (ggml) running GGUF models. Exact
+# version, because the safe wrapper and the native library move together.
+# Platform backends are added in the target tables below.
+transcribe-cpp = { version = "=0.6.0", default-features = false }
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -33,6 +31,16 @@ tauri-plugin-single-instance = "2"
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "sync", "time"] }
 ureq = { version = "2", features = ["tls"] }
+
+# Windows x64 ships the shared library with loadable backend modules: one CPU
+# module per instruction-set tier (picked at run time, so older processors
+# work) plus Vulkan, which covers NVIDIA, AMD and Intel GPUs. A machine
+# without a Vulkan driver simply registers no GPU and runs on the CPU.
+[target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
+transcribe-cpp = { version = "=0.6.0", default-features = false, features = ["dynamic-backends", "vulkan"] }
+
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+transcribe-cpp = { version = "=0.6.0", default-features = false, features = ["metal"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = ["Media_Control", "Win32_Foundation", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant"] }

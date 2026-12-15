@@ -9,7 +9,8 @@ import { TextSettings } from "./TextSettings";
 import { Select } from "../../components/Select";
 import type { ToastKind } from "../../components/Toast";
 import type { AppAdapter } from "../../lib/tauri";
-import type { AppSettings, DownloadStatus, InputDeviceInfo, MediaDuringDictation, ModelDescriptor, ModelDownloadProgress, ModelStatus, PasteMode } from "../../lib/types";
+import type { AppSettings, DownloadStatus, HardwareInfo, InputDeviceInfo, MediaDuringDictation, ModelDescriptor, ModelDownloadProgress, ModelStatus, PasteMode } from "../../lib/types";
+import { HardwareChip, ModelTraits } from "../../components/ModelFit";
 import { realtimeEnabled, realtimeEngineKey } from "../../lib/types";
 import { microphoneChoices, microphonePreferences } from "../../lib/microphones";
 import { normalizeError } from "../../lib/errors";
@@ -30,6 +31,7 @@ function ProviderMark({ provider }: { provider: string }) {
  * the host namespace; this app namespace is reserved for the default choice.
  */
 const SYSTEM_DEFAULT_DEVICE = "loquara:system-default";
+const LOCAL_MODELS = new Set(["cohere-2b", "cohere-nano"]);
 const UNRESOLVED_DEVICE = "loquara:unresolved";
 
 export function SettingsPage({
@@ -59,6 +61,7 @@ export function SettingsPage({
   const [modelStatus, setModelStatus] = useState<ModelStatus>();
   const [statusRetry, setStatusRetry] = useState(0);
   const [models, setModels] = useState<ModelDescriptor[]>([]);
+  const [hardware, setHardware] = useState<HardwareInfo>();
   const [modelsLoading, setModelsLoading] = useState(true);
   const [modelsError, setModelsError] = useState("");
   const [modelsRetry, setModelsRetry] = useState(0);
@@ -99,6 +102,7 @@ export function SettingsPage({
     let active = true;
     setModelsLoading(true);
     setModelsError("");
+    void adapter.getHardware().then((found) => { if (active) setHardware(found); }).catch(() => undefined);
     void adapter.listModels()
       .then((loaded) => { if (active) setModels(loaded); })
       .catch((error) => { if (active) setModelsError(normalizeError(error)); })
@@ -114,7 +118,7 @@ export function SettingsPage({
       .catch((error) => {
         if (active) setModelStatus({
           state: "error",
-          model: "nvidia/parakeet-tdt-0.6b-v3",
+          model: "Cohere Transcribe 2",
           revision: "",
           device: null,
           message: normalizeError(error),
@@ -230,7 +234,8 @@ export function SettingsPage({
     }
   };
 
-  const realtimeSupported = settings.model === "parakeet";
+  // Every model the app ships is decoded window by window while recording.
+  const realtimeSupported = LOCAL_MODELS.has(settings.model);
   const selectedModel = models.find((model) => model.key === settings.model);
   const selectedState = modelStatus?.state ?? selectedModel?.status;
   const selectedStatusLabel = !modelStatus
@@ -307,11 +312,15 @@ export function SettingsPage({
                     <span className="model-radio" aria-hidden="true" />
                     <ProviderMark provider={model.provider} />
                     <span className="model-option__name">
-                      <strong title={model.display}>{model.display}</strong>
+                      <strong title={model.display}>{model.display}{model.recommended ? <span className="model-badge">{t("models.recommended")}</span> : null}</strong>
                       <small>
                         {model.provider} &middot; {model.languages} &middot; {installed ? formatBytes(model.installedSizeBytes) : `~${formatBytes(model.estimatedSizeBytes)}`}
                         {lacksRam ? ` · ${t("settings.models.needsRam", { gb: model.minRamGb })}` : ""}
                       </small>
+                      {model.tier ? <span className="model-option__fit">
+                        <ModelTraits tier={model.tier} hardware={hardware} />
+                        <span className="model-option__tier">{t(model.tier === "accurate" ? "models.tier.accurate" : "models.tier.fast")}</span>
+                      </span> : null}
                     </span>
                   </span>
                   <span className="model-option__meta">
@@ -358,7 +367,7 @@ export function SettingsPage({
           </div>
           <p className="model-footnote">
             <span>{t("settings.models.active")} <strong>{selectedModel?.display ?? t("settings.models.selecting")}</strong></span>
-            <span>{t("settings.models.thisComputer")} <strong>{systemMemory.cpuCores ? t("settings.models.cores", { cores: systemMemory.cpuCores }) : ""}{systemMemory.ramGb ? `${systemMemory.ramGb} GB RAM` : t("settings.models.ramUnknown")}</strong></span>
+            <span>{t("settings.models.thisComputer")} {hardware ? <HardwareChip hardware={hardware} /> : <strong>{systemMemory.cpuCores ? t("settings.models.cores", { cores: systemMemory.cpuCores }) : ""}{systemMemory.ramGb ? `${systemMemory.ramGb} GB RAM` : t("settings.models.ramUnknown")}</strong>}</span>
             {selectedModel?.status === "ready" ? (
               <button type="button" onClick={() => void adapter.openModelFolder(selectedModel.key)}>
                 {t("settings.models.openFolder")}

@@ -345,14 +345,14 @@ fn finish_lines(text: &str) -> String {
 fn recapitalize(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut start = true;
-    let mut iter = text.char_indices().peekable();
-    while let Some((idx, c)) = iter.next() {
+    let iter = text.char_indices().peekable();
+    for (idx, c) in iter {
         if start && c.is_alphabetic() {
             let token_end = text[idx..]
                 .find(char::is_whitespace)
                 .map_or(text.len(), |offset| idx + offset);
             let token = &text[idx..token_end];
-            let trimmed = token.trim_end_matches(|ch: char| matches!(ch, '.' | ',' | ';' | ':' | '!' | '?' | ')' | '"' | '\''));
+            let trimmed = token.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', '"', '\'']);
             let preserve_case = trimmed.chars().skip(1).any(|ch| ch.is_uppercase())
                 || trimmed.contains(['@', '/', '\\', '_', ':'])
                 || trimmed.contains('.');

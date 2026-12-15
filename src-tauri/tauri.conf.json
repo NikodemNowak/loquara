@@ -53,7 +53,7 @@
     "active": true,
     "category": "Productivity",
     "shortDescription": "Private, local speech-to-text dictation.",
-    "longDescription": "Press a shortcut, speak, and Loquara writes in the active window. Speech is transcribed on your own machine with NVIDIA Parakeet; audio and text never leave it.",
+    "longDescription": "Press a shortcut, speak, and Loquara writes in the active window. Speech is transcribed on your own machine with Cohere Transcribe 2; audio and text never leave it.",
     "homepage": "https://loquara.nikodemnowak.pl",
     "icon": [
       "icons/32x32.png",
@@ -64,7 +64,8 @@
     ],
     "windows": {
       "nsis": {
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "installerHooks": "./windows/installer-hooks.nsh"
       }
     }
   }

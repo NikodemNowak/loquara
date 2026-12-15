@@ -100,6 +100,17 @@ export interface ModelDescriptor {
   status: ModelStatus["state"];
   installedSizeBytes: number | null;
   message: string | null;
+  /** "accurate" needs a graphics card to be quick; "fast" is quick anywhere. */
+  tier?: "accurate" | "fast";
+  /** The model the app suggests for this machine. */
+  recommended?: boolean;
+}
+
+/** The graphics card and processor the engine found. */
+export interface HardwareInfo {
+  gpu: { name: string; memoryGb: number; dedicated: boolean } | null;
+  cpuThreads: number;
+  recommendedModel: string;
 }
 
 export interface PlatformError {
@@ -144,7 +155,7 @@ export function realtimeEngineKey(settings: AppSettings): string {
 
 export function realtimeEnabled(settings: AppSettings, supported: boolean): boolean {
   if (!supported) return false;
-  return settings.realtimeByEngine?.[realtimeEngineKey(settings)] ?? settings.model === "parakeet";
+  return settings.realtimeByEngine?.[realtimeEngineKey(settings)] ?? true;
 }
 
 export interface OverlayNotice {

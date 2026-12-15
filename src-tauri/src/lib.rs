@@ -1,5 +1,6 @@
 pub mod models;
 pub mod engine;
+pub mod hardware;
 pub mod audio;
 pub mod microphones;
 #[cfg(windows)]
@@ -118,14 +119,15 @@ pub fn run() {
             // A transfer that was interrupted by a closing app leaves parts
             // behind; nothing resumes them, so nothing should keep them.
             let _ = models::sweep_parts(&data_dir.join("models"));
-            // The sherpa-onnx model of earlier versions is only removed once
-            // its replacement is complete, so an upgrade never leaves the
-            // user with no model at all while the new one is still missing.
-            for spec in models::CATALOGUE {
-                let directory = models::model_dir(&data_dir.join("models"), spec.key);
-                if engine::MODEL_FILES.iter().all(|name| directory.join(name).is_file()) {
-                    let _ = models::remove_legacy(&directory);
-                }
+            // The Parakeet model of earlier versions is only removed once a
+            // current model is complete, so an upgrade never leaves the user
+            // with no model at all while the new one is still missing.
+            let models_root = data_dir.join("models");
+            if models::CATALOGUE.iter().any(|spec| {
+                let file = models::model_dir(&models_root, spec.key).join(models::WEIGHTS_FILE);
+                std::fs::metadata(file).is_ok_and(|meta| meta.len() == spec.files[0].bytes)
+            }) {
+                let _ = models::remove_superseded(&models_root);
             }
             let state = AppState::new(
                 audio::AudioRecorder::new(recordings_dir),
@@ -298,6 +300,7 @@ pub fn run() {
             dictation::get_settings,
             dictation::get_model_status,
             dictation::list_models,
+            dictation::get_hardware,
             dictation::download_model,
             dictation::cancel_download,
             dictation::delete_model,

@@ -54,9 +54,9 @@ export const settings: AppSettings = {
   startMinimized: false,
   showOverlay: true,
   overlaySize: "mini",
-  model: "parakeet",
+  model: "cohere-2b",
   streaming: true,
-  realtimeByEngine: { "local:parakeet": true },
+  realtimeByEngine: { "local:cohere-2b": true },
   language: "system",
   modelKeepAliveSecs: 0,
   pasteMode: "auto",
@@ -69,7 +69,7 @@ export const settings: AppSettings = {
 export const snapshot: AppSnapshot = {
   dictation: { status: "idle" },
   settings,
-  model: { key: "parakeet", display: "Parakeet TDT 0.6B v3", provider: "NVIDIA", installed: true, totalBytes: 670_478_772 },
+  model: { key: "cohere-2b", display: "Cohere Transcribe 2", provider: "Cohere", installed: true, totalBytes: 2_352_361_856 },
   modelLoading: false,
 };
 export function adapterStub(overrides: Partial<AppAdapter> = {}): AppAdapter {
@@ -125,8 +125,10 @@ export function adapterStub(overrides: Partial<AppAdapter> = {}): AppAdapter {
       device: null,
       message: null,
     }),
+    getHardware: async () => ({ gpu: null, cpuThreads: 8, recommendedModel: "cohere-nano" }),
     listModels: async () => [
-      { key: "parakeet", id: "nvidia/parakeet-tdt-0.6b-v3 (8-bit, block 32)", provider: "NVIDIA", source: "local", revision: "", display: "Parakeet TDT 0.6B v3", minVramGb: 0, minRamGb: 2, languages: "25 języków", estimatedSizeBytes: 670_478_772, status: "ready", installedSizeBytes: 670_478_772, message: null },
+      { key: "cohere-2b", id: "CohereLabs/cohere-transcribe-2.0 (Q8_0)", provider: "Cohere", source: "local", revision: "", display: "Cohere Transcribe 2", minVramGb: 4, minRamGb: 4, languages: "14 języków", estimatedSizeBytes: 2_352_361_856, status: "ready", installedSizeBytes: 2_352_361_856, message: null, tier: "accurate", recommended: false },
+      { key: "cohere-nano", id: "CohereLabs/cohere-transcribe-2.0-nano (Q8_0)", provider: "Cohere", source: "local", revision: "", display: "Cohere Transcribe 2 Nano", minVramGb: 0, minRamGb: 2, languages: "14 języków", estimatedSizeBytes: 527_797_280, status: "not_installed", installedSizeBytes: null, message: null, tier: "fast", recommended: true },
     ],
     downloadModel: async () => undefined,
     cancelDownload: async () => undefined,

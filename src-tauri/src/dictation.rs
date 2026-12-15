@@ -285,7 +285,25 @@ const fn default_streaming() -> bool {
 }
 
 fn default_model() -> String {
-    crate::models::default_model().to_owned()
+    crate::hardware::recommended_model().to_owned()
+}
+
+/// The engine options a user's settings ask for.
+///
+/// The spoken language follows the interface language: Cohere Transcribe 2
+/// is more reliable on short takes when told the language than when left to
+/// guess. Filler removal asks the model itself for a clean transcript, which
+/// also drops repetitions and false starts that text rules cannot recognise.
+pub fn decode_options(settings: &AppSettings) -> crate::engine::DecodeOptions {
+    let language = match settings.language {
+        LanguageChoice::Pl => "pl",
+        LanguageChoice::En => "en",
+        LanguageChoice::System => system_lang(),
+    };
+    crate::engine::DecodeOptions {
+        language: Some(language.to_owned()),
+        clean: settings.filler_removal != crate::textops::FillerLevel::Off,
+    }
 }
 
 const fn default_language() -> LanguageChoice {
@@ -347,8 +365,11 @@ impl Default for AppSettings {
 
 /// Whether this take should be transcribed while the user is still speaking.
 fn streaming_wanted(settings: &AppSettings) -> bool {
-    settings.model == "parakeet"
-        && settings.realtime_by_engine.get("local:parakeet").copied().unwrap_or(true)
+    settings
+        .realtime_by_engine
+        .get(&format!("local:{}", settings.model))
+        .copied()
+        .unwrap_or(true)
 }
 
 #[derive(Clone)]
@@ -582,6 +603,12 @@ pub struct ModelDescriptor {
     pub status: ModelStatusState,
     pub installed_size_bytes: Option<u64>,
     pub message: Option<String>,
+    /// "accurate" or "fast".
+    #[serde(default)]
+    pub tier: String,
+    /// The model this machine should use.
+    #[serde(default)]
+    pub recommended: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -694,9 +721,8 @@ fn clear_overlay_notice(state: &AppState, key: &str, generation: u64, now: Optio
     let mut feedback = match state.overlay_feedback.lock() { Ok(feedback) => feedback, Err(_) => return false };
     let Some(notice) = feedback.notice.as_ref() else { return false };
     if notice.key != key || notice.generation != generation || feedback.generation != generation { return false; }
-    if let Some(now) = now {
-        if notice.expires_monotonic.is_none_or(|expiry| now < expiry) { return false; }
-    }
+    if let Some(now) = now
+        && notice.expires_monotonic.is_none_or(|expiry| now < expiry) { return false; }
     match machine.snapshot() {
         DictationState::Idle => {},
         DictationState::Cancelling { recording_id, .. } if recording_id == notice.recording_id && notice.kind == OverlayNoticeKind::Cancelled => { let _ = machine.cancel(); },
@@ -1424,6 +1450,7 @@ pub fn warm_up_model(app: &AppHandle, state: &AppState) {
         .read()
         .map(|settings| settings.clone())
         .unwrap_or_default();
+    state.engine.configure(decode_options(&settings));
     let warm = state.model_warm.clone();
     let engine = state.engine.clone();
     let engine_last_used = state.engine_last_used.clone();
@@ -1444,11 +1471,10 @@ pub fn warm_up_model(app: &AppHandle, state: &AppState) {
     let emit_state_after = state.clone();
     std::thread::spawn(move || {
         let ready = engine.ensure_loaded(&warm_model).is_ok();
-        if ready {
-            if let Ok(mut last_used) = engine_last_used.lock() {
+        if ready
+            && let Ok(mut last_used) = engine_last_used.lock() {
                 *last_used = Instant::now();
             }
-        }
         warm.finish_for(warm_model, ready);
         emit_state(&emit_app, &emit_state_after);
     });
@@ -1878,7 +1904,7 @@ fn start_recording_locked(app: &AppHandle, state: &AppState, hold: Option<Arc<Ho
         // keeps the keyboard. Esc and the configured shortcut are global.
         // Recording and media muffling are already live; a failed overlay
         // show must not abort the take or leave a zombie recording behind.
-        if let Err(error) = platform::show_overlay_without_focus(app, overlay_position(&state)) {
+        if let Err(error) = platform::show_overlay_without_focus(app, overlay_position(state)) {
             eprintln!("Loquara: failed to show overlay without focus: {error}");
         }
     }
@@ -1900,9 +1926,8 @@ pub async fn hide_overlay(app: AppHandle, state: State<'_, AppState>) -> Result<
     let state = state.inner().clone();
     let _ = tauri::async_runtime::spawn_blocking(move || {
         let Ok(_gate) = state.lifecycle.lock() else { return };
-        if let Ok(snapshot) = state.snapshot() {
-            if matches!(snapshot.dictation, DictationState::Idle) && snapshot.overlay_notice.is_none() { platform::hide_overlay(&app); }
-        }
+        if let Ok(snapshot) = state.snapshot()
+            && matches!(snapshot.dictation, DictationState::Idle) && snapshot.overlay_notice.is_none() { platform::hide_overlay(&app); }
     })
     .await;
     Ok(())
@@ -2168,6 +2193,7 @@ async fn transcribe_recording(
     let outcome = {
         {
             touch_engine(&state);
+            state.engine.configure(decode_options(&settings));
             let engine = state.engine.clone();
             let engine_last_used = state.engine_last_used.clone();
             let audio_for_engine = audio_path.clone();
@@ -3202,11 +3228,11 @@ fn platform_ui_language() -> String {
         use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
         let langid = unsafe { GetUserDefaultUILanguage() };
         let primary = langid & 0x3FF;
-        return match primary {
+        match primary {
             0x15 => "pl".to_string(), // LANG_POLISH
             0x09 => "en".to_string(), // LANG_ENGLISH
             _ => "en".to_string(),
-        };
+        }
     }
     #[cfg(not(windows))]
     {
@@ -3259,6 +3285,12 @@ pub fn system_lang() -> &'static str {
     }
 }
 
+/// The graphics card and processor the app found, and the model they suggest.
+#[tauri::command]
+pub fn get_hardware() -> crate::hardware::Hardware {
+    crate::hardware::detect().clone()
+}
+
 #[tauri::command]
 pub fn list_models(state: State<'_, AppState>) -> Vec<ModelDescriptor> {
     crate::models::CATALOGUE
@@ -3272,8 +3304,8 @@ pub fn list_models(state: State<'_, AppState>) -> Vec<ModelDescriptor> {
                 source: "local".to_owned(),
                 revision: String::new(),
                 display: spec.display.to_owned(),
-                min_vram_gb: 0.0,
-                min_ram_gb: 2.0,
+                min_vram_gb: spec.min_vram_gb,
+                min_ram_gb: spec.min_ram_gb,
                 languages: spec.languages.to_owned(),
                 estimated_size_bytes: spec.total_bytes(),
                 status: if installed {
@@ -3287,6 +3319,11 @@ pub fn list_models(state: State<'_, AppState>) -> Vec<ModelDescriptor> {
                 ))
                 .filter(|size| *size > 0),
                 message: None,
+                tier: match spec.tier {
+                    crate::models::Tier::Accurate => "accurate".to_owned(),
+                    crate::models::Tier::Fast => "fast".to_owned(),
+                },
+                recommended: spec.key == crate::hardware::recommended_model(),
             }
         })
         .collect()
@@ -3553,6 +3590,9 @@ pub fn update_settings(
         .settings
         .write()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = live;
+    if let Ok(settings) = state.settings.read() {
+        state.engine.configure(decode_options(&settings));
+    }
     if model_changed {
         // A new model replaces the old one inside the load itself, which drops
         // the old model first.
@@ -4181,17 +4221,17 @@ mod tests {
         let cancel = Arc::new(AtomicBool::new(false));
 
         assert_eq!(
-            claim_download(&slot, "parakeet", 100, cancel.clone()),
+            claim_download(&slot, "cohere-nano", 100, cancel.clone()),
             Claim::Started
         );
         assert_eq!(
-            claim_download(&slot, "parakeet", 100, cancel.clone()),
+            claim_download(&slot, "cohere-nano", 100, cancel.clone()),
             Claim::AlreadyRunning,
             "asking again for what is already arriving is not an error"
         );
         assert_eq!(
             claim_download(&slot, "inny", 100, cancel.clone()),
-            Claim::Busy("parakeet".into()),
+            Claim::Busy("cohere-nano".into()),
             "and a different model has to wait its turn"
         );
 
@@ -4287,7 +4327,7 @@ mod tests {
         }))
         .unwrap();
 
-        assert_eq!(older.model, crate::models::default_model());
+        assert_eq!(older.model, crate::hardware::recommended_model());
         assert!(streaming_wanted(&older));
         let saved = serde_json::to_value(&older).unwrap();
         assert!(saved.get("transcriptionSource").is_none());
@@ -4638,47 +4678,47 @@ mod tests {
     #[test]
     fn model_warmup_waits_for_background_ready() {
         let warm = std::sync::Arc::new(ModelWarmup::default());
-        warm.begin_for("parakeet".into());
+        warm.begin_for("cohere-nano".into());
         let guard = warm.clone();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(30));
-            guard.finish_for("parakeet".into(), true);
+            guard.finish_for("cohere-nano".into(), true);
         });
 
-        warm.wait_until_ready_for("parakeet", Duration::from_secs(2))
+        warm.wait_until_ready_for("cohere-nano", Duration::from_secs(2))
             .unwrap();
-        assert!(warm.is_ready_for("parakeet"));
+        assert!(warm.is_ready_for("cohere-nano"));
     }
 
     #[test]
     fn model_warmup_marks_failure_and_does_not_block_transcription() {
         let warm = ModelWarmup::default();
-        warm.begin_for("parakeet".into());
-        warm.finish_for("parakeet".into(), false);
+        warm.begin_for("cohere-nano".into());
+        warm.finish_for("cohere-nano".into(), false);
 
-        warm.wait_until_ready_for("parakeet", Duration::from_secs(2))
+        warm.wait_until_ready_for("cohere-nano", Duration::from_secs(2))
             .unwrap();
-        assert!(!warm.is_ready_for("parakeet"));
+        assert!(!warm.is_ready_for("cohere-nano"));
     }
 
     #[test]
     fn model_warmup_already_ready_returns_immediately() {
         let warm = ModelWarmup::default();
-        warm.begin_for("parakeet".into());
-        warm.finish_for("parakeet".into(), true);
+        warm.begin_for("cohere-nano".into());
+        warm.finish_for("cohere-nano".into(), true);
 
-        warm.wait_until_ready_for("parakeet", Duration::from_millis(1))
+        warm.wait_until_ready_for("cohere-nano", Duration::from_millis(1))
             .unwrap();
-        assert!(warm.is_ready_for("parakeet"));
+        assert!(warm.is_ready_for("cohere-nano"));
     }
 
     #[test]
     fn model_warmup_times_out_while_still_warming() {
         let warm = ModelWarmup::default();
-        warm.begin_for("parakeet".into());
+        warm.begin_for("cohere-nano".into());
 
         let error = warm
-            .wait_until_ready_for("parakeet", Duration::from_millis(20))
+            .wait_until_ready_for("cohere-nano", Duration::from_millis(20))
             .unwrap_err();
 
         // The wait reports a timeout so the caller knows the model was still
@@ -4690,9 +4730,9 @@ mod tests {
     #[test]
     fn model_warmup_rewarms_when_model_changes() {
         let warm = std::sync::Arc::new(ModelWarmup::default());
-        warm.begin_for("parakeet".into());
-        warm.finish_for("parakeet".into(), true);
-        assert!(warm.is_ready_for("parakeet"));
+        warm.begin_for("cohere-nano".into());
+        warm.finish_for("cohere-nano".into(), true);
+        assert!(warm.is_ready_for("cohere-nano"));
 
         warm.begin_for("whisper-turbo".into());
         let guard = warm.clone();
@@ -4757,7 +4797,7 @@ mod buffered_delivery_tests {
         *state.active_take.lock().unwrap() = Some(take.clone());
         (dir, state, take)
     }
-    fn final_result(text: &str) -> TranscriptionResult { TranscriptionResult { text: text.into(), model: "parakeet".into(), language: None, duration_ms: 1 } }
+    fn final_result(text: &str) -> TranscriptionResult { TranscriptionResult { text: text.into(), model: "cohere-nano".into(), language: None, duration_ms: 1 } }
     #[test]
     fn ptt_duplicate_automatic_cleanup_preserves_undo_until_explicit_owned_dismissal() {
         let (_dir, state, mut take) = fixture();
@@ -5309,7 +5349,8 @@ mod buffered_delivery_tests {
     fn the_live_preview_follows_the_local_engine_preference() {
         let mut settings: AppSettings = serde_json::from_value(serde_json::json!({ "inputDevice": null, "shortcut":"Ctrl+Space", "autoPaste":true, "retentionDays":30, "streaming":true })).unwrap();
         assert!(streaming_wanted(&settings));
-        settings.realtime_by_engine.insert("local:parakeet".into(), false);
+        let key = format!("local:{}", settings.model);
+        settings.realtime_by_engine.insert(key, false);
         assert!(!streaming_wanted(&settings));
         assert_eq!(serde_json::from_value::<AppSettings>(serde_json::to_value(&settings).unwrap()).unwrap(), settings);
     }

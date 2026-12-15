@@ -48,7 +48,7 @@ pub fn resolve_preference<'a>(preferences: &MicrophonePreferences, devices: &'a 
     let visible = |device: &&InputDeviceInfo| device.available && !preferences.hidden_ids.contains(&device.id);
     let fallback_default = || {
         devices.iter().filter(visible).find(|device| device.is_default)
-            .or_else(|| devices.iter().filter(visible).next())
+            .or_else(|| devices.iter().find(visible))
             .ok_or(PreferenceError::Unavailable)
     };
     if let Some(name) = &preferences.unresolved_legacy_name {

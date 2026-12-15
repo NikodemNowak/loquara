@@ -345,7 +345,7 @@ test("local realtime preference defaults on and persists independently from outp
   expect(screen.getByRole("checkbox", { name: "Wklejaj automatycznie" })).not.toBeChecked();
   await userEvent.click(preview);
   await waitFor(() => expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
-    autoPaste: false, realtimeByEngine: { "cloud:xai": false, "local:parakeet": false },
+    autoPaste: false, realtimeByEngine: { "cloud:xai": false, "local:cohere-2b": false },
   })));
 });
 
@@ -451,7 +451,7 @@ test("model list loading, failure and empty are distinct and recover locally", a
   const empty = screen.getByRole("status");
   expect(empty).toHaveTextContent("Brak dostępnych modeli.");
   await userEvent.click(within(empty).getByRole("button", { name: "Ponów" }));
-  expect(await screen.findByRole("radio", { name: /Parakeet TDT/ })).toBeVisible();
+  expect(await screen.findByRole("radio", { name: /Cohere Transcribe 2 Nano/ })).toBeVisible();
   expect(listModels).toHaveBeenCalledTimes(3);
   expect(devices).toHaveBeenCalledTimes(1);
   expect(status).toHaveBeenCalledTimes(1);

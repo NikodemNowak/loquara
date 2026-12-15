@@ -42,7 +42,7 @@ fn sequence(notes: &[(f32, u32)], volume: f32, sample_rate: u32) -> Vec<i16> {
     let mut combined = Vec::new();
     for (index, (frequency, duration)) in notes.iter().enumerate() {
         if index > 0 {
-            combined.extend(std::iter::repeat(0i16).take(gap_samples));
+            combined.extend(std::iter::repeat_n(0i16, gap_samples));
         }
         combined.extend(sine_pcm(*frequency, *duration, volume, sample_rate));
     }

@@ -6,6 +6,7 @@ import type {
   HistoryQuery,
   InputDeviceInfo,
   InputDevicesChanged,
+  HardwareInfo,
   ModelDescriptor,
   ModelDownloadProgress,
   ModelStatus,
@@ -52,6 +53,8 @@ export interface AppAdapter {
   getSettings(): Promise<AppSettings>;
   getModelStatus(): Promise<ModelStatus>;
   listModels(): Promise<ModelDescriptor[]>;
+  /** The graphics card and processor found, and the model they suggest. */
+  getHardware(): Promise<HardwareInfo>;
   downloadModel(model: string): Promise<void>;
   cancelDownload(): Promise<void>;
   deleteModel(model: string): Promise<void>;
@@ -116,6 +119,7 @@ const realAdapter: AppAdapter = {
   getSettings: () => invoke("get_settings"),
   getModelStatus: () => invoke("get_model_status"),
   listModels: () => invoke("list_models"),
+  getHardware: () => invoke("get_hardware"),
   downloadModel: (model) => invoke("download_model", { model }),
   cancelDownload: () => invoke("cancel_download"),
   deleteModel: (model) => invoke("delete_model", { model }),
@@ -142,6 +146,11 @@ const realAdapter: AppAdapter = {
     };
   },
 };
+const DEMO_MODELS: ModelDescriptor[] = [
+  { key: "cohere-2b", id: "CohereLabs/cohere-transcribe-2.0 (Q8_0)", provider: "Cohere", source: "local", revision: "", display: "Cohere Transcribe 2", minVramGb: 4, minRamGb: 4, languages: "14 języków", estimatedSizeBytes: 2_352_361_856, status: "ready", installedSizeBytes: 2_352_361_856, message: null, tier: "accurate", recommended: true },
+  { key: "cohere-nano", id: "CohereLabs/cohere-transcribe-2.0-nano (Q8_0)", provider: "Cohere", source: "local", revision: "", display: "Cohere Transcribe 2 Nano", minVramGb: 0, minRamGb: 2, languages: "14 języków", estimatedSizeBytes: 527_797_280, status: "not_installed", installedSizeBytes: null, message: null, tier: "fast", recommended: false },
+];
+
 const initialSettings: AppSettings = {
   inputDevice: null,
   shortcut: "Ctrl+Space",
@@ -152,9 +161,9 @@ const initialSettings: AppSettings = {
   startMinimized: false,
   showOverlay: true,
   overlaySize: "mini",
-  model: "parakeet",
+  model: "cohere-2b",
   streaming: false,
-  realtimeByEngine: { "local:parakeet": true },
+  realtimeByEngine: {},
   language: "system",
   modelKeepAliveSecs: 0,
   pasteMode: "auto",
@@ -207,9 +216,9 @@ export function createBrowserAdapter(): AppAdapter {
   const deviceListeners = new Set<Listener<InputDevicesChanged>>();
   let deviceGeneration = 0;
   const modelSummary = () => {
-    const names: Record<string, string> = { parakeet: "Parakeet TDT 0.6B v3" };
-    return { key: settings.model, display: names[settings.model] ?? settings.model, provider: "NVIDIA",
-      installed: settings.model === "parakeet", totalBytes: 1_020_355_800 };
+    const model = DEMO_MODELS.find((item) => item.key === settings.model) ?? DEMO_MODELS[0];
+    return { key: model.key, display: model.display, provider: model.provider,
+      installed: model.status === "ready", totalBytes: model.estimatedSizeBytes };
   };
   let snapshot: AppSnapshot = { dictation: { status: "idle" }, settings, modelLoading: false, model: modelSummary(), liveTranscript: null };
   let history = demoHistory();
@@ -265,7 +274,7 @@ export function createBrowserAdapter(): AppAdapter {
       resolveMicrophone(microphonePreferences(settings, devices), devices);
       invalidate();
       const id = `demo-${Date.now()}-${generation}`;
-      const preview = realtimeEnabled(settings, settings.model === "parakeet");
+      const preview = realtimeEnabled(settings, true);
       snapshot = { dictation: { status: "recording", recordingId: id, audioPath: `${id}.wav` }, settings, modelLoading: false, model: modelSummary(), recordingStartedAt: Date.now(),
         liveTranscript: preview ? { recordingId: id, text: "", revision: 0, status: "listening" } : null };
       emit();
@@ -364,14 +373,13 @@ export function createBrowserAdapter(): AppAdapter {
     getSettings: async () => settings,
     getModelStatus: async () => ({
       state: "ready",
-      model: "Parakeet TDT 0.6B v3",
+      model: "Cohere Transcribe 2",
       revision: "",
       device: null,
       message: null,
     }),
-    listModels: async () => ([
-      { key: "parakeet", id: "nvidia/parakeet-tdt-0.6b-v3 (8-bit, block 32)", provider: "NVIDIA", source: "local", revision: "", display: "Parakeet TDT 0.6B v3", minVramGb: 0, minRamGb: 2, languages: "25 języków", estimatedSizeBytes: 1_020_355_800, status: "ready", installedSizeBytes: 1_020_355_800, message: null },
-    ]),
+    listModels: async () => DEMO_MODELS,
+    getHardware: async () => ({ gpu: { name: "NVIDIA GeForce RTX 5080", memoryGb: 16, dedicated: true }, cpuThreads: 24, recommendedModel: "cohere-2b" }),
     downloadModel: async () => undefined,
     cancelDownload: async () => undefined,
     deleteModel: async () => undefined,

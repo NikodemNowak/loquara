@@ -1,10 +1,9 @@
 //! Local transcription, running inside this process.
 //!
-//! Loquara used to shell out to a long-lived Python worker, which meant every
-//! machine needed Python, PyTorch and a CUDA build matched to its driver
-//! before the app could transcribe a word. This engine loads the same models
-//! through ONNX Runtime instead: no interpreter, no framework, no vendor
-//! toolkit, and a model that is a plain file rather than a gated download.
+//! Models are GGUF files run by transcribe.cpp (ggml): no interpreter, no
+//! framework, no vendor toolkit. The library picks the best device it finds:
+//! a graphics card through Vulkan when there is one, the processor otherwise,
+//! with a CPU kernel tier chosen for the processor it actually runs on.
 //!
 //! The model stays resident between dictations. Loading costs several seconds
 //! and decoding costs a fraction of the audio's length, so the difference
@@ -15,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-use parakeet_rs::{ExecutionConfig, ParakeetTDT, Transcriber};
+use transcribe_cpp::{Backend, DeviceType, Model, ModelOptions, RunOptions, Session, SessionOptions, TimestampKind, TranscriptStyle};
 use rubato::{Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType, WindowFunction};
 
 /// Every model Loquara ships is trained on 16 kHz mono audio.
@@ -26,9 +25,9 @@ pub const TARGET_SAMPLE_RATE: u32 = 16_000;
 /// and crashed retry. A few thousand frames is enough for quality.
 pub(crate) const RESAMPLE_INPUT_CHUNK: usize = 4_096;
 
-/// Parakeet/NeMo offline decode aborts the whole process (Windows `0xc0000409`)
-/// when given several minutes in one shot. Takes around 40s already succeed, so
-/// windows stay under that.
+/// Long takes are decoded in windows of at most 30 s: the models are trained
+/// on clips of that length, and Cohere Transcribe 2 degrades past ~50 s in a
+/// single pass.
 pub(crate) const TRANSCRIBE_WINDOW_SAMPLES: usize = TARGET_SAMPLE_RATE as usize * 30;
 /// Windows never end before this, so a long take is not chopped into
 /// needlessly short pieces that lose sentence context.
@@ -40,22 +39,17 @@ const CUT_SMOOTH_FRAMES: usize = 10;
 
 /// Which processor actually ran the last model load.
 ///
-/// Reported to the interface so the user can see where the model runs. The
-/// engine is CPU-only: DirectML on an RTX 5080 measured only 15-25% faster
-/// than four CPU threads, while costing an 18 MB library, a slower load and
-/// more memory. `Gpu` stays so the value the interface understands does not
-/// change shape if an accelerator returns.
+/// Reported to the interface so the user can see where the model runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Accelerator {
-    #[allow(dead_code)]
     Gpu,
     Cpu,
 }
 
-/// Threads to give ONNX Runtime.
+/// Threads for the work that runs on the processor.
 ///
-/// Measured on the 8-bit Parakeet encoder, 12 threads beat 8 by ~10-12% on a
+/// Measured on 8-bit speech models, 12 threads beat 8 by ~10-12% on a
 /// 16-core/24-thread desktop while staying equal on short takes, and more than
 /// 12 bring diminishing returns. Half the logical processors approximates the
 /// physical cores, so hyper-threads do not fight over the same core; small
@@ -82,7 +76,60 @@ pub enum EngineError {
 /// The recogniser for one model, plus which model it is.
 struct Loaded {
     key: String,
-    recogniser: ParakeetTDT,
+    recogniser: Recogniser,
+}
+
+/// How the text should come out, from the user's settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecodeOptions {
+    /// ISO code of the spoken language, or `None` to let the model decide.
+    pub language: Option<String>,
+    /// Leave out hesitations, repetitions and false starts.
+    pub clean: bool,
+}
+
+impl Default for DecodeOptions {
+    fn default() -> Self {
+        Self { language: Some("pl".into()), clean: true }
+    }
+}
+
+/// A loaded model's session and the options it decodes with.
+struct Recogniser {
+    session: Session,
+    options: RunOptions,
+    /// The weights, kept to rebuild the session on the processor.
+    path: PathBuf,
+    on_gpu: bool,
+}
+
+impl Recogniser {
+    /// Decodes one window. A graphics driver can fail mid-run (device lost,
+    /// out of memory, a bad driver update); the model is then rebuilt on the
+    /// processor and the window decoded again, so a dictation is never lost
+    /// to the GPU. Later windows stay on the processor until the next load.
+    fn decode(&mut self, window: &[f32]) -> Result<String, EngineError> {
+        match self.session.run(window, &self.options) {
+            Ok(result) => Ok(unquote(result.text.trim()).to_owned()),
+            Err(_) if self.on_gpu => {
+                let session = load_session(&self.path, Placement::Cpu)?.0;
+                self.session = session;
+                self.on_gpu = false;
+                self.session
+                    .run(window, &self.options)
+                    .map(|result| unquote(result.text.trim()).to_owned())
+                    .map_err(|error| EngineError::Decode(error.to_string()))
+            }
+            Err(error) => Err(EngineError::Decode(error.to_string())),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Placement {
+    /// The machine's dedicated graphics card when it has one, else the CPU.
+    Best,
+    Cpu,
 }
 
 /// Holds at most one loaded model.
@@ -100,6 +147,7 @@ pub struct Engine {
     /// queued behind a load, the whole app would stop repainting until the
     /// model was ready. This lock is only ever held for a field assignment.
     status: Mutex<Status>,
+    options: Mutex<DecodeOptions>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -115,6 +163,20 @@ impl Engine {
             models_dir: models_dir.into(),
             loaded: Mutex::new(None),
             status: Mutex::new(Status::default()),
+            options: Mutex::new(DecodeOptions::default()),
+        }
+    }
+
+    /// Sets the language and style of every following decode, including the
+    /// model that is already loaded.
+    pub fn configure(&self, options: DecodeOptions) {
+        if let Ok(mut current) = self.options.lock() {
+            *current = options.clone();
+        }
+        if let Ok(mut guard) = self.loaded.lock()
+            && let Some(loaded) = guard.as_mut()
+        {
+            loaded.recogniser.options = run_options(&options);
         }
     }
 
@@ -125,7 +187,7 @@ impl Engine {
 
     /// Whether every file a model needs is present.
     pub fn is_installed(&self, key: &str) -> bool {
-        is_complete(&self.model_dir(key))
+        is_complete(key, &self.model_dir(key))
     }
 
     /// The model currently held in memory, if any.
@@ -167,7 +229,7 @@ impl Engine {
             return Ok(());
         }
         let directory = self.model_dir(key);
-        if !is_complete(&directory) {
+        if !is_complete(key, &directory) {
             self.set_status(Status::default());
             return Err(EngineError::ModelIncomplete {
                 model: key.to_owned(),
@@ -178,12 +240,13 @@ impl Engine {
         // sit in memory at the same time.
         *guard = None;
 
-        match load_recogniser(&directory) {
-            Ok(recogniser) => {
+        let options = self.options.lock().map(|options| options.clone()).unwrap_or_default();
+        match load_recogniser(&model_file(&directory), &options) {
+            Ok((recogniser, accelerator)) => {
                 *guard = Some(Loaded { key: key.to_owned(), recogniser });
                 self.set_status(Status {
                     key: Some(key.to_owned()),
-                    accelerator: Some(Accelerator::Cpu),
+                    accelerator: Some(accelerator),
                     loading: false,
                 });
                 Ok(())
@@ -276,87 +339,87 @@ impl Engine {
     }
 }
 
-/// The files a Parakeet TDT model is made of, under the names parakeet-rs
-/// looks for.
-pub const MODEL_FILES: [&str; 3] = ["encoder-model.onnx", "decoder_joint-model.onnx", "vocab.txt"];
+/// The weights file of a model, under the name every model is stored as.
+fn model_file(directory: &Path) -> PathBuf {
+    directory.join(crate::models::WEIGHTS_FILE)
+}
 
-/// The encoder's weights, stored beside its graph.
+/// Whether `directory` holds the complete weights of `key`.
 ///
-/// Weights inside the `.onnx` protobuf are copied into private memory when
-/// the session is built. Kept in a separate, 64 KiB-aligned file, ONNX Runtime
-/// memory-maps them instead: the pages are backed by the file, so the system
-/// can drop them under pressure without writing them to the page file.
-/// Measured on the 8-bit encoder, private memory after a dictation fell from
-/// 1376 MB to 749 MB (together with the arena below), at the same speed and
-/// the same words.
-pub const ENCODER_DATA_FILE: &str = "encoder-model.onnx.data";
-
-/// An encoder graph whose weights live in [`ENCODER_DATA_FILE`] is under a
-/// megabyte; one this large carries its weights inside. That is the layout
-/// of the first 8-bit release, which installations downloaded before the
-/// split and which still loads (only without the memory mapping).
-const SELF_CONTAINED_ENCODER_MIN_BYTES: u64 = 100_000_000;
-
-/// Whether `directory` holds a loadable model, in either layout.
-fn is_complete(directory: &Path) -> bool {
-    if !MODEL_FILES.iter().all(|name| directory.join(name).is_file()) {
+/// Downloads land under a `.part` name and are renamed only once their hash
+/// matches, so a file of the published size is the whole model.
+fn is_complete(key: &str, directory: &Path) -> bool {
+    let Some(spec) = crate::models::spec(key) else {
         return false;
+    };
+    std::fs::metadata(model_file(directory)).is_ok_and(|meta| meta.len() == spec.files[0].bytes)
+}
+
+fn run_options(options: &DecodeOptions) -> RunOptions {
+    RunOptions {
+        language: options.language.clone(),
+        transcript_style: if options.clean { TranscriptStyle::Clean } else { TranscriptStyle::Verbatim },
+        timestamps: TimestampKind::None,
+        ..Default::default()
     }
-    directory.join(ENCODER_DATA_FILE).is_file()
-        || std::fs::metadata(directory.join(MODEL_FILES[0]))
-            .is_ok_and(|meta| meta.len() >= SELF_CONTAINED_ENCODER_MIN_BYTES)
 }
 
-/// ONNX Runtime allows a single environment per process, so it is built once
-/// and shared by every load (a model reloaded after unload or a model switch).
-fn ort_environment() -> Result<parakeet_rs::ort::environment::Environment, EngineError> {
-    static ENVIRONMENT: std::sync::OnceLock<Result<parakeet_rs::ort::environment::Environment, String>> = std::sync::OnceLock::new();
-    ENVIRONMENT
-        .get_or_init(|| parakeet_rs::ort::init().with_name("loquara").build().map_err(|error| error.to_string()))
-        .clone()
-        .map_err(EngineError::Load)
+/// Loads a model and runs it once, on a dedicated graphics card when the
+/// machine has one and on the processor otherwise.
+///
+/// Integrated graphics are not used: on many laptops they are slower than
+/// the processor beside them, and a driver fault there is the likeliest way
+/// for dictation to break on a machine nobody tested. If the card refuses the
+/// model, or the first decode fails on it, the model is loaded on the CPU.
+///
+/// The warm-up decode touches every weight page and, on a GPU, makes the
+/// driver compile its shaders. Vulkan does that once per machine and caches
+/// the result (about 17 s the very first time, a fraction of a second after),
+/// so the first real dictation does not pay for it.
+fn load_recogniser(path: &Path, options: &DecodeOptions) -> Result<(Recogniser, Accelerator), EngineError> {
+    let options = run_options(options);
+    if let Ok((session, true)) = load_session(path, Placement::Best) {
+        let mut recogniser = Recogniser { session, options: options.clone(), path: path.to_owned(), on_gpu: true };
+        if warm_up(&mut recogniser).is_ok() {
+            return Ok((recogniser, Accelerator::Gpu));
+        }
+    }
+    let (session, _) = load_session(path, Placement::Cpu)?;
+    let mut recogniser = Recogniser { session, options, path: path.to_owned(), on_gpu: false };
+    let _ = warm_up(&mut recogniser);
+    Ok((recogniser, Accelerator::Cpu))
 }
 
-/// Builds the recogniser on the CPU, then runs it once.
-///
-/// The CPU memory arena is off: it kept the largest activations of the
-/// longest window reserved after every dictation (about 240 MB more after a
-/// 30 s window), and turning it off measured no slower.
-///
-/// The warm-up decode touches every memory-mapped weight page and every
-/// kernel once, so the first real dictation does not pay for it (measured:
-/// 241 ms instead of 52 ms for a short take straight after load).
-fn load_recogniser(directory: &Path) -> Result<ParakeetTDT, EngineError> {
-    let env = ort_environment()?;
-    let encoder_config = ExecutionConfig::new()
-        .with_environment(env.clone())
-        .with_intra_threads(decode_threads())
-        .with_custom_configure(|builder| {
-            Ok(builder.with_execution_providers([parakeet_rs::ort::ep::CPU::default().with_arena_allocator(false).build()])?)
-        });
-    // The TDT decoder/joint runs 100–400 sequential steps per window on tiny
-    // tensors. Using a single intra-op thread avoids thread-pool barrier overhead
-    // on every token step, and enabling its CPU arena reuses the small (<5 MB)
-    // activations without hitting the system allocator hundreds of times per take.
-    let joint_config = ExecutionConfig::new()
-        .with_environment(env)
-        .with_intra_threads(1)
-        .with_custom_configure(|builder| {
-            Ok(builder.with_execution_providers([parakeet_rs::ort::ep::CPU::default().with_arena_allocator(true).build()])?)
-        });
-    let mut recogniser =
-        ParakeetTDT::from_pretrained_with_joint_config(directory, Some(encoder_config), Some(joint_config))
-            .map_err(|error| EngineError::Load(error.to_string()))?;
-    warm_up(&mut recogniser);
-    Ok(recogniser)
+/// A session for the model at `path`, and whether it landed on a GPU.
+fn load_session(path: &Path, placement: Placement) -> Result<(Session, bool), EngineError> {
+    crate::hardware::ensure_backends().map_err(EngineError::Load)?;
+    let gpu = match placement {
+        Placement::Best => crate::hardware::dedicated_gpu_device(),
+        Placement::Cpu => None,
+    };
+    let on_gpu = gpu.is_some();
+    let model_options = match gpu {
+        Some(device) => ModelOptions { backend: Backend::Auto, device: Some(device), ..Default::default() },
+        None => ModelOptions { backend: Backend::Cpu, ..Default::default() },
+    };
+    let model = Model::load_with(path, &model_options).map_err(|error| EngineError::Load(error.to_string()))?;
+    let on_gpu = on_gpu && model.device().is_ok_and(|device| matches!(device.device_type, DeviceType::Gpu));
+    let session = model
+        .session_with(&SessionOptions { n_threads: decode_threads() as i32, ..Default::default() })
+        .map_err(|error| EngineError::Load(error.to_string()))?;
+    Ok((session, on_gpu))
 }
 
 /// One second of a quiet tone, decoded and thrown away.
-fn warm_up(recogniser: &mut ParakeetTDT) {
+fn warm_up(recogniser: &mut Recogniser) -> Result<(), EngineError> {
     let tone: Vec<f32> = (0..TARGET_SAMPLE_RATE as usize)
         .map(|index| 0.02 * (index as f32 * 0.07).sin())
         .collect();
-    let _ = recogniser.transcribe_samples(tone, TARGET_SAMPLE_RATE, 1, None);
+    recogniser
+        .session
+        .run(&tone, &recogniser.options)
+        .map(|_| ())
+        .map_err(|error| EngineError::Decode(error.to_string()))
 }
 
 /// Encodes 16 kHz mono samples as a WAV, in memory.
@@ -734,7 +797,7 @@ const MIN_SPEECH_FRAMES: usize = 5;
 
 /// Whether `samples` contain anything louder than a silent room.
 ///
-/// Parakeet invents a word for silence: the user's empty takes, whose loudest
+/// Speech models invent a word for silence: the user's empty takes, whose loudest
 /// 20 ms frame stays between -51 and -40 dBFS, came back as "Okay.", "Yeah."
 /// or "Mm.". Across all 267 of the user's recordings, the quietest take with
 /// real speech peaked at -23 dBFS and held over a second above -50 dBFS, so
@@ -775,18 +838,31 @@ pub(crate) fn has_speech(samples: &[f32]) -> bool {
 }
 
 fn transcribe_samples(
-    recogniser: &mut ParakeetTDT,
+    recogniser: &mut Recogniser,
     samples: &[f32],
     cancel: Option<&AtomicBool>,
 ) -> Result<String, EngineError> {
     final_text(samples, &WindowCache::new(), cancel, |window| decode_window(recogniser, window))
 }
 
-fn decode_window(recogniser: &mut ParakeetTDT, window: &[f32]) -> Result<String, EngineError> {
-    recogniser
-        .transcribe_samples(window.to_vec(), TARGET_SAMPLE_RATE, 1, None)
-        .map(|result| result.text)
-        .map_err(|error| EngineError::Decode(error.to_string()))
+fn decode_window(recogniser: &mut Recogniser, window: &[f32]) -> Result<String, EngineError> {
+    recogniser.decode(window)
+}
+
+/// Cohere Transcribe 2 sometimes wraps a whole short utterance in quotation
+/// marks ("„Poza tym nie zauważyłem…”") although nothing was quoted. A pair
+/// that encloses the entire text, with no other quotation mark inside, is
+/// taken off; a real quotation inside a sentence is left alone.
+fn unquote(text: &str) -> &str {
+    const PAIRS: [(char, char); 4] = [('„', '”'), ('“', '”'), ('"', '"'), ('«', '»')];
+    for (open, close) in PAIRS {
+        if let Some(inner) = text.strip_prefix(open).and_then(|rest| rest.strip_suffix(close))
+            && !inner.contains(['„', '“', '”', '"', '«', '»'])
+        {
+            return inner.trim();
+        }
+    }
+    text
 }
 
 /// Text already decoded for a window, keyed by where the window lies in the
@@ -869,7 +945,7 @@ mod tests {
         let asking = Arc::clone(&engine);
         let (answered, answer) = mpsc::channel();
         std::thread::spawn(move || {
-            let status = (asking.loaded_model(), asking.accelerator(), asking.is_installed("parakeet"));
+            let status = (asking.loaded_model(), asking.accelerator(), asking.is_installed("cohere-nano"));
             let _ = answered.send(status);
         });
 
@@ -1091,75 +1167,54 @@ mod tests {
     fn decode_threads_stay_in_the_measured_range() {
         let threads = decode_threads();
         let logical = std::thread::available_parallelism().map(|count| count.get()).unwrap_or(4);
-        assert!(threads <= 12 && threads >= 1, "{threads}");
+        assert!((1..=12).contains(&threads), "{threads}");
         assert!(threads >= 4.min(logical), "{threads}");
     }
 
     #[test]
-    fn a_model_directory_missing_a_file_is_not_installed() {
+    fn only_a_complete_weights_file_counts_as_installed() {
         let temp = tempfile::tempdir().unwrap();
         let engine = Engine::new(temp.path());
-        let directory = engine.model_dir("parakeet");
+        let directory = engine.model_dir("cohere-nano");
         std::fs::create_dir_all(&directory).unwrap();
-        for name in ["encoder-model.onnx", ENCODER_DATA_FILE, "decoder_joint-model.onnx"] {
-            std::fs::write(directory.join(name), b"x").unwrap();
-        }
+        assert!(!engine.is_installed("cohere-nano"));
 
-        assert!(!engine.is_installed("parakeet"), "vocab.txt is missing");
+        let file = std::fs::File::create(directory.join(crate::models::WEIGHTS_FILE)).unwrap();
+        file.set_len(1000).unwrap();
+        assert!(!engine.is_installed("cohere-nano"), "a truncated file is not a model");
 
-        std::fs::write(directory.join("vocab.txt"), b"x").unwrap();
-        assert!(engine.is_installed("parakeet"));
+        file.set_len(crate::models::spec("cohere-nano").unwrap().files[0].bytes).unwrap();
+        assert!(engine.is_installed("cohere-nano"));
+        assert!(!engine.is_installed("cohere-2b"));
     }
 
     #[test]
-    fn a_split_encoder_without_its_weights_is_not_installed() {
-        // A download interrupted between the graph and its data file.
+    fn the_previous_engines_model_does_not_count_as_installed() {
         let temp = tempfile::tempdir().unwrap();
         let engine = Engine::new(temp.path());
         let directory = engine.model_dir("parakeet");
         std::fs::create_dir_all(&directory).unwrap();
-        for name in MODEL_FILES {
-            std::fs::write(directory.join(name), b"x").unwrap();
-        }
+        std::fs::write(directory.join("encoder-model.onnx"), b"x").unwrap();
 
         assert!(!engine.is_installed("parakeet"));
     }
 
     #[test]
-    fn the_first_releases_self_contained_encoder_still_counts_as_installed() {
-        // Installations from before the split keep their 945 MB encoder and
-        // load it as they always did, without downloading anything again.
-        let temp = tempfile::tempdir().unwrap();
-        let engine = Engine::new(temp.path());
-        let directory = engine.model_dir("parakeet");
-        std::fs::create_dir_all(&directory).unwrap();
-        for name in MODEL_FILES {
-            std::fs::write(directory.join(name), b"x").unwrap();
-        }
-        std::fs::File::options()
-            .write(true)
-            .open(directory.join(MODEL_FILES[0]))
-            .unwrap()
-            .set_len(SELF_CONTAINED_ENCODER_MIN_BYTES)
-            .unwrap();
-
-        assert!(engine.is_installed("parakeet"));
+    fn quotation_marks_around_the_whole_utterance_are_removed() {
+        assert_eq!(unquote("„Poza tym nie zauważyłem błędów.”"), "Poza tym nie zauważyłem błędów.");
+        assert_eq!(unquote("\"Okay.\""), "Okay.");
+        assert_eq!(unquote("Powiedział „tak” i wyszedł."), "Powiedział „tak” i wyszedł.");
+        assert_eq!(unquote("„Tak” i „nie”"), "„Tak” i „nie”");
     }
 
     #[test]
-    fn the_old_sherpa_model_does_not_count_as_installed() {
-        // Users upgrading from the sherpa-onnx engine still have its int8
-        // files; the new engine cannot read them, so the app must offer the
-        // download instead of failing on the first dictation.
-        let temp = tempfile::tempdir().unwrap();
-        let engine = Engine::new(temp.path());
-        let directory = engine.model_dir("parakeet");
-        std::fs::create_dir_all(&directory).unwrap();
-        for name in ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"] {
-            std::fs::write(directory.join(name), b"x").unwrap();
-        }
-
-        assert!(!engine.is_installed("parakeet"));
+    fn decode_options_map_onto_the_engine() {
+        let clean = run_options(&DecodeOptions { language: Some("pl".into()), clean: true });
+        assert_eq!(clean.language.as_deref(), Some("pl"));
+        assert_eq!(clean.transcript_style, TranscriptStyle::Clean);
+        let verbatim = run_options(&DecodeOptions { language: None, clean: false });
+        assert_eq!(verbatim.language, None);
+        assert_eq!(verbatim.transcript_style, TranscriptStyle::Verbatim);
     }
 
     /// Low-level noise shaped like the user's empty takes: a floor around
@@ -1209,7 +1264,7 @@ mod tests {
     /// too large to keep in the repository. Run it with the two paths set:
     ///
     /// ```text
-    /// LOQUARA_TEST_MODELS=<dir containing parakeet/>     /// LOQUARA_TEST_WAV=<a .wav file>     ///   cargo test --lib engine::tests::transcribes -- --ignored --nocapture
+    /// LOQUARA_TEST_MODELS=<dir containing cohere-nano/>     /// LOQUARA_TEST_WAV=<a .wav file>     ///   cargo test --lib engine::tests::transcribes -- --ignored --nocapture
     /// ```
     #[test]
     #[ignore = "needs a downloaded model"]
@@ -1219,13 +1274,13 @@ mod tests {
         let engine = Engine::new(models);
 
         let started = std::time::Instant::now();
-        let text = engine.transcribe("parakeet", Path::new(&wav), None).unwrap();
+        let text = engine.transcribe("cohere-nano", Path::new(&wav), None).unwrap();
         let first = started.elapsed();
 
         // Loading is the expensive part, so the second pass proves the model
         // is still resident rather than rebuilt.
         let started = std::time::Instant::now();
-        let again = engine.transcribe("parakeet", Path::new(&wav), None).unwrap();
+        let again = engine.transcribe("cohere-nano", Path::new(&wav), None).unwrap();
         let second = started.elapsed();
 
         println!("first: {first:?}  second: {second:?}");
@@ -1236,17 +1291,17 @@ mod tests {
         assert!(second < first, "the model should not be reloaded");
     }
 
-    /// ONNX Runtime permits one environment per process: a reload after an
-    /// unload (keep-alive) or from a second engine must reuse it, not fail.
+    /// The backends are registered once per process: a reload after an
+    /// unload (keep-alive) or from a second engine must reuse them, not fail.
     #[test]
     #[ignore = "needs a downloaded model"]
     fn the_model_reloads_after_unload_in_the_same_process() {
         let models = std::env::var("LOQUARA_TEST_MODELS").expect("LOQUARA_TEST_MODELS");
         let engine = Engine::new(models.clone());
-        engine.ensure_loaded("parakeet").unwrap();
+        engine.ensure_loaded("cohere-nano").unwrap();
         engine.unload();
-        engine.ensure_loaded("parakeet").unwrap();
-        Engine::new(models).ensure_loaded("parakeet").unwrap();
+        engine.ensure_loaded("cohere-nano").unwrap();
+        Engine::new(models).ensure_loaded("cohere-nano").unwrap();
     }
 
     /// A real take with no speech in it must come back empty rather than as
@@ -1258,7 +1313,7 @@ mod tests {
         let wav = std::env::var("LOQUARA_TEST_SILENT_WAV").expect("LOQUARA_TEST_SILENT_WAV");
         let engine = Engine::new(models);
 
-        assert_eq!(engine.transcribe("parakeet", Path::new(&wav), None).unwrap(), "");
+        assert_eq!(engine.transcribe("cohere-nano", Path::new(&wav), None).unwrap(), "");
     }
 
     #[test]
@@ -1266,7 +1321,7 @@ mod tests {
     fn profile_transcription_pipeline() {
         let models = PathBuf::from(std::env::var("LOQUARA_TEST_MODELS").expect("LOQUARA_TEST_MODELS"));
         let wav = PathBuf::from(std::env::var("LOQUARA_TEST_WAV").expect("LOQUARA_TEST_WAV"));
-        let model_dir = models.join("parakeet");
+        let model_dir = models.join("cohere-nano");
 
         let t0 = std::time::Instant::now();
         let samples = read_as_target_rate(&wav).unwrap();
@@ -1294,7 +1349,8 @@ mod tests {
             t_prep,
         );
 
-        let mut rec = load_recogniser(&model_dir).unwrap();
+        let (mut rec, accelerator) = load_recogniser(&model_file(&model_dir), &DecodeOptions::default()).unwrap();
+        println!("accelerator: {accelerator:?}");
         let t_all = std::time::Instant::now();
         let mut last_ms = 0u128;
         let mut parts = Vec::new();
@@ -1306,7 +1362,7 @@ mod tests {
         }
         let all_ms = t_all.elapsed().as_millis();
         println!(
-            "  default(enc={}, joint=1) => total_decode={}ms  STOP_TAIL_DECODE={}ms  text={:?}",
+            "  threads={} => total_decode={}ms  STOP_TAIL_DECODE={}ms  text={:?}",
             decode_threads(),
             all_ms,
             last_ms,
@@ -1319,7 +1375,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let engine = Engine::new(temp.path());
 
-        let error = engine.ensure_loaded("parakeet").unwrap_err();
+        let error = engine.ensure_loaded("cohere-nano").unwrap_err();
 
         assert!(matches!(error, EngineError::ModelIncomplete { .. }), "{error:?}");
         assert_eq!(engine.loaded_model(), None);

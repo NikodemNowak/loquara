@@ -1415,7 +1415,7 @@ impl WindowsApi for SystemWindows {
         #[cfg(windows)]
         {
             let hwnd = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
-            return (!hwnd.is_null()).then_some(WindowTarget(hwnd as isize));
+            (!hwnd.is_null()).then_some(WindowTarget(hwnd as isize))
         }
         #[cfg(all(unix, not(target_os = "macos")))]
         {

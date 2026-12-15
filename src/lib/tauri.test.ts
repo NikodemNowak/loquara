@@ -56,7 +56,7 @@ describe("adapter demonstracyjny", () => {
   test("demo raportuje prawdziwy kontrakt gotowego modelu", async () => {
     expect(await createBrowserAdapter().getModelStatus()).toMatchObject({
       state: "ready",
-      model: "Parakeet TDT 0.6B v3",
+      model: "Cohere Transcribe 2",
     });
   });
 });
@@ -66,7 +66,7 @@ test("browser snapshot includes engine metadata and publishes bounded scoped syn
   vi.useFakeTimers();
   try {
     const adapter = createBrowserAdapter();
-    expect(await adapter.getAppSnapshot()).toMatchObject({ model: { installed: true, key: "parakeet" } });
+    expect(await adapter.getAppSnapshot()).toMatchObject({ model: { installed: true, key: "cohere-2b" } });
     const events: unknown[] = [];
     const dispose = await adapter.onState((state) => events.push(state));
     const started = await adapter.startRecording();
@@ -96,10 +96,11 @@ test("cancelling during synthetic finalization prevents late history publication
 });
 
 
-test("browser model catalogue matches the shipped int8 Parakeet engine", async () => {
+test("browser model catalogue matches the shipped Cohere models", async () => {
   const models = await createBrowserAdapter().listModels();
-  expect(models).toHaveLength(1);
-  expect(models[0]).toMatchObject({ key: "parakeet", estimatedSizeBytes: 1_020_355_800, installedSizeBytes: 1_020_355_800, minVramGb: 0, minRamGb: 2 });
+  expect(models.map((model) => model.key)).toEqual(["cohere-2b", "cohere-nano"]);
+  expect(models[0]).toMatchObject({ tier: "accurate", recommended: true, estimatedSizeBytes: 2_352_361_856 });
+  expect(models[1]).toMatchObject({ tier: "fast", estimatedSizeBytes: 527_797_280 });
 });
 
 

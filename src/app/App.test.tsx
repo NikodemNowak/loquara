@@ -15,7 +15,7 @@ describe("główna nawigacja", () => {
   test("stopka śledzi wszystkie fazy dyktowania bez fałszywej gotowości", async () => {
     let emitState!: (value: AppSnapshot) => void;
     renderApp(adapterStub({ onState: async (listener) => { emitState = listener; return () => undefined; } }));
-    const engine = await screen.findByRole("button", { name: /Silnik: Parakeet/ });
+    const engine = await screen.findByRole("button", { name: /Silnik: Cohere Transcribe 2/ });
     expect(engine).not.toHaveTextContent("Gotowy");
     expect(engine).toHaveAttribute("title", expect.stringContaining("Gotowy"));
     const cases: Array<[AppSnapshot["dictation"], string]> = [
@@ -49,7 +49,7 @@ describe("główna nawigacja", () => {
 
     renderApp(adapter);
 
-    expect((await screen.findAllByText("Parakeet TDT 0.6B v3"))[0]).toBeVisible();
+    expect((await screen.findAllByText("Cohere Transcribe 2"))[0]).toBeVisible();
     expect(screen.queryByText("Gotowy")).not.toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Gotowe do dyktowania" })).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Brak modelu" })).toBeNull();
@@ -94,7 +94,7 @@ describe("główna nawigacja", () => {
       onError: async (listener) => { emitError = listener; return () => undefined; },
       onState: async (listener) => { emitState = listener; return () => undefined; },
     }));
-    await screen.findByRole("button", { name: /Silnik: Parakeet/ });
+    await screen.findByRole("button", { name: /Silnik: Cohere Transcribe 2/ });
     // The paste error event lands just before the state that raises the banner.
     await act(async () => emitError("Nie udało się wkleić — okno docelowe jest niedostępne. Tekst jest w schowku."));
     await act(async () => emitState({ ...snapshot, overlayNotice: { key: "k", generation: 1, recordingId: "r", kind: "deliveryFailed", detail: raw } }));

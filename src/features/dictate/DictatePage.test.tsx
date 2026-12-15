@@ -357,8 +357,8 @@ describe("ekran Dyktuj", () => {
     expect(downloadModel).toHaveBeenCalledWith("parakeet");
     expect(startRecording).not.toHaveBeenCalled();
 
-    // Katalog ma dziś jeden model, więc ekran tego nie ukrywa.
-    expect(screen.getByText("Na razie jeden model. Kolejne wkrótce.")).toBeVisible();
+    // Drugi model jest w ustawieniach; ekran mówi, gdzie go szukać.
+    expect(screen.getByText("Drugi model znajdziesz w Ustawieniach → Modele.")).toBeVisible();
   });
 
   test("kliknięcie ostatniego nagrania otwiera historię na tym nagraniu", async () => {

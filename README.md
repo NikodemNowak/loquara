@@ -17,7 +17,7 @@ Press a shortcut anywhere, speak naturally, and the words land at your caret.
 
 ## Overview
 
-Loquara is a native desktop dictation app built for people who write all day. It records from the system microphone, transcribes locally with **NVIDIA Parakeet TDT 0.6B v3**, and pastes the result into the focused application.
+Loquara is a native desktop dictation app built for people who write all day. It records from the system microphone, transcribes locally with **Cohere Transcribe 2**, and pastes the result into the focused application.
 
 Everything runs locally: no account, no API key, and no audio leaving the machine. The speech model is downloaded once inside the app, and the same shortcut works in editors, browsers, terminals, chat apps, and anything else that accepts text.
 
@@ -33,7 +33,7 @@ The current release is **v0.12.1** (14 December 2026). See [all releases](https:
 | Linux, X11/XWayland | [Debian package `.deb`](https://github.com/NikodemNowak/loquara/releases/download/v0.12.1/Loquara_0.12.1_amd64.deb) | 17.9 MB | Debian/Ubuntu |
 | Linux, X11/XWayland | [AppImage](https://github.com/NikodemNowak/loquara/releases/download/v0.12.1/Loquara_0.12.1_amd64.AppImage) | 88.5 MB | Portable alternative |
 
-The 670 MB Parakeet model is downloaded by the app on first launch.
+The speech model is downloaded by the app on first launch: Cohere Transcribe 2 (2.35 GB) on computers with a dedicated graphics card, Cohere Transcribe 2 Nano (528 MB) everywhere else. Both are available in Settings → Models.
 
 ## Install
 
@@ -81,13 +81,13 @@ The installer is per-user and does not require administrator rights.
 ## Features
 
 - **System-wide shortcut.** `Ctrl+Space` on Windows and Linux; `Ctrl+Shift+Space` on macOS. Fully configurable, with toggle or push-to-talk mode.
-- **Local-only.** NVIDIA Parakeet TDT 0.6B v3 (8-bit block-quantized) runs on the CPU through ONNX Runtime, linked statically into the app on every platform.
+- **Local-only.** Cohere Transcribe 2 runs on the dedicated graphics card through Vulkan (NVIDIA, AMD, Intel) when there is one, and on the processor otherwise, with CPU kernels picked for the processor at run time. The app suggests the model that suits the machine.
 - **Live draft.** Progressive local decoding builds a transcript in the app and clipboard while you speak. The destination stays untouched until you stop, then the complete result is pasted once.
 - **Media muffling.** Automatically muffles background audio while you dictate (like hearing music through a wall), or ducks/pauses playback, and restores it smoothly when you stop.
 - **Voice commands, fillers & snippets.** Strip filler words automatically, trigger spoken commands (new line, undo, press Enter), expand custom snippets, and configure per-app profiles.
 - **Terminal-aware paste.** Uses `Ctrl+V` in standard apps and `Ctrl+Shift+V` in Windows Terminal, WSL, Git Bash, Termius, Alacritty, WezTerm, Ghostty, PuTTY, and Linux terminals when the focused window can be identified.
 - **Floating recorder.** A compact, noise-adaptive overlay with clear start, stop, and transcript-ready states.
-- **25 languages.** The interface itself is available in Polish and English and follows the system language, with a manual override.
+- **14 languages.** The interface itself is available in Polish and English and follows the system language, with a manual override.
 - **Vocabulary.** Add the names and terms you use; Loquara fixes similar-sounding misrecognitions of them on its own ("kloda" becomes "Claude").
 - **History and retention.** Review past recordings and transcripts, and delete audio automatically after 1, 7, or 30 days.
 - **Tray integration.** Start dictation, paste the last transcript, or launch minimized to the tray.
@@ -121,7 +121,7 @@ Loquara is a Tauri 2 desktop application:
 
 - **Frontend:** React 19, TypeScript, Vite, Fluent UI icons, Radix UI.
 - **Desktop shell:** Rust, `cpal` for audio capture, `rusqlite` for local storage. Windows uses Win32 window management and `SendInput`; macOS uses System Events for paste; Linux uses `xdotool` on X11.
-- **Speech engine:** [`parakeet-rs`](https://github.com/altunenes/parakeet-rs) on [`ort`](https://github.com/pykeio/ort), with ONNX Runtime linked statically (CPU).
+- **Speech engine:** [`transcribe.cpp`](https://github.com/handy-computer/transcribe.cpp) (ggml) through its `transcribe-cpp` Rust bindings, running GGUF models; on Windows as a shared library with loadable CPU and Vulkan backend modules. Building on Windows needs the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows) (`VULKAN_SDK` set).
 
 ## Development
 
@@ -193,6 +193,6 @@ The production URL is [loquara.nikodemnowak.pl](https://loquara.nikodemnowak.pl)
 
 MIT — see [LICENSE](LICENSE).
 
-### Third-party model
+### Third-party models and libraries
 
-The local speech model is [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), © NVIDIA, licensed under [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/). Loquara downloads an 8-bit, block-32 weight-only quantization of the [istupakov ONNX export](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx), made by Loquara with ONNX Runtime's `MatMulNBitsQuantizer` and published under the same licence in the [`model-parakeet-tdt-0.6b-v3-q8b32-r2`](https://github.com/NikodemNowak/loquara/releases/tag/model-parakeet-tdt-0.6b-v3-q8b32-r2) release.
+The speech models are [Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) and [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano), © Cohere, licensed under [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0). Loquara downloads their 8-bit (Q8_0) GGUF conversions published by the transcribe.cpp project ([2B](https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf), [Nano](https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf)), pinned to a revision and checked against their SHA-256. The inference library [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) and the [ggml](https://github.com/ggml-org/ggml) runtime it bundles are MIT-licensed.

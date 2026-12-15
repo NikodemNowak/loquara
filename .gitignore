@@ -17,3 +17,6 @@ recordings/
 
 *.tsbuildinfo
 src-tauri/gen/
+
+# transcribe.cpp runtime libraries staged by build.rs
+src-tauri/transcribe-libs/
