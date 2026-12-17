@@ -27,11 +27,11 @@ The current release is **v0.13.0** (17 December 2026). See [all releases](https:
 
 | Platform | File | Size | Notes |
 | --- | --- | ---: | --- |
-| Windows 10/11, x64 | [Installer `.exe`](https://github.com/NikodemNowak/loquara/releases/download/v0.13.0/Loquara_0.13.0_x64-setup.exe) | 11.6 MB | Per-user install; no administrator rights |
-| Windows 10/11, x64 | [MSI package](https://github.com/NikodemNowak/loquara/releases/download/v0.13.0/Loquara_0.13.0_x64_en-US.msi) | 22.9 MB | Alternative MSI installer |
-| macOS, Apple silicon | [Disk image `.dmg`](https://github.com/NikodemNowak/loquara/releases/download/v0.13.0/Loquara_0.13.0_aarch64.dmg) | 14.6 MB | Apple silicon (M1+); Intel Macs use v0.10.0 |
-| Linux, X11/XWayland | [Debian package `.deb`](https://github.com/NikodemNowak/loquara/releases/download/v0.13.0/Loquara_0.13.0_amd64.deb) | 17.9 MB | Debian/Ubuntu |
-| Linux, X11/XWayland | [AppImage](https://github.com/NikodemNowak/loquara/releases/download/v0.13.0/Loquara_0.13.0_amd64.AppImage) | 88.5 MB | Portable alternative |
+| Windows 10/11, x64 | [Installer `.exe`](https://github.com/NikodemNowak/loquara/releases/download/v0.13.0/Loquara_0.13.0_x64-setup.exe) | 11.1 MB | Per-user install; no administrator rights |
+| Windows 10/11, x64 | [MSI package](https://github.com/NikodemNowak/loquara/releases/download/v0.13.0/Loquara_0.13.0_x64_en-US.msi) | 24.8 MB | Alternative MSI installer |
+| macOS, Apple silicon | [Disk image `.dmg`](https://github.com/NikodemNowak/loquara/releases/download/v0.13.0/Loquara_0.13.0_aarch64.dmg) | 9.0 MB | Apple silicon (M1+); Intel Macs use v0.10.0 |
+| Linux, X11/XWayland | [Debian package `.deb`](https://github.com/NikodemNowak/loquara/releases/download/v0.13.0/Loquara_0.13.0_amd64.deb) | 10.2 MB | Debian/Ubuntu |
+| Linux, X11/XWayland | [AppImage](https://github.com/NikodemNowak/loquara/releases/download/v0.13.0/Loquara_0.13.0_amd64.AppImage) | 81.8 MB | Portable alternative |
 
 The speech model is downloaded by the app on first launch: Cohere Transcribe 2 (2.35 GB) on computers with a dedicated graphics card, Cohere Transcribe 2 Nano (528 MB) everywhere else. Both are available in Settings → Models.
 
