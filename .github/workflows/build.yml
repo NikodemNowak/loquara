@@ -89,6 +89,20 @@ jobs:
         with:
           version: 10.15.1
 
+      - name: Vulkan SDK
+        if: runner.os == 'Windows'
+        uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          vulkan_version: 1.4.363.0
+          install_runtime: false
+          cache: true
+
+      # A static Linux build would otherwise tune ggml to the runner's CPU.
+      - name: Portable CPU floor
+        if: runner.os == 'Linux'
+        shell: bash
+        run: echo "TRANSCRIBE_CMAKE_ARGS=-DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON" >> "$GITHUB_ENV"
+
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
@@ -105,7 +119,6 @@ jobs:
       - name: Build frontend
         run: pnpm build
 
-      # ONNX Runtime comes statically linked from the `ort` prebuilt
-      # binaries, so there is no separate engine build to run or cache.
+      # transcribe.cpp is built from source by its crate's build script.
       - name: Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib

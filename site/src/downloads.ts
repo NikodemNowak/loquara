@@ -1,6 +1,6 @@
 export type Os = "windows" | "macos" | "linux";
 
-export const RELEASE = "0.12.1";
+export const RELEASE = "0.13.0";
 
 const BASE = `https://github.com/NikodemNowak/loquara/releases/download/v${RELEASE}/`;
 

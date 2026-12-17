@@ -92,6 +92,20 @@ jobs:
         with:
           version: 10.15.1
 
+      - name: Vulkan SDK
+        if: runner.os == 'Windows'
+        uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          vulkan_version: 1.4.363.0
+          install_runtime: false
+          cache: true
+
+      # A static Linux build would otherwise tune ggml to the runner's CPU.
+      - name: Portable CPU floor
+        if: runner.os == 'Linux'
+        shell: bash
+        run: echo "TRANSCRIBE_CMAKE_ARGS=-DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON" >> "$GITHUB_ENV"
+
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
@@ -168,5 +182,5 @@ jobs:
             - **macOS** — open the `.dmg`, drag Loquara to Applications. The build is ad-hoc signed, not notarized by Apple, so the first launch needs **right-click → Open** (or `xattr -dr com.apple.quarantine /Applications/Loquara.app`). Allow the microphone when asked, and add Loquara under **System Settings → Privacy & Security → Accessibility** so it can paste into other apps.
             - **Linux** — install the `.deb`, or make the `.AppImage` executable and run it. Global shortcuts and automatic paste use X11; on Wayland run the app through XWayland. Install `xdotool` for automatic paste in other windows.
 
-            The first start offers a one-click download of the 670 MB speech model. Everything runs locally on your machine — no account, no API key, and no audio leaves the device.
+            The first start picks a Cohere Transcribe 2 model for your hardware (2B on a dedicated GPU, Nano otherwise) and offers a one-click download. Everything runs locally on your machine — no account, no API key, and no audio leaves the device.
           files: release/**/*

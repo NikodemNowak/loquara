@@ -66,9 +66,10 @@ class PackagingConfigTests(unittest.TestCase):
         self.assertNotIn("createDesktopShortcut", nsis)
         self.assertNotIn("createStartMenuShortcut", nsis)
 
-    def test_no_engine_libraries_are_bundled(self):
-        # ONNX Runtime is linked statically into the binary, so no platform
-        # config copies engine libraries into the bundle any more.
+    def test_only_windows_bundles_the_engine_libraries(self):
+        # Windows ships transcribe.cpp as DLLs staged by build.rs into
+        # transcribe-libs/, installed beside the executable. Other platforms
+        # link the engine statically.
         repository = Path(__file__).resolve().parent.parent
         base = json.loads(
             (repository / "src-tauri" / "tauri.conf.json").read_text(
@@ -82,7 +83,7 @@ class PackagingConfigTests(unittest.TestCase):
         )
 
         self.assertNotIn("resources", base["bundle"])
-        self.assertNotIn("resources", windows["bundle"])
+        self.assertEqual(windows["bundle"]["resources"], {"transcribe-libs": "."})
         self.assertEqual(set(windows["bundle"]["targets"]), {"nsis", "msi"})
         self.assertEqual(base["build"]["beforeBuildCommand"], "pnpm build")
 
