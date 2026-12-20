@@ -1,7 +1,7 @@
 {
   "name": "loquara",
   "private": true,
-  "version": "0.14.0",
+  "version": "0.14.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -31,8 +31,8 @@
     "@types/react": "19.2.17",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "6.0.4",
-    "happy-dom": "^20.0.11",
+    "happy-dom": "21.0.4",
     "typescript": "7.0.2",
-    "vite": "8.1.5"
+    "vite": "8.1.7"
   }
 }
