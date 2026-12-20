@@ -1695,7 +1695,9 @@ pub fn dispatch_activation_press(app: AppHandle, state: AppState) {
     tauri::async_runtime::spawn(async move {
         let start_app = app.clone(); let start_state = state.clone(); let start_hold = gesture.clone();
         if let Ok(Err(error)) = tauri::async_runtime::spawn_blocking(move || start_recording_with_hold(&start_app, &start_state, Some(start_hold))).await {
+            gesture.cancel();
             report_start_failure(&app, &state, &error);
+            return;
         }
         while !gesture.released() { tokio::time::sleep(Duration::from_millis(10)).await; }
         if gesture.cancelled() {
@@ -1867,6 +1869,7 @@ fn start_recording_locked(app: &AppHandle, state: &AppState, hold: Option<Arc<Ho
     }
     state.transcription_cancel.store(false, Ordering::SeqCst);
     let audio_path = started.path.to_string_lossy().into_owned();
+    let source_app = target.and_then(|window| windows.target_app(Some(window)));
     let recording = Recording {
         id: started.id.clone(),
         created_at: epoch_ms(),
@@ -1875,7 +1878,7 @@ fn start_recording_locked(app: &AppHandle, state: &AppState, hold: Option<Arc<Ho
         text: None,
         model: None,
         audio_path: Some(audio_path.clone()),
-        source_app: None,
+        source_app,
         error: None,
         // Filled in when the capture stops and the envelope is known.
         peaks: None,
@@ -1884,6 +1887,9 @@ fn start_recording_locked(app: &AppHandle, state: &AppState, hold: Option<Arc<Ho
         state.end_media();
         let _ = state.audio.cancel();
         abandon_live_session(state);
+        if let Ok(mut slot) = state.active_take.lock() {
+            *slot = None;
+        }
         return Err(error.to_string());
     }
     *state
@@ -2891,8 +2897,18 @@ pub fn export_transcript(
         .download_dir()
         .map_err(|error| format!("Could not locate the Downloads folder: {error}"))?;
     std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
-    let stem = recording.id.trim_start_matches("recording-");
-    let path = dir.join(format!("{stem}.txt"));
+    let raw_stem = recording.id.trim_start_matches("recording-");
+    let stem: String = raw_stem
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .collect();
+    let stem = if stem.is_empty() { "transcript".to_owned() } else { stem };
+    let mut path = dir.join(format!("{stem}.txt"));
+    let mut suffix = 2u32;
+    while path.exists() {
+        path = dir.join(format!("{stem}-{suffix}.txt"));
+        suffix += 1;
+    }
     std::fs::write(&path, text).map_err(|error| error.to_string())?;
     Ok(path.to_string_lossy().into_owned())
 }
@@ -2906,6 +2922,7 @@ pub fn clear_failed_recordings(state: State<'_, AppState>) -> Result<usize, Stri
         .list_history(&HistoryQuery {
             search: None,
             status: Some(RecordingStatus::Failed),
+            ..Default::default()
         })
         .map_err(|error| error.to_string())?;
     let mut deleted = 0usize;
@@ -2917,14 +2934,9 @@ pub fn clear_failed_recordings(state: State<'_, AppState>) -> Result<usize, Stri
     Ok(deleted)
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub async fn play_recording(
-    recording_id: String,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
-    let recording = state
-        .storage
-        .get_recording(&recording_id)
+fn resolve_managed_audio_path(storage: &Storage, recording_id: &str) -> Result<PathBuf, String> {
+    let recording = storage
+        .get_recording(recording_id)
         .map_err(|error| error.to_string())?
         .ok_or_else(|| "recording not found".to_owned())?;
     let Some(audio_path) = recording.audio_path else {
@@ -2937,6 +2949,25 @@ pub async fn play_recording(
     if path.extension().and_then(|extension| extension.to_str()) != Some("wav") {
         return Err("Only local WAV files are supported".into());
     }
+    let managed_root = storage
+        .recordings_dir()
+        .canonicalize()
+        .map_err(|error| format!("nie udało się zweryfikować katalogu nagrań: {error}"))?;
+    let canonical = path
+        .canonicalize()
+        .map_err(|error| format!("brak pliku audio: {error}"))?;
+    if !canonical.starts_with(&managed_root) {
+        return Err("recording audio path is outside the managed recordings directory".into());
+    }
+    Ok(canonical)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn play_recording(
+    recording_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let path = resolve_managed_audio_path(state.storage.as_ref(), &recording_id)?;
     tauri::async_runtime::spawn_blocking(move || crate::sound::play_file(&path))
         .await
         .map_err(|error| error.to_string())?
@@ -2949,18 +2980,7 @@ pub fn read_recording_audio(
     recording_id: String,
     state: State<'_, AppState>,
 ) -> Result<Vec<u8>, String> {
-    let recording = state
-        .storage
-        .get_recording(&recording_id)
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| "recording not found".to_owned())?;
-    let Some(audio_path) = recording.audio_path else {
-        return Err("nagranie nie ma zapisanego audio".into());
-    };
-    let path = PathBuf::from(&audio_path);
-    if !path.is_file() {
-        return Err(format!("brak pliku audio: {}", path.display()));
-    }
+    let path = resolve_managed_audio_path(state.storage.as_ref(), &recording_id)?;
     std::fs::read(&path).map_err(|error| format!("nie udało się odczytać audio: {error}"))
 }
 
@@ -2969,18 +2989,7 @@ pub fn reveal_recording(
     recording_id: String,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    let recording = state
-        .storage
-        .get_recording(&recording_id)
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| "recording not found".to_owned())?;
-    let Some(audio_path) = recording.audio_path else {
-        return Err("nagranie nie ma zapisanego audio".into());
-    };
-    let path = PathBuf::from(&audio_path);
-    if !path.is_file() {
-        return Err(format!("brak pliku audio: {}", path.display()));
-    }
+    let path = resolve_managed_audio_path(state.storage.as_ref(), &recording_id)?;
     platform::reveal_path(&path).map_err(|error| error.to_string())
 }
 
@@ -3015,7 +3024,7 @@ pub fn correct_transcript(
     })?;
     state
         .storage
-        .update_status(&recording_id, RecordingStatus::Completed, Some(&text), None, None, None)
+        .update_status(&recording_id, recording.status, Some(&text), None, None, None)
         .map_err(|error| error.to_string())?;
     Ok(learned)
 }
@@ -3618,6 +3627,10 @@ pub fn update_setting_value(
     value: Value,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
+    const ALLOWED_KEYS: &[&str] = &[];
+    if key == "app" || !ALLOWED_KEYS.contains(&key.as_str()) {
+        return Err(format!("Setting key '{key}' cannot be updated directly."));
+    }
     state
         .storage
         .set_setting(&key, &value)

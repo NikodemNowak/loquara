@@ -388,19 +388,31 @@ fn build_tray_menu<R: tauri::Runtime, M: tauri::Manager<R>>(
 ) -> tauri::Result<tauri::menu::Menu<R>> {
     let labels = tray_labels(locale);
     let devices = dictation::input_device_choices(state).unwrap_or_default();
-    let active_device = state
+    let (active_device, hidden_ids) = state
         .settings
         .read()
         .ok()
-        .and_then(|settings| settings.microphones.as_ref().and_then(|preferences| crate::microphones::resolve_preference(preferences, &devices).ok()).map(|device| device.id.clone()));
+        .map(|settings| {
+            let active = settings
+                .microphones
+                .as_ref()
+                .and_then(|preferences| crate::microphones::resolve_preference(preferences, &devices).ok())
+                .map(|device| device.id.clone());
+            let hidden = settings
+                .microphones
+                .as_ref()
+                .map(|preferences| preferences.hidden_ids.clone())
+                .unwrap_or_default();
+            (active, hidden)
+        })
+        .unwrap_or_default();
     let mut mic_menu =
         tauri::menu::SubmenuBuilder::with_id(app, "microphones", labels.submenu_microphones);
     if devices.is_empty() {
         mic_menu = mic_menu.text("mic:none", labels.mic_none);
     }
     for device in &devices {
-        if !device.available { continue; }
-        if state.settings.read().is_ok_and(|settings| settings.microphones.as_ref().is_some_and(|preferences| preferences.hidden_ids.contains(&device.id))) { continue; }
+        if !device.available || hidden_ids.contains(&device.id) { continue; }
         let label = if active_device.as_deref() == Some(device.id.as_str()) {
             format!("{}  ✓", device.name)
         } else {

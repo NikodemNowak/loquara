@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { currentMonitor, getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 
-import { ErrorCircleRegular } from "@fluentui/react-icons";
-import { Check, RotateCcw, Square, X } from "../../components/Icons";
+import { Check, ErrorCircle, RotateCcw, Square, X } from "../../components/Icons";
 import type { AppAdapter } from "../../lib/tauri";
 import type { AppSnapshot, OverlaySize } from "../../lib/types";
 import "./RecorderOverlay.css";
@@ -52,6 +51,7 @@ export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
   const [initAttempt, setInitAttempt] = useState(0);
   /** Set while the app moves its own window, so the move is not persisted. */
   const selfMoving = useRef(false);
+  const selfMoveTimer = useRef<number | undefined>(undefined);
   const statusRef = useRef<string | undefined>(undefined);
   const observedStateVersion = useRef(0);
 
@@ -137,17 +137,21 @@ export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
   }, [adapter, initAttempt]);
 
   const status = snapshot?.dictation.status;
-  statusRef.current = status;
+  useEffect(() => {
+    statusRef.current = status;
+  }, [status]);
   const recordingId = snapshot?.dictation.status === "recording" ? snapshot.dictation.recordingId : null;
   const prevRecordingId = useRef<string | null>(null);
-  if (prevRecordingId.current !== recordingId) {
-    const hadRecording = prevRecordingId.current !== null;
-    prevRecordingId.current = recordingId;
-    levelRef.current = 0;
-    const canvas = rootRef.current?.querySelector<HTMLCanvasElement>(".overlay-wave");
-    if (canvas) canvas.dataset.level = "0.00";
-    if (hadRecording && actionError) setActionError("");
-  }
+  useEffect(() => {
+    if (prevRecordingId.current !== recordingId) {
+      const hadRecording = prevRecordingId.current !== null;
+      prevRecordingId.current = recordingId;
+      levelRef.current = 0;
+      const canvas = rootRef.current?.querySelector<HTMLCanvasElement>(".overlay-wave");
+      if (canvas) canvas.dataset.level = "0.00";
+      if (hadRecording) setActionError("");
+    }
+  }, [recordingId]);
   useEffect(() => {
     if (snapshot?.settings.language) applyPreference(snapshot.settings.language);
   }, [snapshot?.settings.language, applyPreference]);
@@ -180,10 +184,21 @@ export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
       } catch {
         // Native geometry is retried on the next mount; state actions stay available.
       } finally {
-        window.setTimeout(() => { selfMoving.current = false; }, 400);
+        if (selfMoveTimer.current !== undefined) window.clearTimeout(selfMoveTimer.current);
+        selfMoveTimer.current = window.setTimeout(() => {
+          selfMoving.current = false;
+          selfMoveTimer.current = undefined;
+        }, 400);
       }
     });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      if (selfMoveTimer.current !== undefined) {
+        window.clearTimeout(selfMoveTimer.current);
+        selfMoveTimer.current = undefined;
+        selfMoving.current = false;
+      }
+    };
   }, [wanted.width, wanted.height]);
 
   useEffect(() => {
@@ -256,7 +271,7 @@ export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
       <button type="button" className="overlay-undo" disabled={pending} aria-label={t("overlay.undoAria")}
         title={t("overlay.undoAria")} onClick={() => void action(() => adapter.retryTranscription(state.recordingId))}>{t("overlay.undo")}</button></div>;
     if (state.status === "failed") return <div className="overlay-main">
-      <ErrorCircleRegular className="overlay-failure-icon" aria-hidden="true" />
+      <ErrorCircle size={15} className="overlay-failure-icon" />
       <button type="button" className="overlay-text-button" disabled={pending} title={state.error}
         aria-label={t("overlay.failed.retryAria")}
         onClick={() => void action(() => adapter.retryTranscription(state.recovery.recordingId))}>{t("overlay.failed.compact")}</button>
@@ -265,7 +280,7 @@ export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
       <span className="overlay-sr-only" role="alert">{state.error}</span></div>;
     if (state.status === "idle" && notice) {
       if (notice.kind === "deliveryFailed") return <div className="overlay-main overlay-main--interactive" role="alert">
-        <div className="overlay-reading"><ErrorCircleRegular className="overlay-failure-icon" aria-hidden="true" /><span className="overlay-label overlay-label--error" title={notice.detail ?? undefined}>{t("overlay.deliveryFailed")}</span></div>
+        <div className="overlay-reading"><ErrorCircle size={15} className="overlay-failure-icon" /><span className="overlay-label overlay-label--error" title={notice.detail ?? undefined}>{t("overlay.deliveryFailed")}</span></div>
         <div className="overlay-actions">
           <button className="overlay-text-button" type="button" aria-label={t("overlay.openDetails")} title={notice.detail ?? t("overlay.openDetails")}
             onClick={() => void adapter.openOverlayDetails(notice.key, notice.generation).catch((error) => setActionError(normalizeError(error)))}>{t("overlay.deliveryFailed")}</button>
@@ -273,7 +288,7 @@ export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
             onClick={() => void action(() => adapter.dismissOverlayNotice(notice.key, notice.generation))}><X size={14} /></button>
         </div></div>;
       if (notice.kind === "startFailed") return <div className="overlay-main overlay-main--interactive" role="alert">
-        <div className="overlay-reading"><ErrorCircleRegular className="overlay-failure-icon" aria-hidden="true" />
+        <div className="overlay-reading"><ErrorCircle size={15} className="overlay-failure-icon" />
           <span className="overlay-label overlay-label--error" title={notice.detail ?? undefined}>{t("overlay.startFailed")}</span>
           {notice.detail ? <span className="overlay-sr-only">{notice.detail}</span> : null}</div>
         <div className="overlay-actions">

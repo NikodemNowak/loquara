@@ -43,18 +43,18 @@ pub enum AudioSamples {
 }
 
 impl AudioSamples {
-    fn pcm16(&self) -> Result<Vec<i16>, AudioError> {
+    fn into_pcm16(self) -> Result<Vec<i16>, AudioError> {
         match self {
             Self::I8(samples) => Ok(samples
                 .iter()
                 .map(|sample| i16::from(*sample) << 8)
                 .collect()),
-            Self::I16(samples) => Ok(samples.clone()),
+            Self::I16(samples) => Ok(samples),
             Self::I24(samples) => Ok(samples
                 .iter()
                 .map(|sample| (sample.inner() >> 8) as i16)
                 .collect()),
-            Self::I32(samples) => Ok(samples_i32_to_i16(samples)),
+            Self::I32(samples) => Ok(samples_i32_to_i16(&samples)),
             Self::I64(samples) => Ok(samples
                 .iter()
                 .map(|sample| (*sample >> 48) as i16)
@@ -63,8 +63,8 @@ impl AudioSamples {
                 .iter()
                 .map(|sample| (i16::from(*sample) - 128) << 8)
                 .collect()),
-            Self::U16(samples) => Ok(samples_u16_to_i16(samples)),
-            Self::U32(samples) => Ok(samples_u32_to_i16(samples)),
+            Self::U16(samples) => Ok(samples_u16_to_i16(&samples)),
+            Self::U32(samples) => Ok(samples_u32_to_i16(&samples)),
             Self::U64(samples) => Ok(samples
                 .iter()
                 .map(|sample| {
@@ -72,9 +72,9 @@ impl AudioSamples {
                     (centered >> 48).clamp(i128::from(i16::MIN), i128::from(i16::MAX)) as i16
                 })
                 .collect()),
-            Self::F32(samples) => Ok(samples_f32_to_i16(samples)),
-            Self::F64(samples) => Ok(samples_f64_to_i16(samples)),
-            Self::Error(message) => Err(AudioError::Io(message.clone())),
+            Self::F32(samples) => Ok(samples_f32_to_i16(&samples)),
+            Self::F64(samples) => Ok(samples_f64_to_i16(&samples)),
+            Self::Error(message) => Err(AudioError::Io(message)),
         }
     }
 }
@@ -349,18 +349,11 @@ impl PreparedInput for PreparedCpalInput {
     }
 }
 
-enum WriterMessage {
-    Samples(AudioSamples),
-    Finish,
-}
-
 struct ActiveRecording {
     id: String,
     path: PathBuf,
     part_path: PathBuf,
     started_at: Instant,
-    sender: SyncSender<WriterMessage>,
-    bridge: JoinHandle<()>,
     writer: JoinHandle<Result<Vec<f32>, AudioError>>,
     overflowed: Arc<AtomicBool>,
     fault: CaptureFaultSink,
@@ -570,7 +563,6 @@ impl AudioRecorder {
         // Bounded, but wide enough that a brief disk stall (Defender scanning a
         // previous take, a 70 MB finalize) does not throw the next dictation away.
         let (packet_sender, packet_receiver) = mpsc::sync_channel(256);
-        let (writer_sender, writer_receiver) = mpsc::sync_channel(256);
         let overflowed = Arc::new(AtomicBool::new(false));
         let level_sender = self
             .level_sender
@@ -582,7 +574,6 @@ impl AudioRecorder {
             .lock()
             .ok()
             .and_then(|sink| sink.clone());
-        let bridge_sender = writer_sender.clone();
         *self.capture_fault_owner.lock().map_err(|_| AudioError::Io("capture owner lock poisoned".into()))? = Some(fault.clone());
         let input = match prepared.start(packet_sender, overflowed.clone(), fault.clone())
         {
@@ -594,57 +585,45 @@ impl AudioRecorder {
                 return Err(error);
             }
         };
-        let bridge_fault = fault.clone();
-        let bridge = thread::spawn(move || {
-            while let Ok(packet) = packet_receiver.recv() {
-                if let AudioSamples::Error(message) = packet {
-                    bridge_fault.report(message);
-                    continue;
-                }
-                if bridge_sender.send(WriterMessage::Samples(packet)).is_err() {
-                    break;
-                }
-            }
-        });
+        let writer_fault = fault.clone();
         let writer_handle = thread::spawn(move || {
             let mut writer = writer;
             let mut last_level: Option<Instant> = None;
             let mut peaks: Vec<f32> = Vec::new();
-            while let Ok(message) = writer_receiver.recv() {
-                match message {
-                    WriterMessage::Samples(samples) => {
-                        let pcm = samples.pcm16()?;
-                        if let Some(sink) = &stream_sink {
-                            sink(&pcm, format);
-                        }
-                        let peak = pcm
-                            .iter()
-                            .map(|&sample| (f32::from(sample) / 32768.0).abs())
-                            .fold(0.0_f32, f32::max);
-                        peaks.push(peak.clamp(0.0, 1.0));
-                        if last_level.is_none_or(|prev| prev.elapsed() >= Duration::from_millis(40)) {
-                            if let Some(sender) = &level_sender {
-                                let rms = if pcm.is_empty() {
-                                    0.0
-                                } else {
-                                    let energy: f32 = pcm
-                                        .iter()
-                                        .map(|&sample| {
-                                            let v = f32::from(sample) / 32768.0;
-                                            v * v
-                                        })
-                                        .sum();
-                                    (energy / pcm.len() as f32).sqrt().clamp(0.0, 1.0)
-                                };
-                                let _ = sender.try_send(rms);
-                            }
-                            last_level = Some(Instant::now());
-                        }
-                        for sample in pcm {
-                            writer.write_sample(sample).map_err(AudioError::from)?;
-                        }
+            while let Ok(samples) = packet_receiver.recv() {
+                if let AudioSamples::Error(message) = samples {
+                    writer_fault.report(message);
+                    continue;
+                }
+                let pcm = samples.into_pcm16()?;
+                if let Some(sink) = &stream_sink {
+                    sink(&pcm, format);
+                }
+                let peak = pcm
+                    .iter()
+                    .map(|&sample| (f32::from(sample) / 32768.0).abs())
+                    .fold(0.0_f32, f32::max);
+                peaks.push(peak.clamp(0.0, 1.0));
+                if last_level.is_none_or(|prev| prev.elapsed() >= Duration::from_millis(40)) {
+                    if let Some(sender) = &level_sender {
+                        let rms = if pcm.is_empty() {
+                            0.0
+                        } else {
+                            let energy: f32 = pcm
+                                .iter()
+                                .map(|&sample| {
+                                    let v = f32::from(sample) / 32768.0;
+                                    v * v
+                                })
+                                .sum();
+                            (energy / pcm.len() as f32).sqrt().clamp(0.0, 1.0)
+                        };
+                        let _ = sender.try_send(rms);
                     }
-                    WriterMessage::Finish => break,
+                    last_level = Some(Instant::now());
+                }
+                for sample in pcm {
+                    writer.write_sample(sample).map_err(AudioError::from)?;
                 }
             }
             writer.finalize().map_err(AudioError::from)?;
@@ -660,8 +639,6 @@ impl AudioRecorder {
             path,
             part_path,
             started_at: Instant::now(),
-            sender: writer_sender,
-            bridge,
             writer: writer_handle,
             overflowed,
             fault,
@@ -690,8 +667,6 @@ impl AudioRecorder {
             path,
             part_path,
             started_at,
-            sender,
-            bridge,
             writer,
             overflowed: _overflowed,
             fault,
@@ -703,19 +678,13 @@ impl AudioRecorder {
             .as_millis()
             .try_into()
             .unwrap_or(u64::MAX);
+        // Dropping `_input` closes `packet_sender`, letting the writer thread
+        // drain all queued packets and finalize the WAV cleanly.
         drop(_input);
         let result = (|| {
-            bridge
+            let peaks = writer
                 .join()
-                .map_err(|_| AudioError::Io("audio bridge thread panicked".into()))?;
-            let finish_result = sender
-                .send(WriterMessage::Finish)
-                .map_err(|error| AudioError::Io(error.to_string()));
-            let writer_result = writer
-                .join()
-                .map_err(|_| AudioError::Io("audio writer thread panicked".into()))?;
-            let peaks = writer_result?;
-            finish_result?;
+                .map_err(|_| AudioError::Io("audio writer thread panicked".into()))??;
             // A full capture queue means some packets were dropped, not that
             // the take is unusable. Keep the audio that did land so retry and
             // transcription still have a file. Cancel still discards.

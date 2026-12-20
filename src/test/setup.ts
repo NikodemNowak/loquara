@@ -1,13 +1,15 @@
-import "@testing-library/jest-dom/vitest";
-
-import { afterEach } from "vitest";
+import "@testing-library/jest-dom";
+import { afterEach } from "bun:test";
 import { cleanup } from "@testing-library/react";
+import { setCurrentLang } from "../lib/i18n/lang";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setCurrentLang("pl");
+});
 
-/* jsdom implements neither pointer capture nor scrollIntoView, both of which
- * the dropdown calls while opening. Without them it throws instead of showing
- * its list, so the tests below would exercise nothing. */
+/* happy-dom implements neither pointer capture nor scrollIntoView cleanly for
+ * Radix Select's open sequence. Stub them once so dropdown tests run cleanly. */
 if (typeof Element !== "undefined") {
   Element.prototype.hasPointerCapture ??= () => false;
   Element.prototype.setPointerCapture ??= () => undefined;

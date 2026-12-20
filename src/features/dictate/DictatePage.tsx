@@ -49,9 +49,15 @@ function useModelDownload(adapter: AppAdapter, model: string | undefined, active
   useEffect(() => {
     let active = true;
     let unlisten: (() => void) | undefined;
+    let lastPercent = -1;
     void adapter.onModelProgress((progress) => {
       if (!active || progress.model !== model) return;
-      setLive({ done: progress.downloadedBytes, total: progress.totalBytes ?? 0 });
+      const total = progress.totalBytes ?? 0;
+      const percent = total > 0 ? Math.floor((progress.downloadedBytes / total) * 100) : -1;
+      if (percent !== lastPercent || progress.downloadedBytes === total) {
+        lastPercent = percent;
+        setLive({ done: progress.downloadedBytes, total });
+      }
       const now = Date.now();
       const since = now - mark.current.at;
       if (!mark.current.at || progress.downloadedBytes < mark.current.bytes) {

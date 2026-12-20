@@ -168,13 +168,20 @@ pub enum DownloadError {
     Checksum(String),
 }
 
-/// SHA-256 of a file on disk, as lower-case hex.
-fn file_sha256(path: &Path) -> std::io::Result<String> {
-    let mut file = fs::File::open(path)?;
+/// SHA-256 of a file on disk, as lower-case hex, checking cancellation between reads.
+fn file_sha256_cancellable(
+    path: &Path,
+    should_continue: &dyn Fn() -> bool,
+) -> Result<String, DownloadError> {
+    let mut file = fs::File::open(path).map_err(|error| DownloadError::Disk(error.to_string()))?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0_u8; 1 << 20];
     loop {
-        let read = std::io::Read::read(&mut file, &mut buffer)?;
+        if !should_continue() {
+            return Err(DownloadError::Cancelled);
+        }
+        let read = std::io::Read::read(&mut file, &mut buffer)
+            .map_err(|error| DownloadError::Disk(error.to_string()))?;
         if read == 0 {
             break;
         }
@@ -183,10 +190,21 @@ fn file_sha256(path: &Path) -> std::io::Result<String> {
     Ok(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-/// Whether `path` holds exactly the published file.
+/// Whether `path` holds exactly the published file, aborting early on cancel.
+fn is_intact_cancellable(
+    path: &Path,
+    file: &ModelFile,
+    should_continue: &dyn Fn() -> bool,
+) -> Result<bool, DownloadError> {
+    if !fs::metadata(path).is_ok_and(|meta| meta.len() == file.bytes) {
+        return Ok(false);
+    }
+    Ok(file_sha256_cancellable(path, should_continue)? == file.sha256)
+}
+
+#[cfg(test)]
 fn is_intact(path: &Path, file: &ModelFile) -> bool {
-    fs::metadata(path).is_ok_and(|meta| meta.len() == file.bytes)
-        && file_sha256(path).is_ok_and(|hash| hash == file.sha256)
+    is_intact_cancellable(path, file, &|| true).unwrap_or(false)
 }
 
 /// Deletes the model directories of earlier engines under `root`, returning
@@ -260,7 +278,7 @@ pub fn download(
     for file in spec.files {
         let final_path = directory.join(file.local);
         if final_path.is_file() {
-            if is_intact(&final_path, file) {
+            if is_intact_cancellable(&final_path, file, &should_continue)? {
                 // Already fetched by an earlier attempt, or placed there by
                 // hand: either way it is byte for byte the published file.
                 advance(file.bytes);
@@ -275,7 +293,7 @@ pub fn download(
                 let _ = fs::remove_file(&part_path);
             },
         )?;
-        if !is_intact(&part_path, file) {
+        if !is_intact_cancellable(&part_path, file, &should_continue)? {
             let _ = fs::remove_file(&part_path);
             return Err(DownloadError::Checksum(file.remote.to_owned()));
         }
@@ -309,12 +327,16 @@ fn fetch(
     drop(file);
 
     let span = size.div_ceil(STREAMS);
+    let non_ranged_abort = std::sync::atomic::AtomicBool::new(false);
     let outcome = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..STREAMS)
             .map(|index| {
                 let from = index * span;
                 let to = ((index + 1) * span).min(size) - 1;
-                scope.spawn(move || fetch_span(url, path, from, to, advance, should_continue))
+                let abort = &non_ranged_abort;
+                scope.spawn(move || {
+                    fetch_span(url, path, index, from, to, advance, should_continue, abort)
+                })
             })
             .collect();
         workers
@@ -325,9 +347,6 @@ fn fetch(
             .collect::<Result<Vec<bool>, DownloadError>>()
     })?;
 
-    // A host that ignored the ranges sent the whole file to every stream. The
-    // first one wrote it correctly; the rest wrote it over itself from zero,
-    // so the bytes are right and only the count is wrong.
     if outcome.iter().any(|ranged| !ranged) {
         return Ok(());
     }
@@ -337,23 +356,37 @@ fn fetch(
 /// Fetches `from..=to` of `url` into the matching span of `path`.
 ///
 /// Returns whether the host honoured the range. Each stream opens its own
-/// handle, so no two of them share a file position.
+/// handle, so no two of them share a file position. If the host ignores
+/// `Range` (status != 206), only stream 0 writes the full file while sibling
+/// streams abort immediately instead of overwriting offset 0 concurrently.
+#[allow(clippy::too_many_arguments)]
 fn fetch_span(
     url: &str,
     path: &Path,
+    index: u64,
     from: u64,
     to: u64,
     advance: &(impl Fn(u64) + Sync),
     should_continue: &(impl Fn() -> bool + Sync),
+    non_ranged_abort: &std::sync::atomic::AtomicBool,
 ) -> Result<bool, DownloadError> {
     if to < from {
         return Ok(true);
+    }
+    if index > 0 && non_ranged_abort.load(std::sync::atomic::Ordering::Acquire) {
+        return Ok(false);
     }
     let response = ureq::get(url)
         .set("Range", &format!("bytes={from}-{to}"))
         .call()
         .map_err(|error| DownloadError::Network(error.to_string()))?;
     let ranged = response.status() == 206;
+    if !ranged {
+        non_ranged_abort.store(true, std::sync::atomic::Ordering::Release);
+        if index > 0 {
+            return Ok(false);
+        }
+    }
     let mut reader = response.into_reader();
 
     let file = fs::OpenOptions::new()
@@ -365,6 +398,9 @@ fn fetch_span(
     loop {
         if !should_continue() {
             return Err(DownloadError::Cancelled);
+        }
+        if ranged && non_ranged_abort.load(std::sync::atomic::Ordering::Acquire) {
+            return Ok(false);
         }
         let read = std::io::Read::read(&mut reader, &mut buffer)
             .map_err(|error| DownloadError::Network(error.to_string()))?;
@@ -381,9 +417,7 @@ fn fetch_span(
             written += count;
         }
         offset += read as u64;
-        if ranged {
-            advance(read as u64);
-        }
+        advance(read as u64);
     }
 }
 

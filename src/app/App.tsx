@@ -9,6 +9,7 @@ import { DictatePage } from "../features/dictate/DictatePage";
 import { HistoryPage } from "../features/history/HistoryPage";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { VocabularyPage } from "../features/vocabulary/VocabularyPage";
+import { clearModelCache, preloadViewData } from "../lib/viewCache";
 import { getAdapter, type AppAdapter } from "../lib/tauri";
 import { useI18n, type TranslationKey } from "../lib/i18n";
 import { useAppModel } from "./useAppModel";
@@ -114,6 +115,12 @@ export function App({ adapter: adapterProp }: { adapter?: AppAdapter }) {
     if (isTauriWindow()) void getCurrentWindow().setTheme("dark");
   }, []);
   useEffect(() => {
+    if (!loading && isTauriWindow()) {
+      const id = window.setTimeout(() => preloadViewData(adapter, snapshot.settings.model), 0);
+      return () => window.clearTimeout(id);
+    }
+  }, [adapter, loading, snapshot.settings.model]);
+  useEffect(() => {
     applyPreference(snapshot.settings.language);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snapshot.settings.language]);
@@ -144,7 +151,7 @@ export function App({ adapter: adapterProp }: { adapter?: AppAdapter }) {
   } else if (page === "vocabulary") {
     content = <VocabularyPage adapter={adapter} onToast={toast} />;
   } else {
-    content = <SettingsPage adapter={adapter} initialSettings={snapshot.settings} download={snapshot.download} onSettingsChange={(settings) => setSnapshot((current) => ({ ...current, settings }))} onModelsChanged={() => { void adapter.getAppSnapshot().then(setSnapshot).catch(() => {}); }} onToast={toast} />;
+    content = <SettingsPage adapter={adapter} initialSettings={snapshot.settings} download={snapshot.download} onSettingsChange={(settings) => setSnapshot((current) => ({ ...current, settings }))} onModelsChanged={() => { clearModelCache(adapter); void adapter.getAppSnapshot().then(setSnapshot).catch(() => {}); }} onToast={toast} />;
   }
 
   return (

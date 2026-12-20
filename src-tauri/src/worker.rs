@@ -115,6 +115,8 @@ fn serve(input: impl BufRead, mut output: impl Write, crash_on_decode: bool) {
     let mut input = input;
     let mut recogniser = None;
     let mut line = String::new();
+    let mut bytes_scratch = Vec::new();
+    let mut window_scratch = Vec::new();
     loop {
         line.clear();
         if input.read_line(&mut line).unwrap_or(0) == 0 {
@@ -139,20 +141,30 @@ fn serve(input: impl BufRead, mut output: impl Write, crash_on_decode: bool) {
                 Reply { ok: true, ..Default::default() }
             }
             Ok(Request::Decode { samples }) => {
-                let mut bytes = vec![0_u8; samples * 4];
-                if input.read_exact(&mut bytes).is_err() {
+                let max_samples = crate::engine::TRANSCRIBE_WINDOW_SAMPLES * 2;
+                let Some(byte_len) = samples.checked_mul(4).filter(|_| samples <= max_samples) else {
+                    let reply = Reply::failed("decode window exceeds maximum size");
+                    let Ok(json) = serde_json::to_string(&reply) else { return };
+                    if writeln!(output, "{json}").and_then(|()| output.flush()).is_err() {
+                        return;
+                    }
+                    continue;
+                };
+                bytes_scratch.resize(byte_len, 0);
+                if input.read_exact(&mut bytes_scratch).is_err() {
                     return;
                 }
-                let window: Vec<f32> = bytes
-                    .chunks_exact(4)
-                    .map(|chunk| f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
-                    .collect();
+                window_scratch.clear();
+                window_scratch.reserve(samples);
+                for chunk in bytes_scratch.chunks_exact(4) {
+                    window_scratch.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+                }
                 if crash_on_decode {
                     std::process::abort();
                 }
                 match recogniser.as_mut() {
                     None => Reply::failed("no model loaded"),
-                    Some(recogniser) => match recogniser.decode(&window) {
+                    Some(recogniser) => match recogniser.decode(&window_scratch) {
                         Ok(text) => Reply { ok: true, text: Some(text), ..Default::default() },
                         Err(error) => Reply::failed(error),
                     },
@@ -168,7 +180,7 @@ fn serve(input: impl BufRead, mut output: impl Write, crash_on_decode: bool) {
 
 fn spawn(executable: &Path, args: &[&str]) -> std::io::Result<Child> {
     let mut command = Command::new(executable);
-    command.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    command.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -205,6 +217,7 @@ pub struct Worker {
     child: Child,
     stdin: ChildStdin,
     replies: Receiver<Reply>,
+    stderr_tail: std::sync::Arc<std::sync::Mutex<String>>,
     path: PathBuf,
     options: DecodeOptions,
     on_gpu: bool,
@@ -239,6 +252,32 @@ impl Worker {
         let mut child = spawn(executable, args).map_err(|error| EngineError::Load(format!("could not start the engine: {error}")))?;
         let stdin = child.stdin.take().ok_or_else(|| EngineError::Load("engine has no input".into()))?;
         let stdout = child.stdout.take().ok_or_else(|| EngineError::Load("engine has no output".into()))?;
+        let stderr_tail = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        if let Some(stderr) = child.stderr.take() {
+            let tail = stderr_tail.clone();
+            std::thread::spawn(move || {
+                const MAX_STDERR_BYTES: usize = 2048;
+                let mut buffer = [0_u8; 512];
+                let mut reader = stderr;
+                while let Ok(read) = reader.read(&mut buffer) {
+                    if read == 0 {
+                        break;
+                    }
+                    let chunk = String::from_utf8_lossy(&buffer[..read]);
+                    if let Ok(mut text) = tail.lock() {
+                        text.push_str(&chunk);
+                        if text.len() > MAX_STDERR_BYTES {
+                            let drop_to = text.len() - MAX_STDERR_BYTES;
+                            let mut boundary = drop_to;
+                            while !text.is_char_boundary(boundary) {
+                                boundary += 1;
+                            }
+                            text.drain(..boundary);
+                        }
+                    }
+                }
+            });
+        }
         let (sender, replies) = mpsc::channel();
         std::thread::spawn(move || {
             for line in BufReader::new(stdout).lines() {
@@ -249,7 +288,7 @@ impl Worker {
                 }
             }
         });
-        let mut worker = Self { child, stdin, replies, path: path.to_owned(), options: options.clone(), on_gpu: false };
+        let mut worker = Self { child, stdin, replies, stderr_tail, path: path.to_owned(), options: options.clone(), on_gpu: false };
         let request = Request::Load { path: path.to_owned(), language: options.language.clone(), clean: options.clean };
         let reply = worker.request(&request, &[], LOAD_TIMEOUT)?;
         if !reply.ok {
@@ -264,22 +303,49 @@ impl Worker {
     /// stopped answering is reported as [`EngineError::Crashed`].
     fn request(&mut self, request: &Request, samples: &[f32], timeout: Duration) -> Result<Reply, EngineError> {
         let json = serde_json::to_string(request).map_err(|error| EngineError::Decode(error.to_string()))?;
-        let mut message = Vec::with_capacity(json.len() + 1 + samples.len() * 4);
-        message.extend_from_slice(json.as_bytes());
-        message.push(b'\n');
-        for sample in samples {
-            message.extend_from_slice(&sample.to_le_bytes());
+        let mut write_result = self.stdin.write_all(json.as_bytes()).and_then(|()| self.stdin.write_all(b"\n"));
+        if write_result.is_ok() && !samples.is_empty() {
+            #[cfg(target_endian = "little")]
+            {
+                let bytes = unsafe {
+                    std::slice::from_raw_parts(samples.as_ptr().cast::<u8>(), std::mem::size_of_val(samples))
+                };
+                write_result = self.stdin.write_all(bytes);
+            }
+            #[cfg(not(target_endian = "little"))]
+            {
+                let mut bytes = Vec::with_capacity(samples.len() * 4);
+                for sample in samples {
+                    bytes.extend_from_slice(&sample.to_le_bytes());
+                }
+                write_result = self.stdin.write_all(&bytes);
+            }
         }
-        if self.stdin.write_all(&message).and_then(|()| self.stdin.flush()).is_err() {
-            return Err(EngineError::Crashed("the engine process has exited".into()));
+        if write_result.and_then(|()| self.stdin.flush()).is_err() {
+            return Err(EngineError::Crashed(self.crash_message("the engine process has exited")));
         }
         match self.replies.recv_timeout(timeout) {
             Ok(reply) => Ok(reply),
             Err(RecvTimeoutError::Timeout) => {
                 let _ = self.child.kill();
-                Err(EngineError::Crashed("the engine stopped responding".into()))
+                Err(EngineError::Crashed(self.crash_message("the engine stopped responding")))
             }
-            Err(RecvTimeoutError::Disconnected) => Err(EngineError::Crashed("the engine process has exited".into())),
+            Err(RecvTimeoutError::Disconnected) => {
+                Err(EngineError::Crashed(self.crash_message("the engine process has exited")))
+            }
+        }
+    }
+
+    fn crash_message(&self, base: &str) -> String {
+        let detail = self
+            .stderr_tail
+            .lock()
+            .ok()
+            .map(|text| text.trim().to_owned())
+            .filter(|text| !text.is_empty());
+        match detail {
+            Some(detail) => format!("{base}: {detail}"),
+            None => base.to_owned(),
         }
     }
 

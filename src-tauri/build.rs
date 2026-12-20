@@ -21,12 +21,16 @@ fn stage_transcribe_runtime() {
     println!("cargo:rerun-if-env-changed=DEP_TRANSCRIBE_CPP_MODULE_DIR");
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let staged = manifest.join("transcribe-libs");
-    // Recreated every build, so a module dropped upstream never lingers.
-    let _ = std::fs::remove_dir_all(&staged);
     std::fs::create_dir_all(&staged).expect("create transcribe-libs");
 
     // A static build (macOS) has nothing to ship.
     let Some(runtime) = std::env::var_os("DEP_TRANSCRIBE_CPP_RUNTIME_DIR") else {
+        // Remove any stale staged libraries when switching to a static build.
+        if let Ok(entries) = std::fs::read_dir(&staged) {
+            for entry in entries.flatten() {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
         return;
     };
     let mut dirs = vec![PathBuf::from(runtime)];
@@ -53,6 +57,18 @@ fn stage_transcribe_runtime() {
             let path = system.join(name);
             if path.is_file() {
                 libraries.push(path);
+            }
+        }
+    }
+
+    let wanted_names: std::collections::HashSet<_> = libraries
+        .iter()
+        .filter_map(|p| p.file_name().map(std::ffi::OsStr::to_os_string))
+        .collect();
+    if let Ok(entries) = std::fs::read_dir(&staged) {
+        for entry in entries.flatten() {
+            if !wanted_names.contains(&entry.file_name()) {
+                let _ = std::fs::remove_file(entry.path());
             }
         }
     }

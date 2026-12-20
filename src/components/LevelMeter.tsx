@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 
-import { aboveRoom, cssColor, mixColour, prepareCanvas, resampleEnvelope, trackRoom } from "../lib/waveform";
+import { aboveRoom, cssColor, mixColour, prepareCanvas, trackRoom } from "../lib/waveform";
 
 /** Loudness is perceived closer to a power curve than to raw amplitude. */
 const LOUDNESS_EXPONENT = 0.45;
@@ -75,11 +75,21 @@ export function LevelMeter({
 }: LevelMeterProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const propLevelRef = useRef(level);
-  propLevelRef.current = level;
   const deadlineRef = useRef(deadline);
-  deadlineRef.current = deadline;
   const spanRef = useRef(span);
-  spanRef.current = span;
+  const historyRef = useRef<number[] | null>(null);
+  const energyRef = useRef(0);
+  const floorRef = useRef(0);
+  const voiceRef = useRef(0);
+  useEffect(() => {
+    propLevelRef.current = level;
+  }, [level]);
+  useEffect(() => {
+    deadlineRef.current = deadline;
+  }, [deadline]);
+  useEffect(() => {
+    spanRef.current = span;
+  }, [span]);
   const [width, setWidth] = useState(0);
 
   useEffect(() => {
@@ -105,7 +115,10 @@ export function LevelMeter({
     const heights = new Array<number>(count).fill(IDLE_LEVEL);
     const envelope = new Float32Array(count);
     const historyLen = variant === "expanded" ? 64 : 28;
-    const history = new Array<number>(historyLen).fill(IDLE_LEVEL);
+    if (!historyRef.current || historyRef.current.length !== historyLen) {
+      historyRef.current = new Array<number>(historyLen).fill(IDLE_LEVEL);
+    }
+    const history = historyRef.current;
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const loud = cssColor(colorToken, "#e5e5e5");
     const quiet = cssColor(quietToken, "#969696");
@@ -116,9 +129,9 @@ export function LevelMeter({
     };
     const quietRgb = parseHex(quiet);
     const loudRgb = parseHex(loud);
-    let energy = 0;
-    let floor = 0;
-    let voice = 0;
+    let energy = energyRef.current;
+    let floor = floorRef.current;
+    let voice = voiceRef.current;
     let lastPush = 0;
     let lastDataLevel = "";
     let raf = 0;
@@ -233,6 +246,9 @@ export function LevelMeter({
     raf = requestAnimationFrame(draw);
     return () => {
       running = false;
+      energyRef.current = energy;
+      floorRef.current = floor;
+      voiceRef.current = voice;
       cancelAnimationFrame(raf);
       document.removeEventListener("visibilitychange", onVisibility);
     };

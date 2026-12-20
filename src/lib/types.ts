@@ -231,6 +231,8 @@ export interface Recording {
 export interface HistoryQuery {
   search?: string | null;
   status?: RecordingStatus | null;
+  limit?: number;
+  offset?: number;
 }
 
 export interface VocabularyEntry {

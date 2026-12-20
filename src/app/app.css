@@ -30,13 +30,13 @@ time, kbd, .tabular { font-variant-numeric: tabular-nums; }
 .titlebar__brand { display:flex; align-items:center; gap:9px; color:var(--text); font-size:12px; font-weight:550; }
 .titlebar__drag { flex:1; align-self:stretch; }
 .titlebar__controls { display:flex; height:100%; }
-.win-btn { display:grid; place-items:center; width:46px; height:100%; padding:0; border:0; background:transparent; color:var(--muted); }
+.win-btn { display:grid; place-items:center; width:46px; height:100%; padding:0; border:0; background:transparent; color:var(--muted); transition:background var(--fast) var(--ease), color var(--fast) var(--ease); }
 .win-btn:hover { background:var(--surface-active); color:var(--text); }
 .win-btn--close:hover { color:white; background:#c33140; }
 .win-btn:focus-visible { outline-offset:-2px; }
 .app-body { display:grid; grid-template-rows:56px minmax(0,1fr) 40px; min-height:0; min-width:0; height:100%; }
 .top-nav { display:flex; align-items:center; gap:28px; margin:0 48px; padding:0; border-bottom:1px solid var(--border); }
-.top-nav__button { position:relative; display:flex; align-items:center; align-self:stretch; padding:0; border:0; border-radius:0; color:var(--muted); background:transparent; font-size:13px; }
+.top-nav__button { position:relative; display:flex; align-items:center; align-self:stretch; padding:0; border:0; border-radius:0; color:var(--muted); background:transparent; font-size:13px; transition:color var(--fast) var(--ease); }
 .top-nav__button:hover { color:var(--text); }
 .top-nav__button--active { color:var(--text); }
 .top-nav__button--active::after { position:absolute; right:0; bottom:-1px; left:0; height:2px; border-radius:2px; background:var(--accent); content:""; }
@@ -75,9 +75,9 @@ time, kbd, .tabular { font-variant-numeric: tabular-nums; }
  * Exactly one button style carries the accent. Everything else is neutral,
  * so the primary action on a screen is unambiguous.
  */
-.primary-button { display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2); min-height: 32px; padding: 0 var(--s-3); border: 0; border-radius: var(--r-sm); color: var(--accent-contrast); background: var(--text); font-size: var(--t-small); font-weight: var(--w-medium); transition: background var(--fast) var(--ease); }
+.primary-button { display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2); min-height: 32px; padding: 0 var(--s-3); border: 0; border-radius: var(--r-sm); color: var(--accent-contrast); background: var(--text); font-size: var(--t-small); font-weight: var(--w-medium); box-shadow: 0 1px 2px rgba(0,0,0,.24); transition: background var(--fast) var(--ease), transform var(--fast) var(--ease); }
 .primary-button:hover:not(:disabled) { background: var(--accent-hover); }
-.primary-button:active:not(:disabled) { background: var(--accent-pressed); }
+.primary-button:active:not(:disabled) { background: var(--accent-pressed); transform: translateY(0.5px); }
 .secondary-button { display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2); min-height: 32px; padding: 0 var(--s-3); border: 1px solid var(--border-strong); border-radius: var(--r-sm); color: var(--text); background: transparent; font-size: var(--t-small); font-weight: var(--w-medium); transition: background var(--fast) var(--ease), border-color var(--fast) var(--ease); }
 .secondary-button:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--faint); }
 .text-button { display: inline-flex; align-items: center; gap: var(--s-1); padding: var(--s-1) var(--s-2); border: 0; border-radius: var(--r-sm); color: var(--muted); background: transparent; font-size: var(--t-small); font-weight: var(--w-medium); transition: color var(--fast) var(--ease), background var(--fast) var(--ease); }
@@ -86,6 +86,8 @@ time, kbd, .tabular { font-variant-numeric: tabular-nums; }
 .icon-button:hover:not(:disabled) { color: var(--text); background: var(--surface-hover); }
 .danger-button { display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2); min-height: 32px; padding: 0 var(--s-3); border: 0; border-radius: var(--r-sm); color: var(--danger); background: transparent; font-size: var(--t-small); font-weight: var(--w-medium); transition: background var(--fast) var(--ease); }
 .danger-button:hover:not(:disabled) { background: var(--danger-soft); }
+.danger-button--solid { color: #fff; background: var(--danger); }
+.danger-button--solid:hover:not(:disabled) { background: var(--danger); filter: brightness(0.92); }
 
 /* ===== Modal ============================================================= */
 .modal-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: var(--s-5); background: rgba(0, 0, 0, 0.6); animation: fade-in 0.12s var(--ease); }
@@ -536,10 +538,7 @@ input[type="checkbox"]:disabled { opacity: 0.45; cursor: not-allowed; }
 
 @media (prefers-reduced-motion: reduce) {
   .toast, .delivery-notice { animation-name: fade-in; }
-  *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: 0.001ms !important; }
-  /* The countdown communicates remaining time, so it keeps running; only its
-   * easing is dropped. Without it the prompt would vanish with no warning. */
-  }
+}
 
 /* ===== Constrained desktop ===== */
 @media (max-width:820px) {

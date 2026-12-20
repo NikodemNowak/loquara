@@ -32,11 +32,25 @@ export function useAppModel(adapter: AppAdapter, onError: (message: string) => v
   const [history, setHistory] = useState<Recording[]>([]);
   const [loading, setLoading] = useState(true);
   const previousStatus = useRef(snapshot.dictation.status);
+  const mounted = useRef(true);
+  const historySeq = useRef(0);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const refreshHistory = useCallback(async () => {
+    const seq = ++historySeq.current;
     try {
-      setHistory(await adapter.listHistory({}));
+      const next = await adapter.listHistory({ limit: 250 });
+      if (mounted.current && seq === historySeq.current) {
+        setHistory(next);
+      }
     } catch (error) {
-      onError(translate("useAppModel.loadHistoryError", { error: normalizeError(error) }));
+      if (mounted.current) {
+        onError(translate("useAppModel.loadHistoryError", { error: normalizeError(error) }));
+      }
     }
   }, [adapter, onError]);
   useEffect(() => {
@@ -47,7 +61,8 @@ export function useAppModel(adapter: AppAdapter, onError: (message: string) => v
       if (active) unlisteners.push(unlisten);
       else unlisten();
     };
-    Promise.all([adapter.getAppSnapshot(), adapter.listHistory({})])
+    const initHistorySeq = ++historySeq.current;
+    Promise.all([adapter.getAppSnapshot(), adapter.listHistory({ limit: 250 })])
       .then(([nextSnapshot, nextHistory]) => {
         if (!active) return;
         if (!stateEventSeen) {
@@ -55,9 +70,13 @@ export function useAppModel(adapter: AppAdapter, onError: (message: string) => v
           setSnapshot(nextSnapshot);
         }
         if (nextSnapshot.startupWarning) onError(translate("useAppModel.startupWarning", { error: nextSnapshot.startupWarning }));
-        setHistory(nextHistory);
+        if (initHistorySeq === historySeq.current) {
+          setHistory(nextHistory);
+        }
       })
-      .catch((error) => onError(translate("useAppModel.initError", { error: normalizeError(error) })))
+      .catch((error) => {
+        if (active) onError(translate("useAppModel.initError", { error: normalizeError(error) }));
+      })
       .finally(() => active && setLoading(false));
     adapter.onState((next) => {
       if (!active) return;

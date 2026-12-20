@@ -9,7 +9,6 @@ import { RecorderOverlay } from "./features/dictation/RecorderOverlay";
 import { I18nProvider, translate } from "./lib/i18n";
 import { getAdapter } from "./lib/tauri";
 import "./app/theme.css";
-import "./app/app.css";
 
 const root = document.getElementById("root");
 

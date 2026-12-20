@@ -87,6 +87,10 @@ pub struct Recording {
 pub struct HistoryQuery {
     pub search: Option<String>,
     pub status: Option<RecordingStatus>,
+    #[serde(default)]
+    pub limit: Option<usize>,
+    #[serde(default)]
+    pub offset: Option<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -172,6 +176,9 @@ impl Storage {
              PRAGMA synchronous = NORMAL;
              PRAGMA busy_timeout = 5000;
              PRAGMA foreign_keys = ON;
+             PRAGMA temp_store = MEMORY;
+             PRAGMA cache_size = -8000;
+             PRAGMA mmap_size = 67108864;
              CREATE TABLE IF NOT EXISTS schema_version (
                version INTEGER NOT NULL
              );
@@ -221,6 +228,32 @@ impl Storage {
         }
         if version < 4 {
             self.migrate_vocabulary_to_terms()?;
+        }
+        if version < 5 {
+            self.connection()?.execute_batch(
+                "CREATE VIRTUAL TABLE IF NOT EXISTS history_fts USING fts5(
+                   text, error, source_app,
+                   content='history',
+                   content_rowid='rowid',
+                   tokenize='unicode61'
+                 );
+                 CREATE TRIGGER IF NOT EXISTS history_ai AFTER INSERT ON history BEGIN
+                   INSERT INTO history_fts(rowid, text, error, source_app)
+                   VALUES (new.rowid, COALESCE(new.text,''), COALESCE(new.error,''), COALESCE(new.source_app,''));
+                 END;
+                 CREATE TRIGGER IF NOT EXISTS history_ad AFTER DELETE ON history BEGIN
+                   INSERT INTO history_fts(history_fts, rowid, text, error, source_app)
+                   VALUES ('delete', old.rowid, COALESCE(old.text,''), COALESCE(old.error,''), COALESCE(old.source_app,''));
+                 END;
+                 CREATE TRIGGER IF NOT EXISTS history_au AFTER UPDATE ON history BEGIN
+                   INSERT INTO history_fts(history_fts, rowid, text, error, source_app)
+                   VALUES ('delete', old.rowid, COALESCE(old.text,''), COALESCE(old.error,''), COALESCE(old.source_app,''));
+                   INSERT INTO history_fts(rowid, text, error, source_app)
+                   VALUES (new.rowid, COALESCE(new.text,''), COALESCE(new.error,''), COALESCE(new.source_app,''));
+                 END;
+                 INSERT INTO history_fts(history_fts) VALUES ('rebuild');
+                 UPDATE schema_version SET version = 5;",
+            )?;
         }
         // Cloud engines are gone; the API keys they stored are not kept
         // around. Idempotent, so it needs no version of its own.
@@ -409,26 +442,74 @@ impl Storage {
             .filter(|value| !value.is_empty())
             .map(|value| format!("%{value}%"));
         let status = query.status.map(RecordingStatus::as_str);
+        let limit = query.limit.map(|n| n as i64).unwrap_or(-1);
+        let offset = query.offset.map(|n| n as i64).unwrap_or(0);
         let connection = self.connection()?;
         let raw = if let Some(pattern) = search {
-            let mut statement = connection.prepare(
-                "SELECT id, created_at, duration_ms, status, text, model, audio_path, source_app, error, peaks
-                 FROM history
-                 WHERE (?1 IS NULL OR status=?1) AND COALESCE(text,'') LIKE ?2
-                 ORDER BY created_at DESC, id DESC",
-            )?;
-            statement
-                .query_map(params![status, pattern], raw_recording)?
-                .collect::<Result<Vec<_>, _>>()?
+            // Use FTS5 for fast word/prefix search when the query contains
+            // alphanumeric tokens; fall back to LIKE for punctuation-only queries.
+            let fts_query: String = query
+                .search
+                .as_deref()
+                .unwrap_or_default()
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|token| !token.is_empty())
+                .map(|token| format!("\"{}\"*", token.replace('"', "\"\"")))
+                .collect::<Vec<_>>()
+                .join(" ");
+            if !fts_query.is_empty() {
+                let mut statement = connection.prepare_cached(
+                    "SELECT h.id, h.created_at, h.duration_ms, h.status, h.text, h.model, h.audio_path, h.source_app, h.error, h.peaks
+                     FROM history h
+                     JOIN history_fts f ON f.rowid = h.rowid
+                     WHERE (?1 IS NULL OR h.status=?1)
+                       AND history_fts MATCH ?2
+                     ORDER BY h.created_at DESC, h.id DESC
+                     LIMIT ?3 OFFSET ?4",
+                )?;
+                let matched = statement
+                    .query_map(params![status, fts_query, limit, offset], raw_recording)?
+                    .collect::<Result<Vec<_>, _>>()?;
+                if !matched.is_empty() {
+                    matched
+                } else {
+                    // Fall back to substring LIKE when FTS5 prefix tokens miss
+                    // a middle-of-word query (e.g. "kodow" in "dekodowanie").
+                    let mut like_stmt = connection.prepare_cached(
+                        "SELECT id, created_at, duration_ms, status, text, model, audio_path, source_app, error, peaks
+                         FROM history
+                         WHERE (?1 IS NULL OR status=?1)
+                           AND (COALESCE(text,'') LIKE ?2 OR COALESCE(error,'') LIKE ?2 OR COALESCE(source_app,'') LIKE ?2)
+                         ORDER BY created_at DESC, id DESC
+                         LIMIT ?3 OFFSET ?4",
+                    )?;
+                    like_stmt
+                        .query_map(params![status, pattern, limit, offset], raw_recording)?
+                        .collect::<Result<Vec<_>, _>>()?
+                }
+            } else {
+                let mut statement = connection.prepare_cached(
+                    "SELECT id, created_at, duration_ms, status, text, model, audio_path, source_app, error, peaks
+                     FROM history
+                     WHERE (?1 IS NULL OR status=?1)
+                       AND (COALESCE(text,'') LIKE ?2 OR COALESCE(error,'') LIKE ?2 OR COALESCE(source_app,'') LIKE ?2)
+                     ORDER BY created_at DESC, id DESC
+                     LIMIT ?3 OFFSET ?4",
+                )?;
+                statement
+                    .query_map(params![status, pattern, limit, offset], raw_recording)?
+                    .collect::<Result<Vec<_>, _>>()?
+            }
         } else {
-            let mut statement = connection.prepare(
+            let mut statement = connection.prepare_cached(
                 "SELECT id, created_at, duration_ms, status, text, model, audio_path, source_app, error, peaks
                  FROM history
                  WHERE (?1 IS NULL OR status=?1)
-                 ORDER BY created_at DESC, id DESC",
+                 ORDER BY created_at DESC, id DESC
+                 LIMIT ?2 OFFSET ?3",
             )?;
             statement
-                .query_map(params![status], raw_recording)?
+                .query_map(params![status, limit, offset], raw_recording)?
                 .collect::<Result<Vec<_>, _>>()?
         };
         raw.into_iter().map(TryInto::try_into).collect()
@@ -719,10 +800,9 @@ impl Storage {
         let cutoff = now_ms.saturating_sub(i64::from(days) * 86_400_000);
         fs::create_dir_all(&self.recordings_dir)?;
         let managed_root = self.recordings_dir.canonicalize()?;
-        let mut connection = self.connection()?;
-        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let candidates: Vec<(String, String)> = {
-            let mut statement = transaction.prepare(
+            let connection = self.connection()?;
+            let mut statement = connection.prepare_cached(
                 "SELECT id,audio_path FROM history
                  WHERE created_at < ?1 AND audio_path IS NOT NULL
                    AND status IN ('completed','failed','cancelled')
@@ -732,32 +812,45 @@ impl Storage {
                 .query_map([cutoff], |row| Ok((row.get(0)?, row.get(1)?)))?
                 .collect::<Result<Vec<_>, _>>()?
         };
-        let mut reserved = Vec::new();
-        for (id, raw_path) in candidates {
-            let path = PathBuf::from(raw_path);
-            let Ok(canonical) = path.canonicalize() else {
-                continue;
-            };
-            if canonical
-                .parent()
-                .is_some_and(|parent| parent.starts_with(&managed_root))
-                && canonical
-                    .extension()
-                    .is_some_and(|extension| extension == "wav")
-            {
-                let changed = transaction.execute(
-                    "UPDATE history SET audio_path=NULL
-                     WHERE id=?1 AND audio_path=?2
-                       AND status IN ('completed','failed','cancelled')",
-                    params![id, path.to_string_lossy().as_ref()],
-                )?;
-                if changed > 0 {
-                    reserved.push(RetentionReservation {
-                        id,
-                        original_path: path.to_string_lossy().into_owned(),
-                        canonical_path: canonical,
-                    });
+        // Resolve canonical paths outside the IMMEDIATE write transaction so
+        // filesystem syscalls never stall concurrent recording inserts.
+        let resolved: Vec<(String, PathBuf, PathBuf)> = candidates
+            .into_iter()
+            .filter_map(|(id, raw_path)| {
+                let path = PathBuf::from(raw_path);
+                let canonical = path.canonicalize().ok()?;
+                if canonical
+                    .parent()
+                    .is_some_and(|parent| parent.starts_with(&managed_root))
+                    && canonical
+                        .extension()
+                        .is_some_and(|extension| extension == "wav")
+                {
+                    Some((id, path, canonical))
+                } else {
+                    None
                 }
+            })
+            .collect();
+        if resolved.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut reserved = Vec::new();
+        for (id, path, canonical) in resolved {
+            let changed = transaction.execute(
+                "UPDATE history SET audio_path=NULL
+                 WHERE id=?1 AND audio_path=?2
+                   AND status IN ('completed','failed','cancelled')",
+                params![id, path.to_string_lossy().as_ref()],
+            )?;
+            if changed > 0 {
+                reserved.push(RetentionReservation {
+                    id,
+                    original_path: path.to_string_lossy().into_owned(),
+                    canonical_path: canonical,
+                });
             }
         }
         transaction.commit()?;
@@ -1064,7 +1157,7 @@ mod tests {
     fn migrates_all_tables_and_records_schema_version() {
         let (_temp, storage) = storage();
 
-        assert_eq!(storage.schema_version().unwrap(), 4);
+        assert_eq!(storage.schema_version().unwrap(), 5);
         assert_eq!(storage.table_names().unwrap(), vec!["history", "settings", "vocabulary"]);
     }
 
@@ -1095,7 +1188,7 @@ mod tests {
 
         let storage = Storage::open(&database, &recordings).unwrap();
 
-        assert_eq!(storage.schema_version().unwrap(), 4);
+        assert_eq!(storage.schema_version().unwrap(), 5);
         assert_eq!(storage.table_names().unwrap(), vec!["history", "settings", "vocabulary"]);
         let terms = storage.list_vocabulary().unwrap();
         assert_eq!(
@@ -1151,7 +1244,7 @@ mod tests {
         let migrated = storage.get_recording("old").unwrap().unwrap();
         assert_eq!(migrated.text.as_deref(), Some("spoken before envelopes existed"));
         assert_eq!(migrated.peaks, None);
-        assert_eq!(storage.schema_version().unwrap(), 4);
+        assert_eq!(storage.schema_version().unwrap(), 5);
     }
 
     #[test]
@@ -1366,6 +1459,7 @@ mod tests {
                 .list_history(&HistoryQuery {
                     search: Some("gęślą".into()),
                     status: None,
+                    ..Default::default()
                 })
                 .unwrap()
                 .iter()
@@ -1378,10 +1472,22 @@ mod tests {
                 .list_history(&HistoryQuery {
                     search: None,
                     status: Some(RecordingStatus::Failed),
+                    ..Default::default()
                 })
                 .unwrap()[0]
                 .id,
             "b"
+        );
+        assert_eq!(
+            storage
+                .list_history(&HistoryQuery {
+                    limit: Some(1),
+                    offset: Some(1),
+                    ..Default::default()
+                })
+                .unwrap()
+                .len(),
+            1
         );
         storage.mark_retrying("b").unwrap();
         assert_eq!(

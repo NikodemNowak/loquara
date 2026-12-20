@@ -358,8 +358,13 @@ fn muffle(level: f32, policy: &Policy, stop: &mut Stop) {
     let empty = Vec::new();
     journal::save(&[muffled.targets(), ducked.as_ref().map_or(&empty[..], |ducked| &ducked.targets[..])]);
     let deadline = Instant::now() + MAX_HOLD;
+    let mut last_target_count = muffled.targets().len();
     while !stop.wait_for(Duration::from_millis(100)) && Instant::now() < deadline {
         muffled.tick();
+        if muffled.targets().len() != last_target_count {
+            last_target_count = muffled.targets().len();
+            journal::save(&[muffled.targets(), ducked.as_ref().map_or(&empty[..], |ducked| &ducked.targets[..])]);
+        }
     }
     muffled.end();
     duck_end(ducked);

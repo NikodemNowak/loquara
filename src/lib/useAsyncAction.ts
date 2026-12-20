@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { ToastKind } from "../components/Toast";
 import { normalizeError } from "./errors";
@@ -8,6 +8,14 @@ type Toast = (message: string, kind: ToastKind) => void;
 
 export function useAsyncAction(onToast: Toast) {
   const [pendingKey, setPendingKey] = useState("");
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const run = useCallback(async <T,>(
     key: string,
@@ -18,10 +26,14 @@ export function useAsyncAction(onToast: Toast) {
     try {
       return await action();
     } catch (error) {
-      onToast(translate(failureLabel, { error: normalizeError(error) }), "error");
+      if (mounted.current) {
+        onToast(translate(failureLabel, { error: normalizeError(error) }), "error");
+      }
       return undefined;
     } finally {
-      setPendingKey("");
+      if (mounted.current) {
+        setPendingKey("");
+      }
     }
   }, [onToast]);
 

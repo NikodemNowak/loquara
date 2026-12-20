@@ -267,6 +267,11 @@ impl Engine {
         self.shared.generation.fetch_add(1, Ordering::SeqCst);
     }
 
+    /// True if the audio engine thread has already exited (e.g. output removed).
+    pub fn is_finished(&self) -> bool {
+        self.thread.as_ref().is_none_or(|thread| thread.is_finished())
+    }
+
     /// Waits until every started capture has queued enough to be mixed.
     pub fn wait_playing(&self, timeout: Duration) -> bool {
         let deadline = Instant::now() + timeout;

@@ -233,11 +233,31 @@ fn fold(text: &str) -> String {
         .collect()
 }
 
+fn snippet_regex(pattern: &str) -> Option<Regex> {
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex};
+    static CACHE: LazyLock<Mutex<HashMap<String, Regex>>> =
+        LazyLock::new(|| Mutex::new(HashMap::new()));
+    let mut cache = CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(regex) = cache.get(pattern) {
+        return Some(regex.clone());
+    }
+    let compiled = Regex::new(pattern).ok()?;
+    if cache.len() >= 128 {
+        cache.clear();
+    }
+    cache.insert(pattern.to_owned(), compiled.clone());
+    Some(compiled)
+}
+
 /// Replaces each spoken trigger with its stored text. A trigger matches as
 /// whole words, ignoring case, Polish diacritics and the punctuation the
 /// recogniser puts around it; a whole take that is only the trigger
 /// becomes only the snippet, without a stray period.
 pub fn expand_snippets(text: &str, snippets: &[Snippet]) -> String {
+    if snippets.is_empty() || text.is_empty() {
+        return text.to_owned();
+    }
     let mut out = text.to_owned();
     // Longest first, so "mój mail służbowy" wins over "mój mail".
     let mut ordered: Vec<&Snippet> = snippets.iter().filter(|snippet| !snippet.trigger.trim().is_empty()).collect();
@@ -250,21 +270,26 @@ pub fn expand_snippets(text: &str, snippets: &[Snippet]) -> String {
         // Match on a folded copy, then splice into the original by byte
         // offsets: folding keeps character counts, so map through chars.
         let pattern = format!(r"(?i)(^|[^\p{{L}}\p{{N}}])({})([.,!?;:]?)(?:[^\p{{L}}\p{{N}}]|$)", words.join(r"[\s,.-]+"));
-        let Ok(regex) = Regex::new(&pattern) else { continue };
+        let Some(regex) = snippet_regex(&pattern) else { continue };
+        let folded_snippet = fold(&snippet.text);
+        let mut folded = fold(&out);
         let mut search_from_chars = 0usize;
         loop {
-            let folded = fold(&out);
             let folded_start = folded.char_indices().nth(search_from_chars).map_or(folded.len(), |(offset, _)| offset);
             let Some(found) = regex.captures_at(&folded, folded_start) else { break };
             let whole = found.get(2).expect("group 2 always matches");
             let mark = found.get(3).map_or(0, |mark| mark.end() - mark.start());
             let (start, end) = (char_offset(&folded, &out, whole.start()), char_offset(&folded, &out, whole.end() + mark));
             let alone = out[..start].trim().is_empty() && out[end..].trim().is_empty();
-            let kept_mark = if alone { "" } else { &out[char_offset(&folded, &out, whole.end())..end] };
+            let mark_start = char_offset(&folded, &out, whole.end());
+            let kept_mark = if alone { "" } else { &out[mark_start..end] };
             let next_starts_lower = out[end..].trim_start().chars().next().is_some_and(char::is_lowercase);
             let kept_mark = if kept_mark == "." && next_starts_lower { "" } else { kept_mark };
             let prefix_chars = out[..start].chars().count();
             let inserted_chars = snippet.text.chars().count() + kept_mark.chars().count();
+            let f_end = whole.end() + mark;
+            let f_mark = if kept_mark.is_empty() { "" } else { &folded[whole.end()..f_end] };
+            folded = format!("{}{}{}{}", &folded[..whole.start()], folded_snippet, f_mark, &folded[f_end..]);
             out = format!("{}{}{}{}", &out[..start], snippet.text, kept_mark, &out[end..]);
             search_from_chars = prefix_chars + inserted_chars;
         }

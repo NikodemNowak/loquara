@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "bun:test";
 
 import { renderWithI18n } from "../../test/renderWithI18n";
 import { adapterStub, recordings, settings } from "../../test/fixtures";

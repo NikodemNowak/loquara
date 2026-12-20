@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "mow-default",
-  "description": "Domyslne uprawnienia okien aplikacji Loquara.",
-  "windows": ["main", "overlay"],
+  "description": "Domyslne uprawnienia glownego okna aplikacji Loquara.",
+  "windows": ["main"],
   "permissions": [
     "core:default",
     "core:event:default",

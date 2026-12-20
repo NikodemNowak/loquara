@@ -65,7 +65,7 @@ export function TextSettings({ settings, save }: { settings: AppSettings; save: 
           {snippets.map((item) => <li key={item.trigger} className="text-rule">
             <span className="text-rule__main"><strong>„{item.trigger}”</strong><small>{item.text}</small></span>
             <button type="button" className="icon-button" aria-label={t("settings.text.remove", { name: item.trigger })}
-              onClick={() => void save({ snippets: snippets.filter((other) => other !== item) })}><Trash2 size={14} /></button>
+              onClick={() => void save({ snippets: snippets.filter((other) => other.trigger !== item.trigger) })}><Trash2 size={14} /></button>
           </li>)}
         </ul> : <p className="settings-empty">{t("settings.text.snippets.empty")}</p>}
         <form className="text-rule-form" onSubmit={(event) => { event.preventDefault(); addSnippet(); }}>
@@ -93,7 +93,7 @@ export function TextSettings({ settings, save }: { settings: AppSettings; save: 
                 onChange={(event) => updateProfile(index, { pressEnter: event.target.checked })} />{t("settings.text.profiles.enter")}</label>
             </span>
             <button type="button" className="icon-button" aria-label={t("settings.text.remove", { name: item.app })}
-              onClick={() => void save({ appProfiles: profiles.filter((other) => other !== item) })}><Trash2 size={14} /></button>
+              onClick={() => void save({ appProfiles: profiles.filter((other) => other.app !== item.app) })}><Trash2 size={14} /></button>
           </li>)}
         </ul> : <p className="settings-empty">{t("settings.text.profiles.empty")}</p>}
         <form className="text-rule-form text-rule-form--inline" onSubmit={(event) => { event.preventDefault(); addProfile(); }}>

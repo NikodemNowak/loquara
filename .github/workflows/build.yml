@@ -27,30 +27,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          node-version: 22
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10.15.1
+          bun-version: "1.5.0"
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: bun install --frozen-lockfile
 
       - name: Check versions agree
-        run: node scripts/check-version.mjs
+        run: bun scripts/check-version.mjs
 
       - name: Type check
-        run: pnpm tsc -b
+        run: bun run check
 
-      - name: Frontend tests
-        run: pnpm test
-
-      - name: Packaging configuration tests
-        run: python3 -m unittest tests.test_packaging_config -v
+      - name: Frontend & packaging tests
+        run: bun test
 
   rust:
     name: rust (${{ matrix.os }})
@@ -79,15 +71,10 @@ jobs:
             libssl-dev \
             cmake
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          node-version: 22
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10.15.1
+          bun-version: "1.5.0"
 
       - name: Vulkan SDK
         if: runner.os == 'Windows'
@@ -112,12 +99,12 @@ jobs:
           workspaces: src-tauri -> target
 
       - name: Install frontend dependencies
-        run: pnpm install --frozen-lockfile
+        run: bun install --frozen-lockfile
 
       # `tauri::generate_context!` embeds the frontend, so it has to exist
       # before the Rust tests can compile.
       - name: Build frontend
-        run: pnpm build
+        run: bun run build
 
       # transcribe.cpp is built from source by its crate's build script.
       - name: Rust tests

@@ -323,6 +323,8 @@ pub(super) fn muffle_begin_only(policy: &Policy, stop: &mut Stop, only: Option<u
             mixer.volumes.push(candidate.volume);
         }
     }
+    // Journal before lowering the originals so a crash mid-fade can restore them.
+    super::journal::save(&[&targets[..]]);
     // Lower the originals; Windows glides the change itself.
     fade(&mut mixer, &mut targets, 1.0, ATTENUATION, Duration::ZERO, 1, None);
     let _ = stop.wait_for(HANDOVER);
@@ -363,11 +365,13 @@ impl Muffle for Muffled {
 
     fn end(self: Box<Self>) {
         let mut this = *self;
-        // Open the filter while still playing our copy, then hand back.
-        this.engine.set_amount(0.0, MUFFLE_RAMP);
-        std::thread::sleep(MUFFLE_RAMP + Duration::from_millis(20));
-        this.engine.set_gain(0.0, Duration::from_millis(30));
-        std::thread::sleep(Duration::from_millis(35));
+        if !this.engine.is_finished() {
+            // Open the filter while still playing our copy, then hand back.
+            this.engine.set_amount(0.0, MUFFLE_RAMP);
+            std::thread::sleep(MUFFLE_RAMP + Duration::from_millis(20));
+            this.engine.set_gain(0.0, Duration::from_millis(30));
+            std::thread::sleep(Duration::from_millis(35));
+        }
         restore(&mut this.mixer, &mut this.targets, ATTENUATION, 1);
         this.engine.stop();
     }

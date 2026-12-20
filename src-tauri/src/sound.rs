@@ -50,22 +50,19 @@ fn sequence(notes: &[(f32, u32)], volume: f32, sample_rate: u32) -> Vec<i16> {
 }
 
 #[cfg(windows)]
-fn play_wav(wav: &[u8]) {
+fn play_wav(wav: &'static [u8]) {
     use std::os::raw::c_void;
-    use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_MEMORY, SND_SYNC};
-    // PlaySoundW reads the buffer asynchronously, so keep it alive on a
-    // dedicated thread that blocks until playback finishes (no use-after-free).
-    let owned = wav.to_vec();
-    std::thread::spawn(move || {
-        let pointer = owned.as_ptr() as *const u16 as *const c_void;
-        unsafe {
-            PlaySoundW(
-                pointer as windows_sys::core::PCWSTR,
-                std::ptr::null_mut(),
-                SND_SYNC | SND_MEMORY,
-            );
-        }
-    });
+    use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
+    // Static cue buffers live for the entire process, so SND_ASYNC can read
+    // them directly with zero heap allocation and zero thread spawning.
+    let pointer = wav.as_ptr() as *const u16 as *const c_void;
+    unsafe {
+        PlaySoundW(
+            pointer as windows_sys::core::PCWSTR,
+            std::ptr::null_mut(),
+            SND_ASYNC | SND_MEMORY | SND_NODEFAULT,
+        );
+    }
 }
 
 /// Plays a cue through the desktop's own audio player.
@@ -163,18 +160,22 @@ pub fn play_file(path: &std::path::Path) -> Result<(), String> {
 
 /// Dictation started: short, energetic rising cue.
 pub fn play_recording_started() {
-    play_wav(&wrap_wav(&sequence(&[(587.0, 55), (880.0, 75)], 0.35, 44_100), 44_100));
+    static WAV: std::sync::LazyLock<Vec<u8>> =
+        std::sync::LazyLock::new(|| wrap_wav(&sequence(&[(587.0, 55), (880.0, 75)], 0.35, 44_100), 44_100));
+    play_wav(&WAV);
 }
 
 /// Dictation stopped: clearly contrasting falling cue.
 pub fn play_recording_stopped() {
-    play_wav(&wrap_wav(&sequence(&[(523.0, 55), (392.0, 95)], 0.35, 44_100), 44_100));
+    static WAV: std::sync::LazyLock<Vec<u8>> =
+        std::sync::LazyLock::new(|| wrap_wav(&sequence(&[(523.0, 55), (392.0, 95)], 0.35, 44_100), 44_100));
+    play_wav(&WAV);
 }
 
 /// Transcript ready to paste: three rising notes.
 pub fn play_transcription_ready() {
-    play_wav(&wrap_wav(
-        &sequence(&[(784.0, 55), (1046.0, 55), (1318.0, 90)], 0.35, 44_100),
-        44_100,
-    ));
+    static WAV: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| {
+        wrap_wav(&sequence(&[(784.0, 55), (1046.0, 55), (1318.0, 90)], 0.35, 44_100), 44_100)
+    });
+    play_wav(&WAV);
 }

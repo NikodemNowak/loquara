@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "bun:test";
 import { clampOverlayPosition, overlayWindowSize, RecorderOverlay } from "./RecorderOverlay";
 import { createBrowserAdapter } from "../../lib/tauri";
 import { translate as t } from "../../lib/i18n/lang";

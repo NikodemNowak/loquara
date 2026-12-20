@@ -520,38 +520,163 @@ pub fn compact_wav(path: &Path) -> Result<Vec<u8>, EngineError> {
 ///
 /// Recordings are captured in whatever format the input device offers, which
 /// is routinely 48 kHz stereo, while the models are trained on 16 kHz mono.
+/// Samples are streamed in bounded chunks and downmixed inline so peak memory
+/// stays proportional to the 16 kHz mono output instead of the raw recording.
 pub fn read_as_target_rate(path: &Path) -> Result<Vec<f32>, EngineError> {
     let mut reader =
         hound::WavReader::open(path).map_err(|error| EngineError::Audio(error.to_string()))?;
     let spec = reader.spec();
-    let interleaved: Vec<f32> = match spec.sample_format {
-        hound::SampleFormat::Int => reader
-            .samples::<i32>()
-            .map(|sample| {
-                sample
-                    .map(|value| value as f32 / i32::pow(2, spec.bits_per_sample as u32 - 1) as f32)
-                    .map_err(|error| EngineError::Audio(error.to_string()))
-            })
-            .collect::<Result<_, _>>()?,
-        hound::SampleFormat::Float => reader
-            .samples::<f32>()
-            .map(|sample| sample.map_err(|error| EngineError::Audio(error.to_string())))
-            .collect::<Result<_, _>>()?,
+    let channels = spec.channels.max(1) as usize;
+    let total_frames = reader.duration() as usize;
+    let expected_out = ((total_frames as u64)
+        .saturating_mul(u64::from(TARGET_SAMPLE_RATE))
+        / u64::from(spec.sample_rate.max(1))) as usize;
+    let mut mono = Vec::with_capacity(if spec.sample_rate == TARGET_SAMPLE_RATE {
+        total_frames
+    } else {
+        total_frames.min(RESAMPLE_INPUT_CHUNK)
+    });
+    let inv_channels = 1.0_f32 / channels as f32;
+    let scale = if spec.bits_per_sample > 0 && spec.bits_per_sample <= 32 {
+        1.0_f32 / (1_u64 << (spec.bits_per_sample - 1)) as f32
+    } else {
+        1.0_f32
     };
-    let mono = if spec.channels <= 1 { interleaved } else { downmix(&interleaved, spec.channels) };
-    resample(mono, spec.sample_rate)
+
+    if spec.sample_rate == TARGET_SAMPLE_RATE {
+        let mut frame_sum = 0.0_f32;
+        let mut ch = 0usize;
+        match spec.sample_format {
+            hound::SampleFormat::Int => {
+                for sample in reader.samples::<i32>() {
+                    let value = sample.map_err(|error| EngineError::Audio(error.to_string()))?;
+                    frame_sum += value as f32 * scale;
+                    ch += 1;
+                    if ch == channels {
+                        mono.push(frame_sum * inv_channels);
+                        frame_sum = 0.0;
+                        ch = 0;
+                    }
+                }
+            }
+            hound::SampleFormat::Float => {
+                for sample in reader.samples::<f32>() {
+                    let value = sample.map_err(|error| EngineError::Audio(error.to_string()))?;
+                    frame_sum += value;
+                    ch += 1;
+                    if ch == channels {
+                        mono.push(frame_sum * inv_channels);
+                        frame_sum = 0.0;
+                        ch = 0;
+                    }
+                }
+            }
+        }
+        return Ok(mono);
+    }
+
+    let mut resampler = target_rate_resampler(spec.sample_rate)?;
+    let mut output = Vec::with_capacity(expected_out.saturating_add(RESAMPLE_INPUT_CHUNK));
+    let mut chunk = Vec::with_capacity(RESAMPLE_INPUT_CHUNK);
+    let mut input_frames = 0usize;
+    let mut frame_sum = 0.0_f32;
+    let mut ch = 0usize;
+
+    let mut push_frame = |sample: f32, chunk: &mut Vec<f32>, output: &mut Vec<f32>, resampler: &mut SincFixedIn<f32>| -> Result<(), EngineError> {
+        chunk.push(sample);
+        input_frames += 1;
+        if chunk.len() == RESAMPLE_INPUT_CHUNK {
+            let waves = resampler
+                .process(&[chunk.as_slice()], None)
+                .map_err(|error| EngineError::Audio(error.to_string()))?;
+            if let Some(channel) = waves.first() {
+                output.extend_from_slice(channel);
+            }
+            chunk.clear();
+        }
+        Ok(())
+    };
+
+    match spec.sample_format {
+        hound::SampleFormat::Int => {
+            for sample in reader.samples::<i32>() {
+                let value = sample.map_err(|error| EngineError::Audio(error.to_string()))?;
+                frame_sum += value as f32 * scale;
+                ch += 1;
+                if ch == channels {
+                    push_frame(frame_sum * inv_channels, &mut chunk, &mut output, &mut resampler)?;
+                    frame_sum = 0.0;
+                    ch = 0;
+                }
+            }
+        }
+        hound::SampleFormat::Float => {
+            for sample in reader.samples::<f32>() {
+                let value = sample.map_err(|error| EngineError::Audio(error.to_string()))?;
+                frame_sum += value;
+                ch += 1;
+                if ch == channels {
+                    push_frame(frame_sum * inv_channels, &mut chunk, &mut output, &mut resampler)?;
+                    frame_sum = 0.0;
+                    ch = 0;
+                }
+            }
+        }
+    }
+
+    if input_frames == 0 {
+        return Ok(Vec::new());
+    }
+    let waves = if chunk.is_empty() {
+        resampler.process_partial::<&[f32]>(None, None)
+    } else {
+        resampler.process_partial(Some(&[chunk.as_slice()]), None)
+    }
+    .map_err(|error| EngineError::Audio(error.to_string()))?;
+    if let Some(channel) = waves.first() {
+        output.extend_from_slice(channel);
+    }
+    let expected = (input_frames as u64)
+        .saturating_mul(u64::from(TARGET_SAMPLE_RATE))
+        / u64::from(spec.sample_rate);
+    output.truncate(expected as usize);
+    Ok(output)
 }
 
-/// Averages channels into one. Speech is centred in both, so a mean keeps it
-/// and cancels a little of whatever is only on one side.
+/// Averages active channels into one. If a multi-channel interface has an
+/// unplugged/silent channel (peak < 0.001) alongside live audio (> 0.01), the
+/// dead channel is excluded so speech is not attenuated by 6 dB.
 pub(crate) fn downmix(interleaved: &[f32], channels: u16) -> Vec<f32> {
     if channels <= 1 {
         return interleaved.to_vec();
     }
-    let channels = channels as usize;
+    let ch_count = channels as usize;
+    let mut peaks = vec![0.0_f32; ch_count];
+    for frame in interleaved.chunks_exact(ch_count) {
+        for (peak, &sample) in peaks.iter_mut().zip(frame.iter()) {
+            let abs = sample.abs();
+            if abs.is_finite() && abs > *peak {
+                *peak = abs;
+            }
+        }
+    }
+    let max_peak = peaks.iter().copied().fold(0.0_f32, f32::max);
+    let active_mask: Vec<bool> = if max_peak > 0.01 {
+        peaks.iter().map(|&peak| peak >= 0.001).collect()
+    } else {
+        vec![true; ch_count]
+    };
+    let active_count = active_mask.iter().filter(|&&active| active).count().max(1) as f32;
     interleaved
-        .chunks_exact(channels)
-        .map(|frame| frame.iter().sum::<f32>() / channels as f32)
+        .chunks_exact(ch_count)
+        .map(|frame| {
+            frame
+                .iter()
+                .zip(active_mask.iter())
+                .filter_map(|(&sample, &active)| active.then_some(sample))
+                .sum::<f32>()
+                / active_count
+        })
         .collect()
 }
 
@@ -560,6 +685,7 @@ pub(crate) fn downmix(interleaved: &[f32], channels: u16) -> Vec<f32> {
 /// Uses a windowed-sinc resampler rather than dropping samples: plain
 /// decimation folds everything above 8 kHz back down into the speech band as
 /// aliasing, which the acoustic model then has to hear through.
+#[cfg(test)]
 fn resample(samples: Vec<f32>, from_rate: u32) -> Result<Vec<f32>, EngineError> {
     if from_rate == TARGET_SAMPLE_RATE || samples.is_empty() {
         return Ok(samples);

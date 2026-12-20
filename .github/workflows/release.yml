@@ -29,18 +29,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          node-version: 22
+          bun-version: "1.5.0"
 
       - name: Check versions agree
-        run: node scripts/check-version.mjs
+        run: bun scripts/check-version.mjs
 
       - name: Resolve tag
         id: version
         shell: bash
-        run: echo "tag=v$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+        run: echo "tag=v$(bun -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
 
   build:
     name: build (${{ matrix.name }})
@@ -82,15 +82,10 @@ jobs:
             libssl-dev \
             cmake
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          node-version: 22
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10.15.1
+          bun-version: "1.5.0"
 
       - name: Vulkan SDK
         if: runner.os == 'Windows'
@@ -120,18 +115,18 @@ jobs:
           key: ${{ matrix.name }}
 
       - name: Install frontend dependencies
-        run: pnpm install --frozen-lockfile
+        run: bun install --frozen-lockfile
 
       - name: Frontend tests
-        run: pnpm test
+        run: bun test
 
       - name: Build bundles
         shell: bash
         run: |
           if [ -n "${{ matrix.target }}" ]; then
-            pnpm tauri build --target "${{ matrix.target }}" --bundles "${{ matrix.bundles }}"
+            bun run tauri build --target "${{ matrix.target }}" --bundles "${{ matrix.bundles }}"
           else
-            pnpm tauri build --bundles "${{ matrix.bundles }}"
+            bun run tauri build --bundles "${{ matrix.bundles }}"
           fi
 
       - name: Check that bundles were produced

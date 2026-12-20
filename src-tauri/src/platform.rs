@@ -552,9 +552,9 @@ pub fn register_shortcuts<R: Runtime>(
 ) -> Result<(), PlatformError> {
     let toggle = Shortcut::parse(toggle)?.to_string();
     let manager = app.global_shortcut();
-    manager
-        .unregister_all()
-        .map_err(|error| PlatformError::ShortcutRegistration(error.to_string()))?;
+    if manager.is_registered(toggle.as_str()) {
+        return Ok(());
+    }
     manager
         .register(toggle.as_str())
         .map_err(|error| PlatformError::ShortcutRegistration(error.to_string()))
@@ -1296,6 +1296,13 @@ fn send_inputs_with_hold(
         )
     };
     if sent_up != up.len() as u32 {
+        // Retry any remaining key-up events individually so modifier keys
+        // do not stay logically stuck down system-wide.
+        for input in &up[(sent_up as usize).min(up.len())..] {
+            unsafe {
+                SendInput(1, input, size_of::<INPUT>().try_into().unwrap_or(i32::MAX));
+            }
+        }
         return Err(PlatformError::PasteFailed(format!(
             "SendInput up accepted {sent_up}/{} events",
             up.len()

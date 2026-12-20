@@ -49,7 +49,12 @@ impl IMMNotificationClient_Impl for Notifications_Impl {
         if flow == eCapture { self.changed(); }
         Ok(())
     }
-    fn OnPropertyValueChanged(&self, _id: &PCWSTR, _key: &PROPERTYKEY) -> windows_core::Result<()> { self.changed(); Ok(()) }
+    fn OnPropertyValueChanged(&self, _id: &PCWSTR, _key: &PROPERTYKEY) -> windows_core::Result<()> {
+        // Ignore unrelated endpoint property changes (render volume, icons,
+        // metadata) — add/remove/state/default callbacks already cover capture
+        // device availability and default-device switches.
+        Ok(())
+    }
 }
 
 #[derive(Clone, serde::Serialize)]

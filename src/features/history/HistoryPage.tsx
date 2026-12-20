@@ -132,6 +132,8 @@ export function HistoryPage({
             { value: "completed", label: t("history.filter.completed") },
             { value: "failed", label: t("history.filter.failed") },
             { value: "recording", label: t("history.filter.recording") },
+            { value: "processing", label: labels.processing },
+            { value: "cancelled", label: labels.cancelled },
           ]}
         />
         <button
@@ -153,11 +155,28 @@ export function HistoryPage({
       </div>
 
       <div className="history-workspace">
-        <div className="history-list" aria-label={t("history.list.label")}>
+        <div
+          className="history-list"
+          aria-label={t("history.list.label")}
+          onKeyDown={(event) => {
+            if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+            if (!filtered.length) return;
+            event.preventDefault();
+            const currentIndex = filtered.findIndex((item) => item.id === selected?.id);
+            const nextIndex = event.key === "ArrowDown"
+              ? Math.min(filtered.length - 1, currentIndex + 1)
+              : Math.max(0, currentIndex - 1);
+            const next = filtered[nextIndex];
+            if (next && next.id !== selected?.id) {
+              setInspectorReady(false);
+              setSelectedId(next.id);
+            }
+          }}
+        >
           {filtered.map((item) => (
             <button
               key={item.id}
-              ref={item.id === selectedId ? selectedRowRef : undefined}
+              ref={item.id === selected?.id ? selectedRowRef : undefined}
               className={`history-row ${selected?.id === item.id ? "history-row--selected" : ""}`}
               onClick={() => {
                 setInspectorReady(false);

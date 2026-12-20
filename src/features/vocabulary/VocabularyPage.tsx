@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { ChevronDown, Plus, Search, Trash2 } from "../../components/Icons";
 import { EmptyState } from "../../components/EmptyState";
@@ -8,6 +8,7 @@ import type { VocabularyEntry, VocabularySuggestion } from "../../lib/types";
 import { normalizeError } from "../../lib/errors";
 import { useAsyncAction } from "../../lib/useAsyncAction";
 import { useI18n } from "../../lib/i18n";
+import { getViewCache } from "../../lib/viewCache";
 
 const parseAliases = (value: string) => value.split(",").map((alias) => alias.trim()).filter(Boolean);
 const countKey = (count: number) => count === 1 ? "vocab.count.one" as const
@@ -21,37 +22,54 @@ export function VocabularyPage({
   onToast: (message: string, kind: ToastKind) => void;
 }) {
   const { t } = useI18n();
-  const [items, setItems] = useState<VocabularyEntry[]>([]);
-  const [suggestions, setSuggestions] = useState<VocabularySuggestion[]>([]);
+  const cache = useMemo(() => getViewCache(adapter), [adapter]);
+  const [items, setItems] = useState<VocabularyEntry[]>(() => cache.vocabulary ?? []);
+  const [suggestions, setSuggestions] = useState<VocabularySuggestion[]>(() => cache.vocabularySuggestions ?? []);
   const [term, setTerm] = useState("");
   const [aliases, setAliases] = useState("");
   const [showAliases, setShowAliases] = useState(false);
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cache.vocabulary);
   const [loadError, setLoadError] = useState("");
   const { busy, pendingKey, run } = useAsyncAction(onToast);
   const load = useCallback(async () => {
-    setLoading(true);
+    if (!cache.vocabulary) setLoading(true);
     setLoadError("");
-    try {
-      setItems([...(await adapter.listVocabulary())]);
-    } catch (error) {
-      setLoadError(normalizeError(error));
-      return;
-    } finally {
+    const [vocabResult, suggestionsResult] = await Promise.allSettled([
+      adapter.listVocabulary(),
+      adapter.vocabularySuggestions(),
+    ]);
+    if (vocabResult.status === "fulfilled") {
+      const next = [...vocabResult.value];
+      cache.vocabulary = next;
+      setItems(next);
+    } else {
+      if (!cache.vocabulary) setLoadError(normalizeError(vocabResult.reason));
       setLoading(false);
+      return;
     }
+    setLoading(false);
     // Suggestions are a bonus: a failure here just leaves the section hidden.
-    try { setSuggestions([...(await adapter.vocabularySuggestions())]); } catch { setSuggestions([]); }
-  }, [adapter]);
+    if (suggestionsResult.status === "fulfilled") {
+      const nextSuggestions = [...suggestionsResult.value];
+      cache.vocabularySuggestions = nextSuggestions;
+      setSuggestions(nextSuggestions);
+    } else {
+      cache.vocabularySuggestions = [];
+      setSuggestions([]);
+    }
+  }, [adapter, cache]);
   useEffect(() => { void load(); }, [load]);
   const filtered = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
     return items.filter((item) => [item.term, ...item.aliases].join(" ").toLocaleLowerCase().includes(query));
   }, [items, search]);
   // The backend merges into an existing term, so the entry replaces by id.
-  const store = (item: VocabularyEntry) => setItems((current) =>
-    current.some(({ id }) => id === item.id) ? current.map((entry) => entry.id === item.id ? item : entry) : [...current, item]);
+  const store = (item: VocabularyEntry) => setItems((current) => {
+    const next = current.some(({ id }) => id === item.id) ? current.map((entry) => entry.id === item.id ? item : entry) : [...current, item];
+    cache.vocabulary = next;
+    return next;
+  });
 
   const add = async () => {
     if (!term.trim() || busy) return;
@@ -64,29 +82,40 @@ export function VocabularyPage({
   const remove = async (item: VocabularyEntry) => {
     await run(`delete-${item.id}`, async () => {
       if (await adapter.deleteVocabulary(item.id)) {
-        setItems((current) => current.filter(({ id }) => id !== item.id));
-        setSuggestions((current) => current.filter(({ termId }) => termId !== item.id));
+        setItems((current) => {
+          const next = current.filter(({ id }) => id !== item.id);
+          cache.vocabulary = next;
+          return next;
+        });
+        setSuggestions((current) => {
+          const next = current.filter(({ termId }) => termId !== item.id);
+          cache.vocabularySuggestions = next;
+          return next;
+        });
       }
     }, "vocab.error.remove");
   };
   const accept = async (suggestion: VocabularySuggestion) => {
     await run(`suggest-${suggestion.termId}-${suggestion.heard}`, async () => {
       store(await adapter.addVocabulary(suggestion.term, [suggestion.heard]));
-      setSuggestions((current) => current.filter((item) => item !== suggestion));
+      setSuggestions((current) => {
+        const next = current.filter(
+          (item) => item.termId !== suggestion.termId || item.heard !== suggestion.heard,
+        );
+        cache.vocabularySuggestions = next;
+        return next;
+      });
     }, "vocab.error.add");
-  };
-  const submitOnEnter = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Enter") { event.preventDefault(); void add(); }
   };
 
   return (
     <section className="page vocabulary-page">
       <header className="page-header"><div><h1>{t("vocab.title")}</h1><p>{t("vocab.subtitle")}</p><p className="vocabulary-intro">{t("vocab.intro")}</p></div></header>
-      <div className="vocabulary-add">
-        <label><span>{t("vocab.term.label")}</span><input value={term} onChange={(event) => setTerm(event.target.value)} onKeyDown={submitOnEnter} placeholder={t("vocab.term.placeholder")} /></label>
-        <button className="primary-button" disabled={!term.trim() || busy} onClick={() => void add()}><Plus size={16} />{pendingKey === "add" ? t("vocab.adding") : t("vocab.add")}</button>
-        {showAliases && <label className="vocabulary-aliases"><span>{t("vocab.aliases.label")}</span><input value={aliases} onChange={(event) => setAliases(event.target.value)} onKeyDown={submitOnEnter} placeholder={t("vocab.aliases.placeholder")} /></label>}
-      </div>
+      <form className="vocabulary-add" onSubmit={(event) => { event.preventDefault(); void add(); }}>
+        <label><span>{t("vocab.term.label")}</span><input value={term} onChange={(event) => setTerm(event.target.value)} placeholder={t("vocab.term.placeholder")} /></label>
+        <button type="submit" className="primary-button" disabled={!term.trim() || busy}><Plus size={16} />{pendingKey === "add" ? t("vocab.adding") : t("vocab.add")}</button>
+        {showAliases && <label className="vocabulary-aliases"><span>{t("vocab.aliases.label")}</span><input value={aliases} onChange={(event) => setAliases(event.target.value)} placeholder={t("vocab.aliases.placeholder")} /></label>}
+      </form>
       <button className="text-button vocabulary-toggle" aria-expanded={showAliases} onClick={() => setShowAliases((open) => !open)}>{t("vocab.aliases.toggle")}<ChevronDown size={14} /></button>
       <div className="section-heading"><div><h2>{t("vocab.saved.title")}</h2><p>{t(countKey(items.length), { count: items.length })}</p></div><label className="search-field search-field--small"><Search size={16} /><span className="sr-only">{t("vocab.search.label")}</span><input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("vocab.search.placeholder")} /></label></div>
       <div className="vocabulary-list">

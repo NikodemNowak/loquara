@@ -183,9 +183,9 @@ impl ProgressiveFinal {
     pub fn commit(&mut self) -> Vec<ReadyWindow> {
         let total = self.stream.output().len();
         // Silence shortening can only shrink the stream, so no window can
-        // become final until at least 8 s + 400 ms of fresh raw samples have
+        // become final until at least 10 s + 500 ms of fresh raw samples have
         // arrived past the last committed source position, and we avoid
-        // rescanning on every tick until at least 400 ms of new audio arrived.
+        // rescanning on every tick until at least 500 ms of new audio arrived.
         if total.saturating_sub(self.last_source_end) <= EARLY_PAUSE_MIN_WINDOW_SAMPLES + EARLY_PAUSE_SILENCE_SAMPLES
             || total.saturating_sub(self.last_scan_source) < EARLY_PAUSE_SILENCE_SAMPLES
         {

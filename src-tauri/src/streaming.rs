@@ -118,6 +118,9 @@ impl AudioPump {
                 .map_err(|error| error.to_string())?;
                 first = false;
                 if let Some(wave) = waves.first() {
+                    if wave.is_empty() {
+                        break;
+                    }
                     out.extend(wave.iter().map(|sample| f32_to_i16(*sample)));
                 } else {
                     return Err("resampler produced no tail".into());

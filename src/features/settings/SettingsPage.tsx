@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Check, Trash2 } from "../../components/Icons";
 import "./SettingsPage.css";
@@ -16,6 +16,7 @@ import { microphoneChoices, microphonePreferences } from "../../lib/microphones"
 import { normalizeError } from "../../lib/errors";
 import { formatBytes as formatSize } from "../../lib/bytes";
 import { useI18n } from "../../lib/i18n";
+import { getViewCache } from "../../lib/viewCache";
 
 function ProviderMark({ provider }: { provider: string }) {
   return <span className={`provider-mark provider-mark--${provider.toLowerCase()}`} aria-label={provider} title={provider}>
@@ -52,17 +53,18 @@ export function SettingsPage({
   onToast: (message: string, kind: ToastKind) => void;
 }) {
   const { t } = useI18n();
+  const cache = useMemo(() => getViewCache(adapter), [adapter]);
   const [settings, setSettings] = useState(initialSettings);
   const [tab, setTab] = useState<"dictation" | "text" | "models" | "app">("dictation");
-  const [devices, setDevices] = useState<InputDeviceInfo[]>([]);
+  const [devices, setDevices] = useState<InputDeviceInfo[]>(() => cache.devices ?? []);
   const [deviceError, setDeviceError] = useState("");
-  const [devicesLoading, setDevicesLoading] = useState(true);
+  const [devicesLoading, setDevicesLoading] = useState(() => !cache.devices);
   const [deviceRetry, setDeviceRetry] = useState(0);
-  const [modelStatus, setModelStatus] = useState<ModelStatus>();
+  const [modelStatus, setModelStatus] = useState<ModelStatus | undefined>(() => cache.modelStatus?.[initialSettings.model]);
   const [statusRetry, setStatusRetry] = useState(0);
-  const [models, setModels] = useState<ModelDescriptor[]>([]);
-  const [hardware, setHardware] = useState<HardwareInfo>();
-  const [modelsLoading, setModelsLoading] = useState(true);
+  const [models, setModels] = useState<ModelDescriptor[]>(() => cache.models ?? []);
+  const [hardware, setHardware] = useState<HardwareInfo | undefined>(() => cache.hardware);
+  const [modelsLoading, setModelsLoading] = useState(() => !cache.models);
   const [modelsError, setModelsError] = useState("");
   const [modelsRetry, setModelsRetry] = useState(0);
   const [systemMemory, setSystemMemory] = useState<{ vramGb: number; ramGb: number; cpuCores: number }>({ vramGb: 0, ramGb: 0, cpuCores: 0 });
@@ -79,15 +81,18 @@ export function SettingsPage({
   useEffect(() => setSettings(initialSettings), [initialSettings]);
   useEffect(() => {
     let active = true;
-    setDevicesLoading(true);
+    if (!cache.devices || deviceRetry > 0) setDevicesLoading(true);
     setDeviceError("");
     void adapter.listInputDevices()
-      .then((loaded) => { if (active) setDevices(loaded); })
+      .then((loaded) => {
+        cache.devices = loaded;
+        if (active) setDevices(loaded);
+      })
       .catch((error) => {
         if (active) setDeviceError(t("settings.mic.error", { error: normalizeError(error) }));
       }).finally(() => { if (active) setDevicesLoading(false); });
     return () => { active = false; };
-  }, [adapter, deviceRetry, t]);
+  }, [adapter, cache, deviceRetry, t]);
 
   useEffect(() => {
     let active = true;
@@ -100,21 +105,34 @@ export function SettingsPage({
 
   useEffect(() => {
     let active = true;
-    setModelsLoading(true);
+    if (!cache.models || modelsRetry > 0) setModelsLoading(true);
     setModelsError("");
-    void adapter.getHardware().then((found) => { if (active) setHardware(found); }).catch(() => undefined);
+    void adapter.getHardware()
+      .then((found) => {
+        cache.hardware = found;
+        if (active) setHardware(found);
+      })
+      .catch(() => undefined);
     void adapter.listModels()
-      .then((loaded) => { if (active) setModels(loaded); })
+      .then((loaded) => {
+        cache.models = loaded;
+        if (active) setModels(loaded);
+      })
       .catch((error) => { if (active) setModelsError(normalizeError(error)); })
       .finally(() => { if (active) setModelsLoading(false); });
     return () => { active = false; };
-  }, [adapter, modelsRetry]);
+  }, [adapter, cache, modelsRetry]);
 
   useEffect(() => {
     let active = true;
-    setModelStatus(undefined);
+    const cached = cache.modelStatus?.[settings.model];
+    if (cached && statusRetry === 0) setModelStatus(cached);
+    else if (statusRetry > 0) setModelStatus(undefined);
     void adapter.getModelStatus()
-      .then((status) => { if (active) setModelStatus(status); })
+      .then((status) => {
+        cache.modelStatus = { ...cache.modelStatus, [settings.model]: status };
+        if (active) setModelStatus(status);
+      })
       .catch((error) => {
         if (active) setModelStatus({
           state: "error",
@@ -125,19 +143,39 @@ export function SettingsPage({
         });
       });
     return () => { active = false; };
-  }, [adapter, settings.model, statusRetry]);
+  }, [adapter, cache, settings.model, statusRetry]);
 
   useEffect(() => {
-      const ramGb = (navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 0;
-      const vramGb = 0;
-      setSystemMemory({ vramGb, ramGb, cpuCores: navigator.hardwareConcurrency ?? 0 });
-  }, []);
+    let active = true;
+    void adapter.getHardware?.()
+      .then((hardware) => {
+        if (!active || !hardware) return;
+        const ramGb = (navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 0;
+        const vramGb = hardware.gpu?.dedicated ? hardware.gpu.memoryGb : 0;
+        setSystemMemory({ vramGb, ramGb, cpuCores: hardware.cpuThreads || (navigator.hardwareConcurrency ?? 0) });
+      })
+      .catch(() => {
+        if (!active) return;
+        const ramGb = (navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 0;
+        setSystemMemory({ vramGb: 0, ramGb, cpuCores: navigator.hardwareConcurrency ?? 0 });
+      });
+    return () => { active = false; };
+  }, [adapter]);
 
   useEffect(() => {
     let active = true;
     let unlisten: (() => void) | undefined;
+    let lastPercent = -1;
+    let lastModel = "";
     void adapter.onModelProgress((progress) => {
-      if (active) setDownloadProgress(progress);
+      if (!active) return;
+      const total = progress.totalBytes ?? 0;
+      const percent = total > 0 ? Math.floor((progress.downloadedBytes / total) * 100) : -1;
+      if (progress.model !== lastModel || percent !== lastPercent || progress.downloadedBytes === total) {
+        lastModel = progress.model;
+        lastPercent = percent;
+        setDownloadProgress(progress);
+      }
     }).then((dispose) => {
       if (active) unlisten = dispose;
       else dispose();
@@ -151,6 +189,7 @@ export function SettingsPage({
   // Mirrors `settings` so a save always composes against the newest values,
   // even when two controls are changed faster than React re-renders.
   const latest = useRef(initialSettings);
+  const saveSeq = useRef(0);
   useEffect(() => { latest.current = settings; }, [settings]);
 
   /**
@@ -163,6 +202,7 @@ export function SettingsPage({
    * other control flash as it greys out and back.
    */
   const save = async (patch: Partial<AppSettings>) => {
+    const seq = ++saveSeq.current;
     const previous = latest.current;
     const next = { ...previous, ...patch, overlaySize: "mini" as const };
     latest.current = next;
@@ -170,11 +210,13 @@ export function SettingsPage({
     try {
       const result = await adapter.updateSettings(next);
       const persisted = await adapter.getSettings().catch(() => result.settings);
+      if (seq !== saveSeq.current) return;
       latest.current = persisted;
       setSettings(persisted);
       onSettingsChange?.(persisted);
       if (result.warning) onToast(result.warning, "info");
     } catch (error) {
+      if (seq !== saveSeq.current) return;
       latest.current = previous;
       setSettings(previous);
       onToast(t("settings.saveError", { error: normalizeError(error) }), "error");
