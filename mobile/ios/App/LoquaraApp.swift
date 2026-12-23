@@ -8,7 +8,13 @@ struct LoquaraApp: App {
     init() {
         #if targetEnvironment(simulator)
         let arguments = ProcessInfo.processInfo.arguments
-        if arguments.contains("-demo") { DictationController.shared.showDemo(recording: arguments.contains("-recording")) }
+        if arguments.contains("-demo") {
+            // An activity can only be requested once the app is active.
+            Task {
+                try? await Task.sleep(for: .seconds(1))
+                DictationController.shared.showDemo(recording: arguments.contains("-recording"))
+            }
+        }
         #endif
     }
 

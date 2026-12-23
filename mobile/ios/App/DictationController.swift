@@ -235,7 +235,12 @@ final class DictationController {
     /// Fills the screens for CI screenshots; the simulator has no microphone or model.
     func showDemo(recording: Bool) {
         lastText = "Przejrzyj ten pull request, znajdź błędy w obsłudze sesji i zaproponuj poprawki, ale niczego jeszcze nie zmieniaj."
-        if recording { phase = .recording(since: Date().addingTimeInterval(-42)) }
+        guard recording else { return }
+        let since = Date().addingTimeInterval(-42)
+        phase = .recording(since: since)
+        activity = try? Activity.request(
+            attributes: DictationActivityAttributes(),
+            content: .init(state: .init(stage: .recording, startedAt: since), staleDate: nil))
     }
     #endif
 }

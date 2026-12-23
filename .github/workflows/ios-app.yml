@@ -66,14 +66,19 @@ jobs:
           brew install xcodegen && xcodegen generate
           id=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for k in sorted(d) for x in d[k] if 'iPhone' in x['name'] and 'Pro' in x['name']][-1])")
           xcrun simctl boot "$id" || true; xcrun simctl bootstatus "$id"
+          curl -fsSL -o "$RUNNER_TEMP/plan.wav" https://raw.githubusercontent.com/NikodemNowak/inzynierka/main/app/assets/benchmarks/suite-pl-plan.wav
+          export TEST_RUNNER_LOQUARA_AUDIO="$RUNNER_TEMP/plan.wav"
           set -o pipefail
           xcodebuild -project Loquara.xcodeproj -scheme Loquara -destination "id=$id" -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO test | tee test.log | grep -E "error:|Test Case|TEST" || { tail -60 test.log; exit 1; }
+            CODE_SIGNING_ALLOWED=NO test | tee test.log | grep -E "error:|Test Case|TEST|TRANSCRIPT" || { tail -60 test.log; exit 1; }
           xcrun simctl install "$id" build/Build/Products/Debug-iphonesimulator/Loquara.app
           mkdir shots
           shot() { xcrun simctl terminate "$id" pl.nikodemnowak.loquara || true; xcrun simctl launch "$id" pl.nikodemnowak.loquara "${@:2}"; sleep 6; xcrun simctl io "$id" screenshot "shots/$1.png"; }
           shot setup; shot home -demo; shot recording -demo -recording
+          xcrun simctl launch "$id" com.apple.Preferences; sleep 5; xcrun simctl io "$id" screenshot shots/island.png
           xcrun simctl ui "$id" appearance dark; shot recording-dark -demo -recording
+          # Small previews in the log, readable without downloading the artifact.
+          for f in shots/*.png; do sips -Z 900 -s format jpeg -s formatOptions 45 "$f" --out p.jpg >/dev/null; echo "PREVIEW $(basename "$f" .png) $(base64 -i p.jpg | tr -d '\n')"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screenshots, path: mobile/ios/shots }
