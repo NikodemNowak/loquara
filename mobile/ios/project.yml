@@ -1,0 +1,97 @@
+name: Loquara
+options:
+  bundleIdPrefix: pl.nikodemnowak
+  deploymentTarget: { iOS: "18.0" }
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+    GENERATE_INFOPLIST_FILE: NO
+packages:
+  FluidAudio:
+    url: https://github.com/FluidInference/FluidAudio.git
+    exactVersion: 0.18.8
+targets:
+  Loquara:
+    type: application
+    platform: iOS
+    sources: [App, Shared]
+    dependencies:
+      - package: FluidAudio
+      - target: LoquaraWidgets
+      - target: LoquaraKeyboard
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: pl.nikodemnowak.loquara
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Loquara
+        CFBundleDevelopmentRegion: pl
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSMicrophoneUsageDescription: Loquara zamienia Twoją mowę na tekst. Nagranie nie opuszcza telefonu.
+        NSSupportsLiveActivities: true
+        UIBackgroundModes: [audio]
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+    entitlements:
+      path: App/Loquara.entitlements
+      properties:
+        com.apple.security.application-groups: [group.pl.nikodemnowak.loquara]
+  LoquaraWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [Widgets, Shared/DictationActivity.swift]
+    settings:
+      base: { PRODUCT_BUNDLE_IDENTIFIER: pl.nikodemnowak.loquara.widgets }
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Loquara
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension: { NSExtensionPointIdentifier: com.apple.widgetkit-extension }
+  LoquaraKeyboard:
+    type: app-extension
+    platform: iOS
+    sources: [Keyboard, Shared/SharedTranscript.swift]
+    settings:
+      base: { PRODUCT_BUNDLE_IDENTIFIER: pl.nikodemnowak.loquara.keyboard }
+    info:
+      path: Keyboard/Info.plist
+      properties:
+        CFBundleDisplayName: Loquara
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.keyboard-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
+          NSExtensionAttributes:
+            IsASCIICapable: false
+            PrefersRightToLeft: false
+            PrimaryLanguage: pl
+            RequestsOpenAccess: true
+    entitlements:
+      path: Keyboard/LoquaraKeyboard.entitlements
+      properties:
+        com.apple.security.application-groups: [group.pl.nikodemnowak.loquara]
+  LoquaraTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies: [{ target: Loquara }]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: pl.nikodemnowak.loquara.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Loquara:
+    build: { targets: { Loquara: all, LoquaraTests: [test] } }
+    test: { targets: [LoquaraTests] }
