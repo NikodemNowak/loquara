@@ -14,8 +14,9 @@ enum SpeechModel: String, CaseIterable, Identifiable, Codable, Sendable {
 
     private var downloadedKey: String { "downloaded.\(rawValue)" }
     var folder: URL {
-        MLModelConfigurationUtils.defaultModelsDirectory(
-            for: self == .cohereNano ? .cohereTranscribe2NanoCoreml : AsrModelVersion.v3.repo)
+        self == .cohereNano
+            ? MLModelConfigurationUtils.defaultModelsDirectory(for: .cohereTranscribe2NanoCoreml)
+            : AsrModels.defaultCacheDirectory(for: .v3)
     }
     var isDownloaded: Bool {
         UserDefaults.standard.bool(forKey: downloadedKey) && FileManager.default.fileExists(atPath: folder.path)
