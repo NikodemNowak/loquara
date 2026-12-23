@@ -42,7 +42,8 @@ final class LoquaraTests: XCTestCase {
         let text = try await engine.transcribe(
             samples, model: .cohereNano, language: .polish, clean: true, reuse: reuse)
         print("TRANSCRIPT \(text)")
-        XCTAssertGreaterThan(reuse.statistics.hits, 0)
+        let hits = await reuse.statistics().hits
+        XCTAssertGreaterThan(hits, 0)
         for phrase in ["hulajnogę", "projekt z robotyki", "Bartka", "pendrive"] {
             XCTAssertTrue(text.contains(phrase), "missing \(phrase)")
         }
