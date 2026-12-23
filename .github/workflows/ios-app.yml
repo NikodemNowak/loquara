@@ -3,7 +3,7 @@ name: ios-app
 on:
   push:
     paths: ["mobile/ios/**", ".github/workflows/ios-app.yml"]
-    tags-ignore: ["**"]
+    branches: ["**"]
   workflow_dispatch:
 
 permissions:
