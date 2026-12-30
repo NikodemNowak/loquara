@@ -621,7 +621,8 @@ mod journal {
     /// The app's own per-user data directory (the one Tauri uses), never a
     /// shared temp directory another user could plant a file in. `None`
     /// turns journaling off rather than falling back to `/tmp`.
-    fn path() -> Option<PathBuf> {
+    #[cfg(not(test))]
+    fn directory() -> Option<PathBuf> {
         let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
         let base = if cfg!(windows) {
             var("APPDATA")
@@ -630,7 +631,18 @@ mod journal {
         } else {
             var("XDG_DATA_HOME").or_else(|| var("HOME").map(|home| home.join(".local/share")))
         }?;
-        let directory = base.join("io.loquara.desktop");
+        Some(base.join("io.loquara.desktop"))
+    }
+
+    /// Tests run beside an installed Loquara, whose journal is not theirs to
+    /// overwrite or delete.
+    #[cfg(test)]
+    fn directory() -> Option<PathBuf> {
+        Some(std::env::temp_dir().join(format!("loquara-tests-{}", std::process::id())))
+    }
+
+    pub(super) fn path() -> Option<PathBuf> {
+        let directory = directory()?;
         std::fs::create_dir_all(&directory).ok()?;
         Some(directory.join("media-ducking.json"))
     }
@@ -725,6 +737,13 @@ pub(crate) fn recovered_target(entry: &JournalEntry) -> Target {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tests_never_touch_the_journal_of_an_installed_app() {
+        let path = journal::path().unwrap();
+        assert!(path.starts_with(std::env::temp_dir()));
+        assert!(path.components().all(|part| part.as_os_str() != "io.loquara.desktop"));
+    }
 
     #[test]
     fn a_tampered_journal_keeps_only_sane_volumes() {
