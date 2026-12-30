@@ -11,7 +11,7 @@ if ([string]::IsNullOrWhiteSpace($ExePath)) {
 }
 $ExePath = [IO.Path]::GetFullPath($ExePath)
 if (-not (Test-Path -LiteralPath $ExePath -PathType Leaf)) {
-    throw "Missing Loquara executable: $ExePath. Run 'pnpm tauri build' first."
+    throw "Missing Loquara executable: $ExePath. Run 'bun run tauri build' first."
 }
 if ($StartupTimeoutSeconds -le 0) {
     throw "StartupTimeoutSeconds must be positive."

@@ -16,16 +16,16 @@ The public product page for Loquara: a concise product story, a live interface p
 ## Commands
 
 ```bash
-pnpm install
-pnpm site:dev       # development server, http://localhost:1421
-pnpm site:build     # production build in site/dist
-pnpm site:preview   # serve the production build at http://127.0.0.1:4173
+bun install
+bun run site:dev       # development server, http://localhost:1421
+bun run site:build     # production build in site/dist
+bun run site:preview   # serve the production build at http://127.0.0.1:4173
 ```
 
 Type-check the site source:
 
 ```bash
-pnpm exec tsc -p site/tsconfig.json
+bun x tsc -p site/tsconfig.json
 ```
 
 ## Structure
@@ -121,9 +121,9 @@ Before publishing a build:
    - `SoftwareApplication` JSON-LD
    - the footer version
    - this README and the repository README, if needed
-3. Run `pnpm exec tsc -p site/tsconfig.json`.
-4. Run `pnpm site:build`.
-5. Run `pnpm site:preview` and check:
+3. Run `bun x tsc -p site/tsconfig.json`.
+4. Run `bun run site:build`.
+5. Run `bun run site:preview` and check:
    - Polish and English (`?lang=pl`, `?lang=en`)
    - light and dark system themes
    - desktop, tablet, and mobile widths
@@ -142,7 +142,7 @@ The site is designed for a static host. Cloudflare Pages fits the existing domai
 ### Cloudflare Pages
 
 - **Repository:** `NikodemNowak/loquara`
-- **Build command:** `pnpm site:build`
+- **Build command:** `bun run site:build`
 - **Output directory:** `site/dist`
 - **Root directory:** repository root
 - **Node:** 22

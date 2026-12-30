@@ -127,7 +127,7 @@ Loquara is a Tauri 2 desktop application:
 
 ### Prerequisites
 
-- **Node.js 22+** and **pnpm**
+- **Bun 1.5+**
 - **Rust** stable with edition 2024
 - **Windows:** Visual Studio C++ build tools and CMake
 - **macOS:** Xcode command line tools
@@ -136,24 +136,42 @@ Loquara is a Tauri 2 desktop application:
 ### Run the app
 
 ```bash
-pnpm install
-pnpm tauri dev
+bun install
+bun run tauri dev
 ```
 
 ### Test
 
 ```bash
 # Frontend
-pnpm test
+bun run test
 
 # Rust unit and platform tests
 cargo test --manifest-path src-tauri/Cargo.toml --lib
 ```
 
+### Preview the interface
+
+```bash
+bun run preview                      # every window state in a browser, without Rust
+bun run screenshots before           # photographs all states into screenshots/before
+bun run screenshots after recording  # only the states whose name contains "recording"
+```
+
+The states and their sample data live in [`preview/`](preview/) and are not part of the installed app. `screenshots/index.html` shows all sets side by side. Screenshots need Google Chrome or Microsoft Edge.
+
+### Check the code
+
+```bash
+bun run check
+bun run lint
+bun run fmt
+```
+
 ### Build installers
 
 ```bash
-pnpm tauri build
+bun run tauri build
 ```
 
 Bundles land in `src-tauri/target/release/bundle/`. The GitHub **release** workflow builds Windows, macOS (Apple silicon), and Linux on matching runners and uploads the artifacts.
@@ -165,9 +183,9 @@ The release workflow builds and tests the app on Windows, macOS, and Linux, then
 Before publishing:
 
 ```bash
-pnpm test
+bun run test
 cargo test --manifest-path src-tauri/Cargo.toml --lib
-pnpm build
+bun run build
 ```
 
 The current CI and release workflows live in [`.github/workflows`](.github/workflows).
@@ -182,9 +200,9 @@ The landing page is a static site in [`site/`](site/), with:
 - Direct downloads for every platform and installer format
 
 ```bash
-pnpm site:dev       # http://localhost:1421
-pnpm site:build     # static output in site/dist
-pnpm site:preview   # production build at http://127.0.0.1:4173
+bun run site:dev       # http://localhost:1421
+bun run site:build     # static output in site/dist
+bun run site:preview   # production build at http://127.0.0.1:4173
 ```
 
 The production URL is [loquara.nikodemnowak.pl](https://loquara.nikodemnowak.pl). Deployment and pre-release checks are documented in [`site/README.md`](site/README.md). The app CI does not publish the site.
