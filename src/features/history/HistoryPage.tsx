@@ -52,15 +52,16 @@ export function HistoryPage({
   };
   /** A completed take counts as transcribed only when it has text; an empty
    *  result reads as a missing transcript that can be run again. */
-  const missingTranscript = (item: Recording) =>
-    item.status === "completed" && !item.text?.trim();
+  const missingTranscript = (item: Recording) => item.status === "completed" && !item.text?.trim();
   const awaitsTranscript = (item: Recording) =>
     item.status === "failed" || item.status === "cancelled" || missingTranscript(item);
-  const inProgress = (item: Recording) => item.status === "recording" || item.status === "processing";
+  const inProgress = (item: Recording) =>
+    item.status === "recording" || item.status === "processing";
   const rowLabel = (item: Recording) =>
     item.text?.trim()
       ? item.text
-      : item.error ?? (item.status === "completed" ? t("history.transcript.missing") : labels[item.status]);
+      : (item.error ??
+        (item.status === "completed" ? t("history.transcript.missing") : labels[item.status]));
   const locale = dateLocale(lang);
   const timeFormatter = useMemo(
     () => new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }),
@@ -70,12 +71,19 @@ export function HistoryPage({
 
   const deferredSearch = useDeferredValue(search);
   const normalized = deferredSearch.toLocaleLowerCase(locale);
-  const filtered = useMemo(() => recordings.filter((item) => {
-    const matchesStatus = filter === "all" || item.status === filter;
-    if (!normalized) return matchesStatus;
-    const haystack = `${item.text ?? ""} ${item.error ?? ""} ${item.sourceApp ?? ""}`.toLocaleLowerCase(locale);
-    return matchesStatus && haystack.includes(normalized);
-  }), [filter, locale, normalized, recordings]);
+  const filtered = useMemo(
+    () =>
+      recordings.filter((item) => {
+        const matchesStatus = filter === "all" || item.status === filter;
+        if (!normalized) return matchesStatus;
+        const haystack =
+          `${item.text ?? ""} ${item.error ?? ""} ${item.sourceApp ?? ""}`.toLocaleLowerCase(
+            locale,
+          );
+        return matchesStatus && haystack.includes(normalized);
+      }),
+    [filter, locale, normalized, recordings],
+  );
   const selected = filtered.find((item) => item.id === selectedId) ?? filtered[0];
   const failedCount = useMemo(
     () => recordings.filter((item) => item.status === "failed").length,
@@ -106,22 +114,35 @@ export function HistoryPage({
       await fn();
       await onRefresh();
     });
-  const copy = (text: string) => run("copy", async () => {
-    if (!navigator.clipboard?.writeText) throw new Error(t("history.error.clipboard"));
-    await navigator.clipboard.writeText(text);
-  }, "history.error.copy");
+  const copy = (text: string) =>
+    run(
+      "copy",
+      async () => {
+        if (!navigator.clipboard?.writeText) throw new Error(t("history.error.clipboard"));
+        await navigator.clipboard.writeText(text);
+      },
+      "history.error.copy",
+    );
 
   return (
     <section className="page history-page">
       <header className="page-header">
-        <div><h1>{t("history.title")}</h1><p>{t("history.subtitle")}</p></div>
+        <div>
+          <h1>{t("history.title")}</h1>
+          <p>{t("history.subtitle")}</p>
+        </div>
       </header>
 
       <div className="history-toolbar">
         <label className="search-field">
           <Search size={16} />
           <span className="sr-only">{t("history.search.label")}</span>
-          <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("history.search.label")} />
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder={t("history.search.label")}
+          />
         </label>
         <Select
           label={t("history.filter.label")}
@@ -141,7 +162,8 @@ export function HistoryPage({
           onClick={() => void action("folder", () => adapter.openRecordingsFolder())}
           title={t("history.action.openFolder")}
         >
-          <FolderOpen size={15} />{t("history.action.openFolder")}
+          <FolderOpen size={15} />
+          {t("history.action.openFolder")}
         </button>
         {failedCount > 0 && (
           <button
@@ -149,7 +171,8 @@ export function HistoryPage({
             onClick={() => setPendingClear(true)}
             title={t("history.action.clearFailed")}
           >
-            <Trash2 size={14} />{t("history.action.clearFailed")}
+            <Trash2 size={14} />
+            {t("history.action.clearFailed")}
           </button>
         )}
       </div>
@@ -163,9 +186,10 @@ export function HistoryPage({
             if (!filtered.length) return;
             event.preventDefault();
             const currentIndex = filtered.findIndex((item) => item.id === selected?.id);
-            const nextIndex = event.key === "ArrowDown"
-              ? Math.min(filtered.length - 1, currentIndex + 1)
-              : Math.max(0, currentIndex - 1);
+            const nextIndex =
+              event.key === "ArrowDown"
+                ? Math.min(filtered.length - 1, currentIndex + 1)
+                : Math.max(0, currentIndex - 1);
             const next = filtered[nextIndex];
             if (next && next.id !== selected?.id) {
               setInspectorReady(false);
@@ -186,14 +210,21 @@ export function HistoryPage({
               aria-label={rowLabel(item)}
             >
               <span className="history-row__copy">
-                <span className={`history-row__text ${item.text?.trim() ? "" : "history-row__text--empty"}`}>
+                <span
+                  className={`history-row__text ${item.text?.trim() ? "" : "history-row__text--empty"}`}
+                >
                   {rowLabel(item)}
                 </span>
                 <span className="history-row__meta">
                   {item.status !== "completed" && (
-                    <span className={`record-status record-status--${item.status}`} title={labels[item.status]} />
+                    <span
+                      className={`record-status record-status--${item.status}`}
+                      title={labels[item.status]}
+                    />
                   )}
-                  <time dateTime={new Date(item.createdAt).toISOString()}>{formatTime(item.createdAt)}</time>
+                  <time dateTime={new Date(item.createdAt).toISOString()}>
+                    {formatTime(item.createdAt)}
+                  </time>
                   <span>{formatDuration(item.durationMs)}</span>
                   {item.sourceApp && <span>{item.sourceApp}</span>}
                 </span>
@@ -201,109 +232,180 @@ export function HistoryPage({
               <Waveform peaks={item.peaks} />
             </button>
           ))}
-          {!filtered.length && <EmptyState icon={<Search size={18} />} title={t("history.empty.title")} description={t("history.empty.description")} />}
+          {!filtered.length && (
+            <EmptyState
+              icon={<Search size={18} />}
+              title={t("history.empty.title")}
+              description={t("history.empty.description")}
+            />
+          )}
         </div>
 
         <aside className="record-inspector" aria-label={t("history.inspector.label")}>
-          {selected ? <>
-            {selected.status === "completed" ? (
-              <div className="inspector-transcript">
-                <div className="inspector-transcript__head">
-                  <span>{t("history.transcript.title")}</span>
-                  {edited && (
-                    <button
-                      className="primary-button"
-                      disabled={busy || !draft.trim()}
-                      onClick={() => void action("learn", async () => {
-                        const learned = await adapter.correctTranscript(selected.id, draft.trim());
-                        if (learned > 0) {
-                          onToast(learned === 1
-                            ? t("history.transcript.savedOne")
-                            : t("history.transcript.savedMany", { count: learned }), "success");
+          {selected ? (
+            <>
+              {selected.status === "completed" ? (
+                <div className="inspector-transcript">
+                  <div className="inspector-transcript__head">
+                    <span>{t("history.transcript.title")}</span>
+                    {edited && (
+                      <button
+                        className="primary-button"
+                        disabled={busy || !draft.trim()}
+                        onClick={() =>
+                          void action("learn", async () => {
+                            const learned = await adapter.correctTranscript(
+                              selected.id,
+                              draft.trim(),
+                            );
+                            if (learned > 0) {
+                              onToast(
+                                learned === 1
+                                  ? t("history.transcript.savedOne")
+                                  : t("history.transcript.savedMany", { count: learned }),
+                                "success",
+                              );
+                            }
+                          })
                         }
-                      })}
-                    >
-                      {t("history.action.saveFix")}
-                    </button>
+                      >
+                        {t("history.action.saveFix")}
+                      </button>
+                    )}
+                  </div>
+                  <textarea
+                    className="transcript-edit"
+                    value={draft}
+                    aria-label={t("history.transcript.title")}
+                    onChange={(event) => setDraft(event.target.value)}
+                  />
+                  {missingTranscript(selected) && (
+                    <p className="inspector-hint">{t("history.transcript.emptyHint")}</p>
                   )}
                 </div>
-                <textarea
-                  className="transcript-edit"
-                  value={draft}
-                  aria-label={t("history.transcript.title")}
-                  onChange={(event) => setDraft(event.target.value)}
+              ) : (
+                <p className="inspector-facts">
+                  <span>{labels[selected.status]}</span>
+                </p>
+              )}
+
+              {selected.error && (
+                <ErrorNote
+                  message={normalizeError(selected.error)}
+                  detail={errorDetail(selected.error)}
                 />
-                {missingTranscript(selected) && (
-                  <p className="inspector-hint">{t("history.transcript.emptyHint")}</p>
+              )}
+
+              {selected.audioPath && inspectorReady && (
+                <AudioPlayer
+                  adapter={adapter}
+                  recording={selected}
+                  onReveal={() => void action("reveal", () => adapter.revealRecording(selected.id))}
+                />
+              )}
+
+              <dl className="inspector-facts">
+                <div>
+                  <dt>{t("history.inspector.duration")}</dt>
+                  <dd>{formatDuration(selected.durationMs)}</dd>
+                </div>
+                <div>
+                  <dt>{t("history.inspector.model")}</dt>
+                  <dd>{selected.model ?? "—"}</dd>
+                </div>
+                <div>
+                  <dt>{t("history.inspector.audioSaved")}</dt>
+                  <dd>
+                    {selected.audioPath
+                      ? t("history.inspector.audioYesLocal")
+                      : t("history.inspector.audioNo")}
+                  </dd>
+                </div>
+              </dl>
+
+              <div className="inspector-actions">
+                <button
+                  className="text-button"
+                  disabled={!selected.text || busy}
+                  onClick={() => void copy(selected.text ?? "")}
+                >
+                  <Copy size={14} />
+                  {pendingKey === "copy" ? t("history.action.copying") : t("history.action.copy")}
+                </button>
+                <button
+                  className="text-button"
+                  disabled={!selected.text || busy}
+                  onClick={() => void action("paste", () => adapter.pasteTranscript(selected.id))}
+                >
+                  {pendingKey === "paste" ? t("common.pasting") : t("history.action.paste")}
+                </button>
+                {selected.text && (
+                  <button
+                    className="text-button"
+                    disabled={busy}
+                    onClick={() =>
+                      void action("export", async () => {
+                        const path = await adapter.exportTranscript(selected.id);
+                        onToast(t("history.action.exported", { path }), "success");
+                      })
+                    }
+                  >
+                    {pendingKey === "export"
+                      ? t("history.action.exporting")
+                      : t("history.action.export")}
+                  </button>
                 )}
+                {selected.audioPath && (
+                  <button
+                    className="text-button"
+                    disabled={busy}
+                    onClick={() =>
+                      void action("copyPath", async () => {
+                        if (!navigator.clipboard?.writeText)
+                          throw new Error(t("history.error.clipboard"));
+                        await navigator.clipboard.writeText(selected.audioPath ?? "");
+                        onToast(t("history.action.copyPathDone"), "success");
+                      })
+                    }
+                  >
+                    {t("history.action.copyPath")}
+                  </button>
+                )}
+                {selected.audioPath && !inProgress(selected) && (
+                  <button
+                    className="text-button"
+                    disabled={busy}
+                    onClick={() =>
+                      void action("retry", () => adapter.retryTranscription(selected.id))
+                    }
+                  >
+                    <RotateCcw size={14} />
+                    {pendingKey === "retry"
+                      ? t("history.action.retrying")
+                      : awaitsTranscript(selected)
+                        ? t("common.retry")
+                        : t("history.action.reprocess")}
+                  </button>
+                )}
+                {!selected.audioPath && awaitsTranscript(selected) && (
+                  <span className="retry-unavailable">{t("history.action.retryUnavailable")}</span>
+                )}
+                <button
+                  className="danger-button"
+                  disabled={inProgress(selected) || busy}
+                  onClick={() => setPendingDelete(selected.id)}
+                >
+                  <Trash2 size={15} />
+                  {pendingKey === "delete" ? t("common.deleting") : t("history.action.delete")}
+                </button>
               </div>
-            ) : (
-              <p className="inspector-facts"><span>{labels[selected.status]}</span></p>
-            )}
-
-            {selected.error && <ErrorNote message={normalizeError(selected.error)} detail={errorDetail(selected.error)} />}
-
-            {selected.audioPath && inspectorReady && (
-              <AudioPlayer
-                adapter={adapter}
-                recording={selected}
-                onReveal={() => void action("reveal", () => adapter.revealRecording(selected.id))}
-              />
-            )}
-
-            <dl className="inspector-facts">
-              <div><dt>{t("history.inspector.duration")}</dt><dd>{formatDuration(selected.durationMs)}</dd></div>
-              <div><dt>{t("history.inspector.model")}</dt><dd>{selected.model ?? "—"}</dd></div>
-              <div>
-                <dt>{t("history.inspector.audioSaved")}</dt>
-                <dd>{selected.audioPath ? t("history.inspector.audioYesLocal") : t("history.inspector.audioNo")}</dd>
-              </div>
-            </dl>
-
-            <div className="inspector-actions">
-              <button className="text-button" disabled={!selected.text || busy} onClick={() => void copy(selected.text ?? "")}>
-                <Copy size={14} />{pendingKey === "copy" ? t("history.action.copying") : t("history.action.copy")}
-              </button>
-              <button className="text-button" disabled={!selected.text || busy} onClick={() => void action("paste", () => adapter.pasteTranscript(selected.id))}>
-                {pendingKey === "paste" ? t("common.pasting") : t("history.action.paste")}
-              </button>
-              {selected.text && (
-                <button className="text-button" disabled={busy} onClick={() => void action("export", async () => {
-                  const path = await adapter.exportTranscript(selected.id);
-                  onToast(t("history.action.exported", { path }), "success");
-                })}>
-                  {pendingKey === "export" ? t("history.action.exporting") : t("history.action.export")}
-                </button>
-              )}
-              {selected.audioPath && (
-                <button className="text-button" disabled={busy} onClick={() => void action("copyPath", async () => {
-                  if (!navigator.clipboard?.writeText) throw new Error(t("history.error.clipboard"));
-                  await navigator.clipboard.writeText(selected.audioPath ?? "");
-                  onToast(t("history.action.copyPathDone"), "success");
-                })}>
-                  {t("history.action.copyPath")}
-                </button>
-              )}
-              {selected.audioPath && !inProgress(selected) && (
-                <button className="text-button" disabled={busy} onClick={() => void action("retry", () => adapter.retryTranscription(selected.id))}>
-                  <RotateCcw size={14} />
-                  {pendingKey === "retry"
-                    ? t("history.action.retrying")
-                    : awaitsTranscript(selected) ? t("common.retry") : t("history.action.reprocess")}
-                </button>
-              )}
-              {!selected.audioPath && awaitsTranscript(selected) && (
-                <span className="retry-unavailable">{t("history.action.retryUnavailable")}</span>
-              )}
-              <button
-                className="danger-button"
-                disabled={inProgress(selected) || busy}
-                onClick={() => setPendingDelete(selected.id)}
-              >
-                <Trash2 size={15} />{pendingKey === "delete" ? t("common.deleting") : t("history.action.delete")}
-              </button>
-            </div>
-          </> : <EmptyState title={t("history.inspector.emptyTitle")} description={t("history.inspector.emptyDescription")} />}
+            </>
+          ) : (
+            <EmptyState
+              title={t("history.inspector.emptyTitle")}
+              description={t("history.inspector.emptyDescription")}
+            />
+          )}
         </aside>
       </div>
 
@@ -335,7 +437,8 @@ export function HistoryPage({
           setPendingClear(false);
           void action("clearFailed", async () => {
             const deleted = await adapter.clearFailedRecordings();
-            if (deleted > 0) onToast(t("history.action.clearFailedDone", { count: deleted }), "success");
+            if (deleted > 0)
+              onToast(t("history.action.clearFailedDone", { count: deleted }), "success");
           });
         }}
       />

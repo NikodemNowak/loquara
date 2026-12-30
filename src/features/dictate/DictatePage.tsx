@@ -5,7 +5,13 @@ import { LevelMeter } from "../../components/LevelMeter";
 import { AudioPlayer } from "../../components/AudioPlayer";
 import { ErrorNote, type ToastKind } from "../../components/Toast";
 import type { AppAdapter } from "../../lib/tauri";
-import type { AppSnapshot, DownloadStatus, HardwareInfo, ModelDescriptor, Recording } from "../../lib/types";
+import type {
+  AppSnapshot,
+  DownloadStatus,
+  HardwareInfo,
+  ModelDescriptor,
+  Recording,
+} from "../../lib/types";
 import { HardwareChip, ModelTraits, recommendationReason } from "../../components/ModelFit";
 import { matchingLiveTranscript } from "../../lib/types";
 import { useTranscriptFollow } from "../../lib/useTranscriptFollow";
@@ -23,7 +29,11 @@ import { formatBytes } from "../../lib/bytes";
  */
 const RATE_WINDOW_MS = 4000;
 
-function useModelDownload(adapter: AppAdapter, model: string | undefined, active: DownloadStatus | null | undefined) {
+function useModelDownload(
+  adapter: AppAdapter,
+  model: string | undefined,
+  active: DownloadStatus | null | undefined,
+) {
   const mine = active && active.model === model ? active : undefined;
   // Between the click and the app's first snapshot there is nothing to show
   // yet, and a button that stays pressable in that gap invites a second one.
@@ -50,27 +60,32 @@ function useModelDownload(adapter: AppAdapter, model: string | undefined, active
     let active = true;
     let unlisten: (() => void) | undefined;
     let lastPercent = -1;
-    void adapter.onModelProgress((progress) => {
-      if (!active || progress.model !== model) return;
-      const total = progress.totalBytes ?? 0;
-      const percent = total > 0 ? Math.floor((progress.downloadedBytes / total) * 100) : -1;
-      if (percent !== lastPercent || progress.downloadedBytes === total) {
-        lastPercent = percent;
-        setLive({ done: progress.downloadedBytes, total });
-      }
-      const now = Date.now();
-      const since = now - mark.current.at;
-      if (!mark.current.at || progress.downloadedBytes < mark.current.bytes) {
-        mark.current = { at: now, bytes: progress.downloadedBytes };
-      } else if (since >= RATE_WINDOW_MS) {
-        setRate(Math.round(((progress.downloadedBytes - mark.current.bytes) * 1000) / since));
-        mark.current = { at: now, bytes: progress.downloadedBytes };
-      }
-    }).then((dispose) => {
-      if (active) unlisten = dispose;
-      else dispose();
-    });
-    return () => { active = false; unlisten?.(); };
+    void adapter
+      .onModelProgress((progress) => {
+        if (!active || progress.model !== model) return;
+        const total = progress.totalBytes ?? 0;
+        const percent = total > 0 ? Math.floor((progress.downloadedBytes / total) * 100) : -1;
+        if (percent !== lastPercent || progress.downloadedBytes === total) {
+          lastPercent = percent;
+          setLive({ done: progress.downloadedBytes, total });
+        }
+        const now = Date.now();
+        const since = now - mark.current.at;
+        if (!mark.current.at || progress.downloadedBytes < mark.current.bytes) {
+          mark.current = { at: now, bytes: progress.downloadedBytes };
+        } else if (since >= RATE_WINDOW_MS) {
+          setRate(Math.round(((progress.downloadedBytes - mark.current.bytes) * 1000) / since));
+          mark.current = { at: now, bytes: progress.downloadedBytes };
+        }
+      })
+      .then((dispose) => {
+        if (active) unlisten = dispose;
+        else dispose();
+      });
+    return () => {
+      active = false;
+      unlisten?.();
+    };
   }, [adapter, model]);
 
   const start = useCallback(async () => {
@@ -123,7 +138,9 @@ function formatDuration(ms: number) {
 }
 
 function formatTime(timestamp: number, lang: "pl" | "en") {
-  return new Intl.DateTimeFormat(dateLocale(lang), { hour: "2-digit", minute: "2-digit" }).format(timestamp);
+  return new Intl.DateTimeFormat(dateLocale(lang), { hour: "2-digit", minute: "2-digit" }).format(
+    timestamp,
+  );
 }
 
 /**
@@ -140,7 +157,10 @@ export function ShortcutKeys({
   size?: "inline" | "large";
 }) {
   const { t } = useI18n();
-  const keys = shortcut.split("+").map((key) => key.trim()).filter(Boolean);
+  const keys = shortcut
+    .split("+")
+    .map((key) => key.trim())
+    .filter(Boolean);
   return (
     <span
       className={`shortcut shortcut--${size}`}
@@ -175,7 +195,11 @@ const READOUTS: Record<string, Readout> = {
     hint: "dictate.hint.recording",
     action: "dictate.action.stop",
   },
-  cancelling: { state: "dictate.state.cancelling", hint: "dictate.hint.cancelling", action: "overlay.undo" },
+  cancelling: {
+    state: "dictate.state.cancelling",
+    hint: "dictate.hint.cancelling",
+    action: "overlay.undo",
+  },
   processing: { state: "dictate.state.processing", hint: "dictate.hint.processing" },
   pasting: { state: "dictate.state.pasting", hint: "dictate.hint.pasting" },
   failed: {
@@ -225,9 +249,14 @@ export function DictatePage({
   const startedAt = snapshot.recordingStartedAt ?? null;
   // With no engine there is nothing to be ready for, and saying "Ready" would
   // send the user to press a shortcut that can only fail.
-  const readout = status === "idle" && !modelReady
-    ? { state: "dictate.state.noModel", hint: "dictate.hint.noModel", action: "dictate.action.getModel" } as Readout
-    : READOUTS[status] ?? READOUTS.idle;
+  const readout =
+    status === "idle" && !modelReady
+      ? ({
+          state: "dictate.state.noModel",
+          hint: "dictate.hint.noModel",
+          action: "dictate.action.getModel",
+        } as Readout)
+      : (READOUTS[status] ?? READOUTS.idle);
   const loadingModel = status === "processing" && snapshot.modelLoading;
   const model = snapshot.model;
   const setup = status === "idle" && !modelReady;
@@ -238,9 +267,21 @@ export function DictatePage({
   useEffect(() => {
     if (!setup) return;
     let active = true;
-    void adapter.getHardware().then((found) => { if (active) setHardware(found); }).catch(() => undefined);
-    void adapter.listModels().then((found) => { if (active) setCatalogue(found); }).catch(() => undefined);
-    return () => { active = false; };
+    void adapter
+      .getHardware()
+      .then((found) => {
+        if (active) setHardware(found);
+      })
+      .catch(() => undefined);
+    void adapter
+      .listModels()
+      .then((found) => {
+        if (active) setCatalogue(found);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
   }, [adapter, setup]);
   const setupTier = catalogue.find((item) => item.key === model?.key)?.tier;
 
@@ -254,26 +295,43 @@ export function DictatePage({
     }
     let active = true;
     let dispose: (() => void) | undefined;
-    void adapter.onLevel((next) => {
-      if (active) micLevel.current = Math.max(0, Math.min(1, next));
-    }).then((unlisten) => { if (active) dispose = unlisten; else unlisten(); });
-    return () => { active = false; dispose?.(); };
+    void adapter
+      .onLevel((next) => {
+        if (active) micLevel.current = Math.max(0, Math.min(1, next));
+      })
+      .then((unlisten) => {
+        if (active) dispose = unlisten;
+        else unlisten();
+      });
+    return () => {
+      active = false;
+      dispose?.();
+    };
   }, [adapter, status]);
 
   const live = matchingLiveTranscript(snapshot);
-  const { transcriptRef, onTranscriptScroll } = useTranscriptFollow(live?.recordingId ?? null, live?.revision);
+  const { transcriptRef, onTranscriptScroll } = useTranscriptFollow(
+    live?.recordingId ?? null,
+    live?.revision,
+  );
   const recent = useMemo(
     () => recordings.filter((item) => item.status === "completed" && item.text?.trim()).slice(0, 2),
     [recordings],
   );
   const activeTake = ["recording", "cancelling", "processing", "pasting"].includes(status);
   const transcript = live?.text || (status === "pasting" ? state.transcript : "");
-  const emptyCopy: TranslationKey = status === "processing" || live?.status === "finalizing"
-    ? "studio.finalizing"
-    : status !== "recording" ? "studio.emptyTitle"
-    : live?.status === "fallback" ? "studio.afterStop"
-    : live?.status === "connecting" ? "studio.connecting"
-    : live ? "studio.waitingLive" : "studio.afterStop";
+  const emptyCopy: TranslationKey =
+    status === "processing" || live?.status === "finalizing"
+      ? "studio.finalizing"
+      : status !== "recording"
+        ? "studio.emptyTitle"
+        : live?.status === "fallback"
+          ? "studio.afterStop"
+          : live?.status === "connecting"
+            ? "studio.connecting"
+            : live
+              ? "studio.waitingLive"
+              : "studio.afterStop";
   const copyTranscript = async (text: string) => {
     try {
       if (!navigator.clipboard?.writeText) throw new Error(t("history.error.clipboard"));
@@ -286,22 +344,27 @@ export function DictatePage({
   const cancel = async () => {
     if (busy) return;
     setBusy(true);
-    try { onSnapshot(await adapter.cancelRecording()); }
-    catch (error) { onToast(t("common.error.action", { error: normalizeError(error) }), "error"); }
-    finally { setBusy(false); }
+    try {
+      onSnapshot(await adapter.cancelRecording());
+    } catch (error) {
+      onToast(t("common.error.action", { error: normalizeError(error) }), "error");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const act = async () => {
     if (busy) return;
     setBusy(true);
     try {
-      const next = status === "recording"
-        ? await adapter.stopRecording()
-        : status === "cancelling"
-          ? await adapter.retryTranscription(state.recordingId)
-          : status === "failed"
-            ? await adapter.retryTranscription(state.recovery.recordingId)
-            : await adapter.startRecording();
+      const next =
+        status === "recording"
+          ? await adapter.stopRecording()
+          : status === "cancelling"
+            ? await adapter.retryTranscription(state.recordingId)
+            : status === "failed"
+              ? await adapter.retryTranscription(state.recovery.recordingId)
+              : await adapter.startRecording();
       onSnapshot(next);
     } catch (error) {
       onToast(t("common.error.action", { error: normalizeError(error) }), "error");
@@ -311,27 +374,96 @@ export function DictatePage({
   };
 
   return (
-    <section className={`page dictate-page${activeTake || status === "failed" ? " dictate-page--active" : ""}`}>
+    <section
+      className={`page dictate-page${activeTake || status === "failed" ? " dictate-page--active" : ""}`}
+    >
       <header className="home-welcome">
-        <h1 aria-live="polite">{loadingModel ? t("dictate.state.loadingModel") : t(readout.state)}</h1>
-        <p>{loadingModel ? t("dictate.hint.loadingModel") : status === "idle" && modelReady ? t(holdShortcut ? "studio.holdReadyHint" : "studio.readyHint") : status === "recording" && holdShortcut ? t("dictate.hint.holdRecording") : t(readout.hint)}</p>
-        <div className={`home-action${activeTake || status === "failed" ? " home-action--active" : ""}`}>
-          {status === "recording" && <div className="studio-level"><LevelMeter level={0} levelRef={micLevel} height={24} barWidth={2} gap={2} colorToken="--recording" quietToken="--muted" /><RecordingTimer startedAt={startedAt} label={t("dictate.elapsed")} /></div>}
-          {["processing", "pasting"].includes(status) && <span className="spinner" aria-hidden="true" />}
-          {(status === "recording" || status === "processing") && <button className="text-button studio-cancel" disabled={busy} onClick={() => void cancel()}><X size={14} />{t("studio.cancel")}</button>}
-          {readout.action && !setup && <button className={status === "idle" ? "shortcut-action" : "primary-button"} aria-label={busy ? t("dictate.action.working") : status === "cancelling" ? t("overlay.undoAria") : t(readout.action)} disabled={busy} onClick={() => void act()}>
-            <span className="shortcut-action__label">{status === "recording" ? <Square size={16} /> : status === "cancelling" || status === "failed" ? <RotateCcw size={16} /> : <Mic size={17} />}{busy ? t("dictate.action.working") : t(readout.action)}</span>
-            {status === "idle" && modelReady && <ShortcutKeys shortcut={snapshot.settings.shortcut} />}
-          </button>}
+        <h1 aria-live="polite">
+          {loadingModel ? t("dictate.state.loadingModel") : t(readout.state)}
+        </h1>
+        <p>
+          {loadingModel
+            ? t("dictate.hint.loadingModel")
+            : status === "idle" && modelReady
+              ? t(holdShortcut ? "studio.holdReadyHint" : "studio.readyHint")
+              : status === "recording" && holdShortcut
+                ? t("dictate.hint.holdRecording")
+                : t(readout.hint)}
+        </p>
+        <div
+          className={`home-action${activeTake || status === "failed" ? " home-action--active" : ""}`}
+        >
+          {status === "recording" && (
+            <div className="studio-level">
+              <LevelMeter
+                level={0}
+                levelRef={micLevel}
+                height={24}
+                barWidth={2}
+                gap={2}
+                colorToken="--recording"
+                quietToken="--muted"
+              />
+              <RecordingTimer startedAt={startedAt} label={t("dictate.elapsed")} />
+            </div>
+          )}
+          {["processing", "pasting"].includes(status) && (
+            <span className="spinner" aria-hidden="true" />
+          )}
+          {(status === "recording" || status === "processing") && (
+            <button
+              className="text-button studio-cancel"
+              disabled={busy}
+              onClick={() => void cancel()}
+            >
+              <X size={14} />
+              {t("studio.cancel")}
+            </button>
+          )}
+          {readout.action && !setup && (
+            <button
+              className={status === "idle" ? "shortcut-action" : "primary-button"}
+              aria-label={
+                busy
+                  ? t("dictate.action.working")
+                  : status === "cancelling"
+                    ? t("overlay.undoAria")
+                    : t(readout.action)
+              }
+              disabled={busy}
+              onClick={() => void act()}
+            >
+              <span className="shortcut-action__label">
+                {status === "recording" ? (
+                  <Square size={16} />
+                ) : status === "cancelling" || status === "failed" ? (
+                  <RotateCcw size={16} />
+                ) : (
+                  <Mic size={17} />
+                )}
+                {busy ? t("dictate.action.working") : t(readout.action)}
+              </span>
+              {status === "idle" && modelReady && (
+                <ShortcutKeys shortcut={snapshot.settings.shortcut} />
+              )}
+            </button>
+          )}
         </div>
-        {status === "idle" && modelReady && <span className="home-welcome__note">{t("dictate.shortcut.outside")}</span>}
+        {status === "idle" && modelReady && (
+          <span className="home-welcome__note">{t("dictate.shortcut.outside")}</span>
+        )}
         {setup && model && (
           <div className="model-setup">
             {hardware && setupTier && (
               <div className="model-setup__fit">
-                <p className="model-setup__picked"><span>{t("dictate.model.pickedFor")}</span><HardwareChip hardware={hardware} /></p>
+                <p className="model-setup__picked">
+                  <span>{t("dictate.model.pickedFor")}</span>
+                  <HardwareChip hardware={hardware} />
+                </p>
                 <ModelTraits tier={setupTier} hardware={hardware} />
-                <p className="model-setup__reason">{t(recommendationReason(setupTier, hardware))}</p>
+                <p className="model-setup__reason">
+                  {t(recommendationReason(setupTier, hardware))}
+                </p>
               </div>
             )}
             <p className="model-setup__meta">
@@ -347,14 +479,19 @@ export function DictatePage({
                   <span style={{ width: `${Math.round(download.fraction * 100)}%` }} />
                 </div>
                 <p className="model-setup__numbers">
-                  <strong>{t("dictate.model.progress", {
-                    done: formatBytes(download.done),
-                    total: formatBytes(download.total || model.totalBytes),
-                  })}</strong>
+                  <strong>
+                    {t("dictate.model.progress", {
+                      done: formatBytes(download.done),
+                      total: formatBytes(download.total || model.totalBytes),
+                    })}
+                  </strong>
                   <span>
                     {download.rate
                       ? download.eta
-                        ? t("dictate.model.rate", { rate: formatBytes(download.rate), eta: formatClock(download.eta) })
+                        ? t("dictate.model.rate", {
+                            rate: formatBytes(download.rate),
+                            eta: formatClock(download.eta),
+                          })
                         : t("dictate.model.rateUnknown", { rate: formatBytes(download.rate) })
                       : t("dictate.model.downloading")}
                   </span>
@@ -379,40 +516,108 @@ export function DictatePage({
           </div>
         )}
       </header>
-      {(activeTake || status === "failed") ? <div className={`active-dictation active-dictation--${status}`}>
-        <div className="section-heading">
-          <h2>{t("studio.draft")}</h2>
-        </div>
-        <div ref={transcriptRef} onScroll={onTranscriptScroll} className="transcript-canvas" role="region" aria-label={t("studio.draft")}>
-          {transcript ? <p className="transcript-canvas__text">{transcript}</p> : <div className="transcript-canvas__empty"><p>{t(emptyCopy)}</p></div>}
-          {live?.status === "fallback" && <p className="studio-fallback" role="status">{t("studio.fallback")}</p>}
-          {status === "failed" && <ErrorNote live message={normalizeError(state.error)} detail={errorDetail(state.error)} />}
-        </div>
-      </div> : <section className="home-recent" aria-label={t("studio.last")}>
-        <div className="section-heading">
-          <h2>{t("dictate.recentHeading")}</h2>
-          <button className="text-button" onClick={() => onHistory()}>{t("dictate.viewHistory")}<ArrowRight size={14} /></button>
-        </div>
-        {recent.length ? recent.map((item) => <article className="home-excerpt" key={item.id}>
-          <div className="home-excerpt__meta">
-            <time dateTime={new Date(item.createdAt).toISOString()}>{formatTime(item.createdAt, lang)}</time>
-            <span>{new Intl.DateTimeFormat(dateLocale(lang), { day: "numeric", month: "short" }).format(item.createdAt)}</span>
-            {item.sourceApp && <span>{item.sourceApp}</span>}
-            <span>{formatDuration(item.durationMs)}</span>
+      {activeTake || status === "failed" ? (
+        <div className={`active-dictation active-dictation--${status}`}>
+          <div className="section-heading">
+            <h2>{t("studio.draft")}</h2>
           </div>
-          <button className="home-excerpt__text" onClick={() => onHistory(item.id)} title={t("studio.review")}>{item.text}</button>
-          <button className="icon-button home-excerpt__copy" onClick={() => void copyTranscript(item.text!)} aria-label={t("history.action.copy")} title={t("history.action.copy")}><Copy size={16} /></button>
-          {item.audioPath && <div className={`home-excerpt__audio${expandedAudio.includes(item.id) ? " home-excerpt__audio--expanded" : ""}`} onClickCapture={(event) => {
-            if ((event.target as HTMLElement).closest(".player__btn")) setExpandedAudio((ids) => ids.includes(item.id) ? ids : [...ids, item.id]);
-          }}><AudioPlayer adapter={adapter} recording={item} /></div>}
-        </article>) : <div className="home-empty"><p>{t("dictate.emptyTitle")}</p><span>{t("dictate.empty")}</span></div>}
-      </section>}
-        {status === "idle" && snapshot.modelLoading && (
-          <p className="dictate__note" role="status">
-            <span className="spinner spinner--small" aria-hidden="true" />
-            {t("dictate.note.warmingUp")}
-          </p>
-        )}
+          <div
+            ref={transcriptRef}
+            onScroll={onTranscriptScroll}
+            className="transcript-canvas"
+            role="region"
+            aria-label={t("studio.draft")}
+          >
+            {transcript ? (
+              <p className="transcript-canvas__text">{transcript}</p>
+            ) : (
+              <div className="transcript-canvas__empty">
+                <p>{t(emptyCopy)}</p>
+              </div>
+            )}
+            {live?.status === "fallback" && (
+              <p className="studio-fallback" role="status">
+                {t("studio.fallback")}
+              </p>
+            )}
+            {status === "failed" && (
+              <ErrorNote
+                live
+                message={normalizeError(state.error)}
+                detail={errorDetail(state.error)}
+              />
+            )}
+          </div>
+        </div>
+      ) : (
+        <section className="home-recent" aria-label={t("studio.last")}>
+          <div className="section-heading">
+            <h2>{t("dictate.recentHeading")}</h2>
+            <button className="text-button" onClick={() => onHistory()}>
+              {t("dictate.viewHistory")}
+              <ArrowRight size={14} />
+            </button>
+          </div>
+          {recent.length ? (
+            recent.map((item) => (
+              <article className="home-excerpt" key={item.id}>
+                <div className="home-excerpt__meta">
+                  <time dateTime={new Date(item.createdAt).toISOString()}>
+                    {formatTime(item.createdAt, lang)}
+                  </time>
+                  <span>
+                    {new Intl.DateTimeFormat(dateLocale(lang), {
+                      day: "numeric",
+                      month: "short",
+                    }).format(item.createdAt)}
+                  </span>
+                  {item.sourceApp && <span>{item.sourceApp}</span>}
+                  <span>{formatDuration(item.durationMs)}</span>
+                </div>
+                <button
+                  className="home-excerpt__text"
+                  onClick={() => onHistory(item.id)}
+                  title={t("studio.review")}
+                >
+                  {item.text}
+                </button>
+                <button
+                  className="icon-button home-excerpt__copy"
+                  onClick={() => void copyTranscript(item.text!)}
+                  aria-label={t("history.action.copy")}
+                  title={t("history.action.copy")}
+                >
+                  <Copy size={16} />
+                </button>
+                {item.audioPath && (
+                  <div
+                    className={`home-excerpt__audio${expandedAudio.includes(item.id) ? " home-excerpt__audio--expanded" : ""}`}
+                    onClickCapture={(event) => {
+                      if ((event.target as HTMLElement).closest(".player__btn"))
+                        setExpandedAudio((ids) =>
+                          ids.includes(item.id) ? ids : [...ids, item.id],
+                        );
+                    }}
+                  >
+                    <AudioPlayer adapter={adapter} recording={item} />
+                  </div>
+                )}
+              </article>
+            ))
+          ) : (
+            <div className="home-empty">
+              <p>{t("dictate.emptyTitle")}</p>
+              <span>{t("dictate.empty")}</span>
+            </div>
+          )}
+        </section>
+      )}
+      {status === "idle" && snapshot.modelLoading && (
+        <p className="dictate__note" role="status">
+          <span className="spinner spinner--small" aria-hidden="true" />
+          {t("dictate.note.warmingUp")}
+        </p>
+      )}
     </section>
   );
 }

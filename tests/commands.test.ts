@@ -4,8 +4,11 @@ const read = (path: string) => Bun.file(new URL(`../${path}`, import.meta.url)).
 
 test("every command the interface calls is registered in Rust", async () => {
   const interfaceCode = (await read("src/lib/tauri.ts")) + (await read("src/lib/locale.ts"));
-  const called = [...interfaceCode.matchAll(/invoke(?:<[^(]*>)?\(\s*"(\w+)"/g)].map(([, name]) => name);
-  const handlers = (await read("src-tauri/src/lib.rs")).match(/generate_handler!\[([^\]]*)\]/)?.[1] ?? "";
+  const called = [...interfaceCode.matchAll(/invoke(?:<[^(]*>)?\(\s*"(\w+)"/g)].map(
+    ([, name]) => name,
+  );
+  const handlers =
+    (await read("src-tauri/src/lib.rs")).match(/generate_handler!\[([^\]]*)\]/)?.[1] ?? "";
   const registered = new Set([...handlers.matchAll(/::(\w+)/g)].map(([, name]) => name));
 
   expect(called.length).toBeGreaterThan(30);

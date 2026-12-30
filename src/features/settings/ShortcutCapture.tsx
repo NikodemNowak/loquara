@@ -3,7 +3,8 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { useI18n } from "../../lib/i18n";
 
 const MODIFIER_KEYS = new Set(["Control", "Alt", "Shift", "Meta"]);
-const shortcutPattern = /^(?:(?:Ctrl|Alt|Shift|Meta)\+)+(?:[A-Z0-9]|Space|Enter|F(?:[1-9]|1[0-2]))$/;
+const shortcutPattern =
+  /^(?:(?:Ctrl|Alt|Shift|Meta)\+)+(?:[A-Z0-9]|Space|Enter|F(?:[1-9]|1[0-2]))$/;
 
 function comboFromEvent(event: KeyboardEvent): { combo: string | null; partial: string[] } {
   const partial: string[] = [];
@@ -84,23 +85,34 @@ export function ShortcutCapture({
     };
   }, [capturing]);
 
-  const parts = value.split("+").map((part) => part.trim()).filter(Boolean);
+  const parts = value
+    .split("+")
+    .map((part) => part.trim())
+    .filter(Boolean);
   return (
     <button
       type="button"
       className={capturing ? "shortcut-capture shortcut-capture--active" : "shortcut-capture"}
       disabled={disabled}
-      aria-label={capturing ? t("settings.shortcut.press") : t("settings.shortcut.recordAria", { shortcut: parts.join(" + ") })}
+      aria-label={
+        capturing
+          ? t("settings.shortcut.press")
+          : t("settings.shortcut.recordAria", { shortcut: parts.join(" + ") })
+      }
       onClick={() => {
         setPartial([]);
         setCapturing(true);
       }}
     >
-      {capturing
-        ? partial.length
-          ? <KeyChips parts={[...partial, "…"]} />
-          : <span className="shortcut-capture__prompt">{t("settings.shortcut.press")}</span>
-        : <KeyChips parts={parts} />}
+      {capturing ? (
+        partial.length ? (
+          <KeyChips parts={[...partial, "…"]} />
+        ) : (
+          <span className="shortcut-capture__prompt">{t("settings.shortcut.press")}</span>
+        )
+      ) : (
+        <KeyChips parts={parts} />
+      )}
     </button>
   );
 }

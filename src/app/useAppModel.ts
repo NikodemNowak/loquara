@@ -69,7 +69,8 @@ export function useAppModel(adapter: AppAdapter, onError: (message: string) => v
           previousStatus.current = nextSnapshot.dictation.status;
           setSnapshot(nextSnapshot);
         }
-        if (nextSnapshot.startupWarning) onError(translate("useAppModel.startupWarning", { error: nextSnapshot.startupWarning }));
+        if (nextSnapshot.startupWarning)
+          onError(translate("useAppModel.startupWarning", { error: nextSnapshot.startupWarning }));
         if (initHistorySeq === historySeq.current) {
           setHistory(nextHistory);
         }
@@ -78,16 +79,18 @@ export function useAppModel(adapter: AppAdapter, onError: (message: string) => v
         if (active) onError(translate("useAppModel.initError", { error: normalizeError(error) }));
       })
       .finally(() => active && setLoading(false));
-    adapter.onState((next) => {
-      if (!active) return;
-      stateEventSeen = true;
-      const wasTerminal =
-        ["processing", "pasting"].includes(previousStatus.current) &&
-        ["idle", "failed"].includes(next.dictation.status);
-      previousStatus.current = next.dictation.status;
-      setSnapshot(next);
-      if (wasTerminal) void refreshHistory();
-    }).then(keepOrDispose);
+    adapter
+      .onState((next) => {
+        if (!active) return;
+        stateEventSeen = true;
+        const wasTerminal =
+          ["processing", "pasting"].includes(previousStatus.current) &&
+          ["idle", "failed"].includes(next.dictation.status);
+        previousStatus.current = next.dictation.status;
+        setSnapshot(next);
+        if (wasTerminal) void refreshHistory();
+      })
+      .then(keepOrDispose);
     adapter.onError(onError).then(keepOrDispose);
     return () => {
       active = false;

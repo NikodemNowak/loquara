@@ -1,10 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import {
-  initialDictationState,
-  transition,
-  type DictationState,
-} from "./machine";
+import { initialDictationState, transition, type DictationState } from "./machine";
 
 const recording = {
   recordingId: "recording-1",
@@ -76,12 +72,8 @@ describe("dictation state machine", () => {
       error: "Model jest niedostępny.",
     };
 
-    expect(transition(recordingState, { type: "cancel" })).toBe(
-      initialDictationState,
-    );
-    expect(transition(failedState, { type: "cancel" })).toBe(
-      initialDictationState,
-    );
+    expect(transition(recordingState, { type: "cancel" })).toBe(initialDictationState);
+    expect(transition(failedState, { type: "cancel" })).toBe(initialDictationState);
   });
 
   test("arms an undo window, then dismisses it to idle", () => {
@@ -99,9 +91,7 @@ describe("dictation state machine", () => {
       status: "cancelling",
       ...recording,
     };
-    expect(transition(cancellingState, { type: "cancel_request" })).toBe(
-      initialDictationState,
-    );
+    expect(transition(cancellingState, { type: "cancel_request" })).toBe(initialDictationState);
   });
 
   test("undo transcribes the cancelled take, or discard finishes to idle", () => {
@@ -110,9 +100,7 @@ describe("dictation state machine", () => {
       ...recording,
     };
 
-    expect(transition(cancellingState, { type: "cancel" })).toBe(
-      initialDictationState,
-    );
+    expect(transition(cancellingState, { type: "cancel" })).toBe(initialDictationState);
     expect(transition(cancellingState, { type: "stop" })).toEqual({
       status: "processing",
       ...recording,
@@ -125,9 +113,7 @@ describe("dictation state machine", () => {
       ...recording,
     };
 
-    expect(transition(processingState, { type: "cancel" })).toBe(
-      initialDictationState,
-    );
+    expect(transition(processingState, { type: "cancel" })).toBe(initialDictationState);
   });
 
   test("ignores events that are invalid for the current state", () => {
@@ -136,8 +122,6 @@ describe("dictation state machine", () => {
       ...recording,
     };
 
-    expect(transition(recordingState, { type: "paste_completed" })).toBe(
-      recordingState,
-    );
+    expect(transition(recordingState, { type: "paste_completed" })).toBe(recordingState);
   });
 });

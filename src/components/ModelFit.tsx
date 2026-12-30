@@ -19,14 +19,29 @@ function modelScores(tier: ModelDescriptor["tier"], hardware: HardwareInfo | und
 
 function Dots({ value, label }: { value: number; label: string }) {
   return (
-    <span className="model-fit__meter" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={5} aria-valuenow={value}>
-      {Array.from({ length: 5 }, (_, index) => <i key={index} className={index < value ? "on" : ""} />)}
+    <span
+      className="model-fit__meter"
+      role="meter"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={5}
+      aria-valuenow={value}
+    >
+      {Array.from({ length: 5 }, (_, index) => (
+        <i key={index} className={index < value ? "on" : ""} />
+      ))}
     </span>
   );
 }
 
 /** Accuracy and speed of one model on this machine, as two short meters. */
-export function ModelTraits({ tier, hardware }: { tier: ModelDescriptor["tier"]; hardware: HardwareInfo | undefined }) {
+export function ModelTraits({
+  tier,
+  hardware,
+}: {
+  tier: ModelDescriptor["tier"];
+  hardware: HardwareInfo | undefined;
+}) {
   const { t } = useI18n();
   const { accuracy, speed } = modelScores(tier, hardware);
   return (
@@ -51,11 +66,16 @@ export function HardwareChip({ hardware }: { hardware: HardwareInfo | undefined 
   if (!hardware) return null;
   const gpu = hardware.gpu?.dedicated ? hardware.gpu : null;
   return (
-    <span className="hardware-chip" title={t(gpu ? "models.hardware.gpuHint" : "models.hardware.cpuHint")}>
+    <span
+      className="hardware-chip"
+      title={t(gpu ? "models.hardware.gpuHint" : "models.hardware.cpuHint")}
+    >
       {gpu ? <Gpu size={15} /> : <Cpu size={15} />}
       <span>
         {gpu
-          ? gpu.memoryGb >= 1 ? t("models.hardware.gpu", { name: gpu.name, memory: Math.round(gpu.memoryGb) }) : gpu.name
+          ? gpu.memoryGb >= 1
+            ? t("models.hardware.gpu", { name: gpu.name, memory: Math.round(gpu.memoryGb) })
+            : gpu.name
           : t("models.hardware.cpu", { threads: hardware.cpuThreads })}
       </span>
     </span>
@@ -63,7 +83,10 @@ export function HardwareChip({ hardware }: { hardware: HardwareInfo | undefined 
 }
 
 /** Why the recommended model was picked, in a few words. */
-export function recommendationReason(tier: ModelDescriptor["tier"], hardware: HardwareInfo | undefined): TranslationKey {
+export function recommendationReason(
+  tier: ModelDescriptor["tier"],
+  hardware: HardwareInfo | undefined,
+): TranslationKey {
   const gpu = Boolean(hardware?.gpu?.dedicated);
   if (tier === "accurate") return gpu ? "models.reason.accurateGpu" : "models.reason.accurateCpu";
   return gpu ? "models.reason.fastGpu" : "models.reason.fastCpu";

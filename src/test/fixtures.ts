@@ -1,10 +1,5 @@
 import type { AppAdapter } from "../lib/tauri";
-import type {
-  AppSettings,
-  AppSnapshot,
-  Recording,
-  VocabularyEntry,
-} from "../lib/types";
+import type { AppSettings, AppSnapshot, Recording, VocabularyEntry } from "../lib/types";
 export const recordings: Recording[] = [
   {
     id: "failed-1",
@@ -69,7 +64,13 @@ export const settings: AppSettings = {
 export const snapshot: AppSnapshot = {
   dictation: { status: "idle" },
   settings,
-  model: { key: "cohere-2b", display: "Cohere Transcribe 2", provider: "Cohere", installed: true, totalBytes: 2_352_361_856 },
+  model: {
+    key: "cohere-2b",
+    display: "Cohere Transcribe 2",
+    provider: "Cohere",
+    installed: true,
+    totalBytes: 2_352_361_856,
+  },
   modelLoading: false,
 };
 export function adapterStub(overrides: Partial<AppAdapter> = {}): AppAdapter {
@@ -104,9 +105,13 @@ export function adapterStub(overrides: Partial<AppAdapter> = {}): AppAdapter {
     listVocabulary: async () => vocabulary,
     addVocabulary: async (term, aliases) => {
       const index = vocabulary.findIndex((item) => item.term.toLowerCase() === term.toLowerCase());
-      const item = index >= 0
-        ? { ...vocabulary[index], aliases: [...new Set([...vocabulary[index].aliases, ...aliases])] }
-        : { id: Math.max(0, ...vocabulary.map(({ id }) => id)) + 1, term, aliases };
+      const item =
+        index >= 0
+          ? {
+              ...vocabulary[index],
+              aliases: [...new Set([...vocabulary[index].aliases, ...aliases])],
+            }
+          : { id: Math.max(0, ...vocabulary.map(({ id }) => id)) + 1, term, aliases };
       if (index >= 0) vocabulary[index] = item;
       else vocabulary.push(item);
       return item;
@@ -127,8 +132,40 @@ export function adapterStub(overrides: Partial<AppAdapter> = {}): AppAdapter {
     }),
     getHardware: async () => ({ gpu: null, cpuThreads: 8, recommendedModel: "cohere-nano" }),
     listModels: async () => [
-      { key: "cohere-2b", id: "CohereLabs/cohere-transcribe-2.0 (Q8_0)", provider: "Cohere", source: "local", revision: "", display: "Cohere Transcribe 2", minVramGb: 4, minRamGb: 4, languages: "14 języków", estimatedSizeBytes: 2_352_361_856, status: "ready", installedSizeBytes: 2_352_361_856, message: null, tier: "accurate", recommended: false },
-      { key: "cohere-nano", id: "CohereLabs/cohere-transcribe-2.0-nano (Q8_0)", provider: "Cohere", source: "local", revision: "", display: "Cohere Transcribe 2 Nano", minVramGb: 0, minRamGb: 2, languages: "14 języków", estimatedSizeBytes: 527_797_280, status: "not_installed", installedSizeBytes: null, message: null, tier: "fast", recommended: true },
+      {
+        key: "cohere-2b",
+        id: "CohereLabs/cohere-transcribe-2.0 (Q8_0)",
+        provider: "Cohere",
+        source: "local",
+        revision: "",
+        display: "Cohere Transcribe 2",
+        minVramGb: 4,
+        minRamGb: 4,
+        languages: "14 języków",
+        estimatedSizeBytes: 2_352_361_856,
+        status: "ready",
+        installedSizeBytes: 2_352_361_856,
+        message: null,
+        tier: "accurate",
+        recommended: false,
+      },
+      {
+        key: "cohere-nano",
+        id: "CohereLabs/cohere-transcribe-2.0-nano (Q8_0)",
+        provider: "Cohere",
+        source: "local",
+        revision: "",
+        display: "Cohere Transcribe 2 Nano",
+        minVramGb: 0,
+        minRamGb: 2,
+        languages: "14 języków",
+        estimatedSizeBytes: 527_797_280,
+        status: "not_installed",
+        installedSizeBytes: null,
+        message: null,
+        tier: "fast",
+        recommended: true,
+      },
     ],
     downloadModel: async () => undefined,
     cancelDownload: async () => undefined,

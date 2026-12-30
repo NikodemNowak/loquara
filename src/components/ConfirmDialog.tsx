@@ -78,7 +78,9 @@ export function ConfirmDialog({
         aria-modal="true"
         aria-labelledby={titleId}
       >
-        <h3 id={titleId} className="modal__title">{title}</h3>
+        <h3 id={titleId} className="modal__title">
+          {title}
+        </h3>
         <p className="modal__message">{message}</p>
         <div className="modal__actions">
           <button

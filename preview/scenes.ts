@@ -67,7 +67,11 @@ const download = {
 const downloading: Partial<AppAdapter> = {
   downloadModel: never,
   onModelProgress: async (listener) => {
-    const progress = { model: download.model, phase: "downloading", totalBytes: download.totalBytes } as const;
+    const progress = {
+      model: download.model,
+      phase: "downloading",
+      totalBytes: download.totalBytes,
+    } as const;
     listener({ ...progress, downloadedBytes: 860_000_000 });
     advanceClock(5000);
     listener({ ...progress, downloadedBytes: download.downloadedBytes });
@@ -366,7 +370,12 @@ const mainScenes: Omit<Scene, "window">[] = [
         ],
         appProfiles: [
           { app: "slack", noTrailingPeriod: true, lowercaseStart: true, pressEnter: false },
-          { app: "windowsterminal", noTrailingPeriod: true, lowercaseStart: false, pressEnter: true },
+          {
+            app: "windowsterminal",
+            noTrailingPeriod: true,
+            lowercaseStart: false,
+            pressEnter: true,
+          },
         ],
       },
     }),
@@ -381,7 +390,9 @@ const mainScenes: Omit<Scene, "window">[] = [
   },
   {
     id: "settings-models-error",
-    adapter: () => ({ listModels: fails("Could not inspect the local model cache: access denied") }),
+    adapter: () => ({
+      listModels: fails("Could not inspect the local model cache: access denied"),
+    }),
     steps: () => openSettings("models"),
   },
   {
@@ -437,7 +448,10 @@ const overlayScenes: Omit<Scene, "window">[] = [
     id: "pasting",
     seed: () => ({ snapshot: { dictation: { status: "pasting", transcript: "…", ...take } } }),
   },
-  { id: "undo-cancel", seed: () => ({ snapshot: { dictation: { status: "cancelling", ...take } } }) },
+  {
+    id: "undo-cancel",
+    seed: () => ({ snapshot: { dictation: { status: "cancelling", ...take } } }),
+  },
   {
     id: "failed",
     seed: () => ({
@@ -466,7 +480,11 @@ const overlayScenes: Omit<Scene, "window">[] = [
 
 export const scenes: Scene[] = [
   ...mainScenes.map((scene) => ({ ...scene, window: "main" as const })),
-  ...overlayScenes.map((scene) => ({ ...scene, id: `overlay-${scene.id}`, window: "overlay" as const })),
+  ...overlayScenes.map((scene) => ({
+    ...scene,
+    id: `overlay-${scene.id}`,
+    window: "overlay" as const,
+  })),
 ];
 
 export function sceneAdapter(scene: Scene, lang: I18nLanguage): AppAdapter {

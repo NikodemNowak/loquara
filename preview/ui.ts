@@ -8,7 +8,12 @@ type Params = Record<string, string | number>;
 
 function nameOf(element: Element) {
   const label = (element as HTMLInputElement).labels?.[0];
-  return (element.getAttribute("aria-label") ?? label?.textContent ?? element.textContent ?? "").trim();
+  return (
+    element.getAttribute("aria-label") ??
+    label?.textContent ??
+    element.textContent ??
+    ""
+  ).trim();
 }
 
 async function waitFor<T>(what: string, find: () => T | undefined | null): Promise<T> {
@@ -47,7 +52,9 @@ export const ui = {
   async type(key: TranslationKey, text: string) {
     const field = await control(key);
     const prototype =
-      field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      field instanceof HTMLTextAreaElement
+        ? HTMLTextAreaElement.prototype
+        : HTMLInputElement.prototype;
     // React tracks the value through its own setter, so the native one is needed for it to notice.
     Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(field, text);
     field.dispatchEvent(new Event("input", { bubbles: true }));

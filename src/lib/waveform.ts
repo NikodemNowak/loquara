@@ -113,12 +113,7 @@ export function drawPeaks(
     const amplitude = Math.min(1, Math.max(0, bars[index] / 255));
     const barHeight = Math.max(MIN_BAR_HEIGHT, amplitude * height);
     context.fillStyle = index < boundary ? style.played : style.pending;
-    context.fillRect(
-      index * step,
-      (height - barHeight) / 2,
-      barWidth,
-      barHeight,
-    );
+    context.fillRect(index * step, (height - barHeight) / 2, barWidth, barHeight);
   }
 }
 

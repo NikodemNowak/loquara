@@ -30,7 +30,9 @@ afterEach(() => {
 });
 
 const renderPlayer = (overrides = {}) =>
-  renderWithI18n(<AudioPlayer adapter={adapterStub()} recording={{ ...recording, ...overrides }} />);
+  renderWithI18n(
+    <AudioPlayer adapter={adapterStub()} recording={{ ...recording, ...overrides }} />,
+  );
 
 test("the waveform is drawn again when its canvas is resized", () => {
   renderPlayer();

@@ -78,14 +78,20 @@ export const failedNote = () =>
     sourceApp: "Word",
   });
 
-export const cancelledNote = () => note("note-cancelled", { status: "cancelled", durationMs: 5_000 });
+export const cancelledNote = () =>
+  note("note-cancelled", { status: "cancelled", durationMs: 5_000 });
 
 export const processingNote = () => note("note-processing", { status: "processing", peaks: null });
 
 export const emptyNote = () => note("note-empty", { text: "", durationMs: 2_000 });
 
 export const audiolessNote = () =>
-  note("note-audioless", { status: "failed", audioPath: null, peaks: null, error: "recording not found" });
+  note("note-audioless", {
+    status: "failed",
+    audioPath: null,
+    peaks: null,
+    error: "recording not found",
+  });
 
 export const longText = (lang: I18nLanguage) =>
   Array.from({ length: 6 }, () => texts[lang][2]).join("\n\n");
@@ -103,9 +109,18 @@ export const manyWords: VocabularyEntry[] = [
 export const missingModels = (models: ModelDescriptor[]): ModelDescriptor[] =>
   models.map((model) => ({ ...model, status: "not_installed", installedSizeBytes: null }));
 
-export const take: RecoveryRecording = { recordingId: "take", audioPath: "C:\\Loquara\\recordings\\take.wav" };
+export const take: RecoveryRecording = {
+  recordingId: "take",
+  audioPath: "C:\\Loquara\\recordings\\take.wav",
+};
 
 export const notice = (
   kind: OverlayNotice["kind"],
   overrides: Partial<OverlayNotice> = {},
-): OverlayNotice => ({ key: "notice", generation: 0, recordingId: take.recordingId, kind, ...overrides });
+): OverlayNotice => ({
+  key: "notice",
+  generation: 0,
+  recordingId: take.recordingId,
+  kind,
+  ...overrides,
+});

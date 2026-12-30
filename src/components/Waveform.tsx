@@ -26,12 +26,15 @@ export function Waveform({ peaks }: { peaks: Peaks | null }) {
       setShown(true);
       return;
     }
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) {
-        setShown(true);
-        observer.disconnect();
-      }
-    }, { rootMargin: "120px" });
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setShown(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "120px" },
+    );
     observer.observe(canvas);
     return () => observer.disconnect();
   }, [peaks]);

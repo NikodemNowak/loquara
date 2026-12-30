@@ -100,12 +100,14 @@ async function writeComparison() {
     for (const file of await readdir(join(gallery, name))) files.add(file);
   }
   const row = (cells: string[]) => `<tr>${cells.join("")}</tr>`;
-  const rows = [...files].sort().map((file) =>
-    row([
-      `<th>${file.replace(".png", "")}</th>`,
-      ...labels.map((name) => `<td><img loading="lazy" src="${name}/${file}" alt=""></td>`),
-    ]),
-  );
+  const rows = [...files]
+    .sort()
+    .map((file) =>
+      row([
+        `<th>${file.replace(".png", "")}</th>`,
+        ...labels.map((name) => `<td><img loading="lazy" src="${name}/${file}" alt=""></td>`),
+      ]),
+    );
   const head = row(["<th></th>", ...labels.map((name) => `<th>${name}</th>`)]);
   await Bun.write(
     join(gallery, "index.html"),
@@ -118,7 +120,11 @@ async function writeComparison() {
 if (!filter) await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 
-const server = await createServer({ root, server: { port: 0, strictPort: false }, logLevel: "silent" });
+const server = await createServer({
+  root,
+  server: { port: 0, strictPort: false },
+  logLevel: "silent",
+});
 await server.listen();
 const origin = server.resolvedUrls?.local[0]?.replace(/\/$/, "");
 if (!origin) throw new Error("The preview server did not start.");

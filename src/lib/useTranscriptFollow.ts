@@ -16,7 +16,8 @@ export function useTranscriptFollow(recordingId: string | null, revision: number
     const element = transcriptRef.current;
     if (!element) return;
     const attached = previousElement.current !== element;
-    if (!attached && previousTake.current === recordingId && previousRevision.current === revision) return;
+    if (!attached && previousTake.current === recordingId && previousRevision.current === revision)
+      return;
     previousElement.current = element;
     previousRevision.current = revision;
     if (attached || previousTake.current !== recordingId) {

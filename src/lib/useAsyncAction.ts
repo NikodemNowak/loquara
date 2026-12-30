@@ -17,25 +17,28 @@ export function useAsyncAction(onToast: Toast) {
     };
   }, []);
 
-  const run = useCallback(async <T,>(
-    key: string,
-    action: () => Promise<T>,
-    failureLabel: TranslationKey = "common.error.action",
-  ): Promise<T | undefined> => {
-    setPendingKey(key);
-    try {
-      return await action();
-    } catch (error) {
-      if (mounted.current) {
-        onToast(translate(failureLabel, { error: normalizeError(error) }), "error");
+  const run = useCallback(
+    async <T>(
+      key: string,
+      action: () => Promise<T>,
+      failureLabel: TranslationKey = "common.error.action",
+    ): Promise<T | undefined> => {
+      setPendingKey(key);
+      try {
+        return await action();
+      } catch (error) {
+        if (mounted.current) {
+          onToast(translate(failureLabel, { error: normalizeError(error) }), "error");
+        }
+        return undefined;
+      } finally {
+        if (mounted.current) {
+          setPendingKey("");
+        }
       }
-      return undefined;
-    } finally {
-      if (mounted.current) {
-        setPendingKey("");
-      }
-    }
-  }, [onToast]);
+    },
+    [onToast],
+  );
 
   return {
     pendingKey,

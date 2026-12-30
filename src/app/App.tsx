@@ -4,7 +4,13 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Minus, Settings, WindowMaximize, X } from "../components/Icons";
 import { Logo } from "../components/Logo";
 import { StartupScreen } from "../components/StartupScreen";
-import { NoticeDetails, NoticeIcon, ToastRegion, type ToastKind, type ToastMessage } from "../components/Toast";
+import {
+  NoticeDetails,
+  NoticeIcon,
+  ToastRegion,
+  type ToastKind,
+  type ToastMessage,
+} from "../components/Toast";
 import { DictatePage } from "../features/dictate/DictatePage";
 import { HistoryPage } from "../features/history/HistoryPage";
 import { SettingsPage } from "../features/settings/SettingsPage";
@@ -46,9 +52,14 @@ export function App({ adapter: adapterProp }: { adapter?: AppAdapter }) {
   const toast = useCallback((text: string, kind: ToastKind = "error", detail?: string) => {
     if (kind === "error" && text === bannerText.current) return;
     const id = Date.now() + Math.random();
-    setToasts((items) => [...items.filter((item) => item.text !== text), { id, text, kind, detail }].slice(-3));
+    setToasts((items) =>
+      [...items.filter((item) => item.text !== text), { id, text, kind, detail }].slice(-3),
+    );
   }, []);
-  const dismissToast = useCallback((id: number) => setToasts((items) => items.filter((item) => item.id !== id)), []);
+  const dismissToast = useCallback(
+    (id: number) => setToasts((items) => items.filter((item) => item.id !== id)),
+    [],
+  );
   const { snapshot, setSnapshot, history, refreshHistory, loading } = useAppModel(adapter, toast);
   // Name, maker and readiness all ride on the snapshot, which is broadcast on
   // every state change. Asking for them separately meant a query that missed
@@ -61,29 +72,41 @@ export function App({ adapter: adapterProp }: { adapter?: AppAdapter }) {
       : "missing"
     : "checking";
 
-
   const transfer = snapshot.download;
   // The snapshot says whether a transfer exists; the progress events say how
   // far along it is. Without the second, the chip would sit at 0% until the
   // download finished.
-  const [transferLive, setTransferLive] = useState<{ model: string; done: number; total: number }>();
+  const [transferLive, setTransferLive] = useState<{
+    model: string;
+    done: number;
+    total: number;
+  }>();
   useEffect(() => {
     let active = true;
     let unlisten: (() => void) | undefined;
-    void adapter.onModelProgress((progress) => {
-      if (!active) return;
-      setTransferLive((prev) => {
-        const done = progress.downloadedBytes;
-        const total = progress.totalBytes ?? 0;
-        const prevPercent = prev && prev.total > 0 ? Math.min(100, Math.round((prev.done / prev.total) * 100)) : -1;
-        const nextPercent = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : -1;
-        if (prev && prev.model === progress.model && prevPercent === nextPercent && total > 0) {
-          return prev;
-        }
-        return { model: progress.model, done, total };
+    void adapter
+      .onModelProgress((progress) => {
+        if (!active) return;
+        setTransferLive((prev) => {
+          const done = progress.downloadedBytes;
+          const total = progress.totalBytes ?? 0;
+          const prevPercent =
+            prev && prev.total > 0 ? Math.min(100, Math.round((prev.done / prev.total) * 100)) : -1;
+          const nextPercent = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : -1;
+          if (prev && prev.model === progress.model && prevPercent === nextPercent && total > 0) {
+            return prev;
+          }
+          return { model: progress.model, done, total };
+        });
+      })
+      .then((dispose) => {
+        if (active) unlisten = dispose;
+        else dispose();
       });
-    }).then((dispose) => { if (active) unlisten = dispose; else dispose(); });
-    return () => { active = false; unlisten?.(); };
+    return () => {
+      active = false;
+      unlisten?.();
+    };
   }, [adapter]);
   const live = transfer && transferLive?.model === transfer.model ? transferLive : undefined;
   const transferDone = live?.done ?? transfer?.downloadedBytes ?? 0;
@@ -99,11 +122,10 @@ export function App({ adapter: adapterProp }: { adapter?: AppAdapter }) {
     failed: "engine.failed",
   };
   const dictationLabel = dictationLabels[snapshot.dictation.status];
-  const engine: { state: string; label: TranslationKey } =
-    dictationLabel
-      ? { state: snapshot.dictation.status, label: dictationLabel }
-      : transfer
-        ? { state: "downloading", label: "engine.downloading" }
+  const engine: { state: string; label: TranslationKey } = dictationLabel
+    ? { state: snapshot.dictation.status, label: dictationLabel }
+    : transfer
+      ? { state: "downloading", label: "engine.downloading" }
       : snapshot.modelLoading
         ? { state: "loading", label: "engine.loading" }
         : installed === "checking"
@@ -134,39 +156,98 @@ export function App({ adapter: adapterProp }: { adapter?: AppAdapter }) {
     if (isTauriWindow()) void getCurrentWindow().close();
   }, []);
 
-  const deliveryNotice = snapshot.overlayNotice?.kind === "deliveryFailed" ? snapshot.overlayNotice : null;
+  const deliveryNotice =
+    snapshot.overlayNotice?.kind === "deliveryFailed" ? snapshot.overlayNotice : null;
   const deliveryMessage = deliveryNotice?.detail ? normalizeError(deliveryNotice.detail) : null;
   const deliveryDetail = deliveryNotice?.detail ? errorDetail(deliveryNotice.detail) : undefined;
   bannerText.current = deliveryMessage;
   useEffect(() => {
     // The paste error event can land just before the state that raises the
     // banner, so drop a toast that turns out to repeat it.
-    if (deliveryMessage) setToasts((items) => items.filter((item) => item.text !== deliveryMessage));
+    if (deliveryMessage)
+      setToasts((items) => items.filter((item) => item.text !== deliveryMessage));
   }, [deliveryMessage]);
   let content;
   if (page === "dictate") {
-    content = <DictatePage adapter={adapter} snapshot={snapshot} recordings={history} modelReady={installed === "ready"} onSnapshot={setSnapshot} onHistory={openHistory} onToast={toast} />;
+    content = (
+      <DictatePage
+        adapter={adapter}
+        snapshot={snapshot}
+        recordings={history}
+        modelReady={installed === "ready"}
+        onSnapshot={setSnapshot}
+        onHistory={openHistory}
+        onToast={toast}
+      />
+    );
   } else if (page === "history") {
-    content = <HistoryPage adapter={adapter} recordings={history} initialSelectedId={historySelectedId} onRefresh={refreshHistory} onToast={toast} />;
+    content = (
+      <HistoryPage
+        adapter={adapter}
+        recordings={history}
+        initialSelectedId={historySelectedId}
+        onRefresh={refreshHistory}
+        onToast={toast}
+      />
+    );
   } else if (page === "vocabulary") {
     content = <VocabularyPage adapter={adapter} onToast={toast} />;
   } else {
-    content = <SettingsPage adapter={adapter} initialSettings={snapshot.settings} download={snapshot.download} onSettingsChange={(settings) => setSnapshot((current) => ({ ...current, settings }))} onModelsChanged={() => { clearModelCache(adapter); void adapter.getAppSnapshot().then(setSnapshot).catch(() => {}); }} onToast={toast} />;
+    content = (
+      <SettingsPage
+        adapter={adapter}
+        initialSettings={snapshot.settings}
+        download={snapshot.download}
+        onSettingsChange={(settings) => setSnapshot((current) => ({ ...current, settings }))}
+        onModelsChanged={() => {
+          clearModelCache(adapter);
+          void adapter
+            .getAppSnapshot()
+            .then(setSnapshot)
+            .catch(() => {});
+        }}
+        onToast={toast}
+      />
+    );
   }
 
   return (
     <main className="app-shell">
       <header className="titlebar" data-tauri-drag-region>
-        <span className="titlebar__brand"><Logo size={16} /><span>Loquara</span></span>
+        <span className="titlebar__brand">
+          <Logo size={16} />
+          <span>Loquara</span>
+        </span>
         <div className="titlebar__drag" data-tauri-drag-region />
         <div className="titlebar__controls">
-          <button className="win-btn" aria-label={t("win.minimize")} title={t("win.minimize")} onClick={minimize}><Minus size={14} /></button>
-          <button className="win-btn" aria-label={t("win.maximize")} title={t("win.maximize")} onClick={toggleMaximize}><WindowMaximize size={12} /></button>
-          <button className="win-btn win-btn--close" aria-label={t("win.close")} title={t("win.close")} onClick={close}><X size={14} /></button>
+          <button
+            className="win-btn"
+            aria-label={t("win.minimize")}
+            title={t("win.minimize")}
+            onClick={minimize}
+          >
+            <Minus size={14} />
+          </button>
+          <button
+            className="win-btn"
+            aria-label={t("win.maximize")}
+            title={t("win.maximize")}
+            onClick={toggleMaximize}
+          >
+            <WindowMaximize size={12} />
+          </button>
+          <button
+            className="win-btn win-btn--close"
+            aria-label={t("win.close")}
+            title={t("win.close")}
+            onClick={close}
+          >
+            <X size={14} />
+          </button>
         </div>
       </header>
       <StartupScreen loading={loading}>
-      <div className="app-body">
+        <div className="app-body">
           <nav className="top-nav" aria-label={t("nav.rail")}>
             {navigation.map((id) => {
               const label = t(navLabels[id]);
@@ -182,41 +263,67 @@ export function App({ adapter: adapterProp }: { adapter?: AppAdapter }) {
                     setPage(id);
                   }}
                 >
-                  {id === "settings" && <Settings size={17} strokeWidth={1.7} />}<span>{label}</span>
+                  {id === "settings" && <Settings size={17} strokeWidth={1.7} />}
+                  <span>{label}</span>
                 </button>
               );
             })}
           </nav>
-        <div className="app-content">
-          {deliveryNotice && <div className="delivery-notice" role="alert">
-            <NoticeIcon kind="error" />
-            <div className="delivery-notice__body">
-              <p className="delivery-notice__text"><strong>{t("overlay.deliveryFailed")}</strong>{deliveryMessage && <span>{deliveryMessage}</span>}</p>
-              <NoticeDetails detail={deliveryDetail} />
-            </div>
-            <button className="icon-button notice-dismiss" aria-label={t("overlay.dismiss")} title={t("overlay.dismiss")} onClick={() => {
-              void adapter.dismissOverlayNotice(deliveryNotice.key, deliveryNotice.generation).then((next) => setSnapshot((current) =>
-                current.overlayNotice?.key === deliveryNotice.key && current.overlayNotice.generation === deliveryNotice.generation ? next : current,
-              )).catch((error) => toast(normalizeError(error), "error", errorDetail(error)));
-            }}><X size={14} /></button>
-          </div>}
-          <div className="app-scroll">{content}</div>
+          <div className="app-content">
+            {deliveryNotice && (
+              <div className="delivery-notice" role="alert">
+                <NoticeIcon kind="error" />
+                <div className="delivery-notice__body">
+                  <p className="delivery-notice__text">
+                    <strong>{t("overlay.deliveryFailed")}</strong>
+                    {deliveryMessage && <span>{deliveryMessage}</span>}
+                  </p>
+                  <NoticeDetails detail={deliveryDetail} />
+                </div>
+                <button
+                  className="icon-button notice-dismiss"
+                  aria-label={t("overlay.dismiss")}
+                  title={t("overlay.dismiss")}
+                  onClick={() => {
+                    void adapter
+                      .dismissOverlayNotice(deliveryNotice.key, deliveryNotice.generation)
+                      .then((next) =>
+                        setSnapshot((current) =>
+                          current.overlayNotice?.key === deliveryNotice.key &&
+                          current.overlayNotice.generation === deliveryNotice.generation
+                            ? next
+                            : current,
+                        ),
+                      )
+                      .catch((error) => toast(normalizeError(error), "error", errorDetail(error)));
+                  }}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            )}
+            <div className="app-scroll">{content}</div>
+          </div>
+          <footer className="app-statusbar">
+            <button
+              className={`engine-status engine-status--${engine.state}`}
+              onClick={() => setPage("settings")}
+              aria-label={`${t("engine.openSettings", { model: model?.display ?? "" })} · ${engine.state === "downloading" ? t("engine.downloading", { percent: transferPercent }) : t(engine.label)}`}
+              title={`${t("engine.openSettings", { model: model?.display ?? "" })} · ${engine.state === "downloading" ? t("engine.downloading", { percent: transferPercent }) : t(engine.label)}`}
+            >
+              <i aria-hidden="true" />
+              <span className="engine-status__model">{model?.display ?? t("engine.checking")}</span>
+              {(page !== "dictate" ||
+                ["downloading", "checking", "loading"].includes(engine.state)) && (
+                <span className="engine-status__state">
+                  {engine.state === "downloading"
+                    ? t("engine.downloading", { percent: transferPercent })
+                    : t(engine.label)}
+                </span>
+              )}
+            </button>
+          </footer>
         </div>
-        <footer className="app-statusbar">
-          <button
-            className={`engine-status engine-status--${engine.state}`}
-            onClick={() => setPage("settings")}
-            aria-label={`${t("engine.openSettings", { model: model?.display ?? "" })} · ${engine.state === "downloading" ? t("engine.downloading", { percent: transferPercent }) : t(engine.label)}`}
-            title={`${t("engine.openSettings", { model: model?.display ?? "" })} · ${engine.state === "downloading" ? t("engine.downloading", { percent: transferPercent }) : t(engine.label)}`}
-          >
-            <i aria-hidden="true" />
-            <span className="engine-status__model">{model?.display ?? t("engine.checking")}</span>
-              {(page !== "dictate" || ["downloading", "checking", "loading"].includes(engine.state)) && <span className="engine-status__state">
-                {engine.state === "downloading" ? t("engine.downloading", { percent: transferPercent }) : t(engine.label)}
-              </span>}
-          </button>
-        </footer>
-      </div>
       </StartupScreen>
       <ToastRegion items={toasts} onDismiss={dismissToast} />
     </main>

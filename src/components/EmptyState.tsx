@@ -13,7 +13,11 @@ export function EmptyState({
 }) {
   return (
     <div className="empty-state">
-      {icon ? <span className="empty-state__icon" aria-hidden="true">{icon}</span> : null}
+      {icon ? (
+        <span className="empty-state__icon" aria-hidden="true">
+          {icon}
+        </span>
+      ) : null}
       <strong>{title}</strong>
       <p>{description}</p>
       {action}

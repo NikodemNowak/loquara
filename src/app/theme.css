@@ -10,39 +10,105 @@
   color-scheme: dark;
   --font-ui: "Inter", "Segoe UI", system-ui, sans-serif;
   --font-display: "Inter", "Segoe UI", system-ui, sans-serif;
-  font-family: var(--font-ui); font-synthesis: none;
-  --bg: #141414; --surface: #1d1d1d; --surface-raised: #242424;
-  --surface-hover: #292929; --surface-active: #323232;
+  font-family: var(--font-ui);
+  font-synthesis: none;
+  --bg: #141414;
+  --surface: #1d1d1d;
+  --surface-raised: #242424;
+  --surface-hover: #292929;
+  --surface-active: #323232;
   --surface-highlight: inset 0 1px 0 rgba(255,255,255,.045);
-  --text: #f4f4f4; --muted: #acacac; --faint: #8f8f8f;
-  --border: rgba(255,255,255,.09); --border-strong: rgba(255,255,255,.16);
-  --brand: #ececec; --accent: #ececec; --accent-hover: #ffffff;
-  --accent-pressed: #d0d0d0; --accent-soft: #2e2e2e; --accent-contrast: #141414;
-  --recording: #e6979b; --recording-soft: #382529;
-  --danger: #f29ea6; --danger-soft: #382529;
-  --success: #a8ccb0; --success-soft: #243328; --warning: #e0c49a;
-  --t-micro: 12px; --t-small: 13px; --t-body: 14px;
-  --t-strong: 16px; --t-title: 28px; --t-display: 28px;
-  --w-regular: 400; --w-medium: 550; --w-bold: 600;
-  --lh-tight: 1.25; --lh-normal: 1.45; --lh-relaxed: 1.65;
-  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px;
-  --s-5: 24px; --s-6: 32px; --s-7: 48px;
-  --r-sm: 8px; --r-md: 12px; --r-full: 999px;
+  --text: #f4f4f4;
+  --muted: #acacac;
+  --faint: #8f8f8f;
+  --border: rgba(255,255,255,.09);
+  --border-strong: rgba(255,255,255,.16);
+  --brand: #ececec;
+  --accent: #ececec;
+  --accent-hover: #ffffff;
+  --accent-pressed: #d0d0d0;
+  --accent-soft: #2e2e2e;
+  --accent-contrast: #141414;
+  --recording: #e6979b;
+  --recording-soft: #382529;
+  --danger: #f29ea6;
+  --danger-soft: #382529;
+  --success: #a8ccb0;
+  --success-soft: #243328;
+  --warning: #e0c49a;
+  --t-micro: 12px;
+  --t-small: 13px;
+  --t-body: 14px;
+  --t-strong: 16px;
+  --t-title: 28px;
+  --t-display: 28px;
+  --w-regular: 400;
+  --w-medium: 550;
+  --w-bold: 600;
+  --lh-tight: 1.25;
+  --lh-normal: 1.45;
+  --lh-relaxed: 1.65;
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 24px;
+  --s-6: 32px;
+  --s-7: 48px;
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-full: 999px;
   --shadow: 0 4px 16px -4px rgba(0,0,0,.28);
   --shadow-lg: 0 16px 48px -12px rgba(0,0,0,.44);
-  --panel: #141414; --chrome: #0f0f0f; --panel-edge: none; --panel-shadow: none;
-  --ease: cubic-bezier(.16,1,.3,1); --fast: .11s; --medium: .18s;
-  --pill-bg: rgba(16,16,16,.94); --pill-border: rgba(255,255,255,.17); --pill-text: #f4f4f4;
-  --pill-muted: #a8a8a8; --pill-accent: #ececec;
-  --pill-danger: #f29ea6; --pill-success: #a8ccb0;
+  --panel: #141414;
+  --chrome: #0f0f0f;
+  --panel-edge: none;
+  --panel-shadow: none;
+  --ease: cubic-bezier(.16,1,.3,1);
+  --fast: .11s;
+  --medium: .18s;
+  --pill-bg: rgba(16,16,16,.94);
+  --pill-border: rgba(255,255,255,.17);
+  --pill-text: #f4f4f4;
+  --pill-muted: #a8a8a8;
+  --pill-accent: #ececec;
+  --pill-danger: #f29ea6;
+  --pill-success: #a8ccb0;
 }
-* { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.18) transparent; }
-*::-webkit-scrollbar { width: 10px; height: 10px; }
-*::-webkit-scrollbar-track { background: transparent; }
-*::-webkit-scrollbar-thumb { background-color: rgba(255,255,255,.18); border-radius: var(--r-full); border: 2px solid transparent; background-clip: padding-box; }
-*::-webkit-scrollbar-thumb:hover { background-color: rgba(255,255,255,.32); }
-*::-webkit-scrollbar-corner { background: transparent; }
-::selection { background: rgba(255,255,255,.22); color: #ffffff; }
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.18);
+  border-radius: var(--r-full);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(255, 255, 255, 0.32);
+}
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::selection {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

@@ -7,7 +7,11 @@ import { adapterStub, recordings, snapshot } from "../../test/fixtures";
 
 import { renderWithI18n } from "../../test/renderWithI18n";
 
-function renderPage(adapter = adapterStub(), onToast = () => undefined, initialSelectedId?: string) {
+function renderPage(
+  adapter = adapterStub(),
+  onToast = () => undefined,
+  initialSelectedId?: string,
+) {
   return renderWithI18n(
     <HistoryPage
       adapter={adapter}
@@ -77,10 +81,19 @@ describe("historia", () => {
       peaks: null,
     };
     const retryTranscription = vi.fn(async () => snapshot);
-    renderWithI18n(<HistoryPage adapter={adapterStub({ retryTranscription })} recordings={[emptyCompleted]} onRefresh={async () => undefined} onToast={() => undefined} />);
+    renderWithI18n(
+      <HistoryPage
+        adapter={adapterStub({ retryTranscription })}
+        recordings={[emptyCompleted]}
+        onRefresh={async () => undefined}
+        onToast={() => undefined}
+      />,
+    );
 
     expect(screen.getByRole("button", { name: /Brak transkrypcji/ })).toBeVisible();
-    expect(screen.getByText("Transkrypcja jest pusta. Możesz uruchomić ją ponownie.")).toBeVisible();
+    expect(
+      screen.getByText("Transkrypcja jest pusta. Możesz uruchomić ją ponownie."),
+    ).toBeVisible();
 
     await userEvent.click(screen.getByRole("button", { name: "Ponów" }));
     expect(retryTranscription).toHaveBeenCalledWith("complete-empty");
@@ -100,7 +113,14 @@ describe("historia", () => {
       peaks: null,
     };
     const retryTranscription = vi.fn(async () => snapshot);
-    renderWithI18n(<HistoryPage adapter={adapterStub({ retryTranscription })} recordings={[cancelled]} onRefresh={async () => undefined} onToast={() => undefined} />);
+    renderWithI18n(
+      <HistoryPage
+        adapter={adapterStub({ retryTranscription })}
+        recordings={[cancelled]}
+        onRefresh={async () => undefined}
+        onToast={() => undefined}
+      />,
+    );
 
     await userEvent.click(screen.getByRole("button", { name: "Ponów" }));
     expect(retryTranscription).toHaveBeenCalledWith("cancelled-1");
@@ -119,22 +139,35 @@ describe("historia", () => {
       error: "Previous dictation was interrupted before audio finalization.",
       peaks: null,
     };
-    renderWithI18n(<HistoryPage adapter={adapterStub()} recordings={[failedNoAudio]} onRefresh={async () => undefined} onToast={() => undefined} />);
+    renderWithI18n(
+      <HistoryPage
+        adapter={adapterStub()}
+        recordings={[failedNoAudio]}
+        onRefresh={async () => undefined}
+        onToast={() => undefined}
+      />,
+    );
 
     expect(await screen.findByText("Nie można ponowić — brak zapisanego audio")).toBeVisible();
-    expect(screen.getByText("Poprzednie dyktowanie przerwano przed zapisaniem audio.")).toBeVisible();
+    expect(
+      screen.getByText("Poprzednie dyktowanie przerwano przed zapisaniem audio."),
+    ).toBeVisible();
   });
 
   test("blokuje usuwanie aktywnego nagrania", async () => {
     renderPage();
     await userEvent.click(screen.getByRole("button", { name: /Aktywne nagranie/ }));
-    expect(within(screen.getByRole("complementary")).getByRole("button", { name: "Usuń" })).toBeDisabled();
+    expect(
+      within(screen.getByRole("complementary")).getByRole("button", { name: "Usuń" }),
+    ).toBeDisabled();
   });
 
   test("pokazuje błąd akcji i zachowuje wybrane nagranie", async () => {
     const onToast = vi.fn();
     const adapter = adapterStub({
-      pasteTranscript: vi.fn(async () => { throw new Error("Schowek niedostępny"); }),
+      pasteTranscript: vi.fn(async () => {
+        throw new Error("Schowek niedostępny");
+      }),
     });
     renderPage(adapter, onToast);
 
@@ -149,7 +182,12 @@ describe("historia", () => {
 
   test("chroni kopiowanie, pokazuje stan pracy i normalizuje odrzucenie schowka", async () => {
     let rejectCopy!: (reason: unknown) => void;
-    const writeText = vi.fn(() => new Promise<void>((_, reject) => { rejectCopy = reject; }));
+    const writeText = vi.fn(
+      () =>
+        new Promise<void>((_, reject) => {
+          rejectCopy = reject;
+        }),
+    );
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: { writeText },
@@ -163,7 +201,10 @@ describe("historia", () => {
     rejectCopy({ error: { message: "Brak dostępu do schowka" } });
 
     expect(await screen.findByRole("button", { name: "Kopiuj" })).toBeEnabled();
-    expect(onToast).toHaveBeenCalledWith(expect.stringContaining("Brak dostępu do schowka"), "error");
+    expect(onToast).toHaveBeenCalledWith(
+      expect.stringContaining("Brak dostępu do schowka"),
+      "error",
+    );
     expect(writeText).toHaveBeenCalledWith("Przygotuj proszę podsumowanie spotkania.");
   });
 
@@ -172,8 +213,13 @@ describe("historia", () => {
 
     const inspector = screen.getByRole("complementary", { name: "Szczegóły nagrania" });
     expect(within(inspector).getByText("Przygotuj proszę podsumowanie spotkania.")).toBeVisible();
-    expect(screen.getByRole("button", { name: /Przygotuj proszę/ })).toHaveAttribute("aria-current", "true");
-    expect(screen.getByRole("button", { name: /Model chwilowo niedostępny/ })).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("button", { name: /Przygotuj proszę/ })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: /Model chwilowo niedostępny/ })).not.toHaveAttribute(
+      "aria-current",
+    );
   });
 
   test("nie wczytuje audio przy montowaniu inspektora", () => {

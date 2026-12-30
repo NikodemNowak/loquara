@@ -7,10 +7,7 @@ export type IconProps = {
   className?: string;
 };
 
-function icon(
-  paths: ReactNode,
-  defaults?: { fill?: string; stroke?: string; viewBox?: string },
-) {
+function icon(paths: ReactNode, defaults?: { fill?: string; stroke?: string; viewBox?: string }) {
   const viewBox = defaults?.viewBox ?? "0 0 20 20";
   const defaultFill = defaults?.fill ?? "none";
   const defaultStroke = defaults?.stroke ?? "currentColor";
@@ -81,9 +78,7 @@ export const Copy = icon(
   </>,
 );
 
-export const Play = icon(
-  <path d="M6.5 4.5l9 5.5-9 5.5z" />,
-);
+export const Play = icon(<path d="M6.5 4.5l9 5.5-9 5.5z" />);
 
 export const Pause = icon(
   <>
@@ -117,14 +112,12 @@ export const Plus = icon(
 
 export const Check = icon(<path d="M4.2 10.5l3.8 3.8L15.8 6" />);
 
-export const Square = icon(
-  <rect x="4" y="4" width="12" height="12" rx="2.2" />,
-  { fill: "currentColor", stroke: "none" },
-);
+export const Square = icon(<rect x="4" y="4" width="12" height="12" rx="2.2" />, {
+  fill: "currentColor",
+  stroke: "none",
+});
 
-export const WindowMaximize = icon(
-  <rect x="4" y="4" width="12" height="12" rx="1.8" />,
-);
+export const WindowMaximize = icon(<rect x="4" y="4" width="12" height="12" rx="1.8" />);
 
 export const Cpu = icon(
   <>
@@ -172,9 +165,7 @@ export const Gpu = icon(
   </>,
 );
 
-export const Bolt = icon(
-  <path d="M11 2.8L5.2 11h4.6L9 17.2 14.8 9h-4.6z" />,
-);
+export const Bolt = icon(<path d="M11 2.8L5.2 11h4.6L9 17.2 14.8 9h-4.6z" />);
 
 export const Target = icon(
   <>

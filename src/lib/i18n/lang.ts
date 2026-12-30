@@ -6,10 +6,7 @@ export type I18nLanguage = "pl" | "en";
 
 let currentLang: I18nLanguage = "pl";
 
-export function translate(
-  key: TranslationKey,
-  params?: Record<string, string | number>,
-): string {
+export function translate(key: TranslationKey, params?: Record<string, string | number>): string {
   const template = messages[currentLang]?.[key] ?? messages.pl[key] ?? key;
   if (!params) return template;
   return template.replace(/\{(\w+)\}/g, (match, name: string) =>
@@ -17,10 +14,7 @@ export function translate(
   );
 }
 
-export function format(
-  template: string,
-  params?: Record<string, string | number>,
-): string {
+export function format(template: string, params?: Record<string, string | number>): string {
   if (!params) return template;
   return template.replace(/\{(\w+)\}/g, (match, name: string) =>
     params[name] !== undefined ? String(params[name]) : match,

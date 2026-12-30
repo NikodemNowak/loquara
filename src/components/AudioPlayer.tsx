@@ -48,9 +48,12 @@ export function AudioPlayer({
   const total = duration || recording.durationMs / 1000;
   const progress = total > 0 ? Math.min(1, current / total) : 0;
 
-  useEffect(() => () => {
-    if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
-  }, [url]);
+  useEffect(
+    () => () => {
+      if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
+    },
+    [url],
+  );
 
   useEffect(() => {
     setPlaying(false);
@@ -128,26 +131,46 @@ export function AudioPlayer({
     }
   }, [url, load]);
 
-  const seekTo = useCallback((seconds: number) => {
-    const bounded = Math.max(0, Math.min(total, seconds));
-    const audio = audioRef.current;
-    if (audio) audio.currentTime = bounded;
-    setCurrent(bounded);
-  }, [total]);
+  const seekTo = useCallback(
+    (seconds: number) => {
+      const bounded = Math.max(0, Math.min(total, seconds));
+      const audio = audioRef.current;
+      if (audio) audio.currentTime = bounded;
+      setCurrent(bounded);
+    },
+    [total],
+  );
 
-  const seekToPointer = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    if (bounds.width <= 0) return;
-    seekTo(((event.clientX - bounds.left) / bounds.width) * total);
-  }, [seekTo, total]);
+  const seekToPointer = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      const bounds = event.currentTarget.getBoundingClientRect();
+      if (bounds.width <= 0) return;
+      seekTo(((event.clientX - bounds.left) / bounds.width) * total);
+    },
+    [seekTo, total],
+  );
 
-  const onKeyDown = useCallback((event: React.KeyboardEvent) => {
-    if (event.key === "ArrowLeft") { event.preventDefault(); seekTo(current - NUDGE); }
-    else if (event.key === "ArrowRight") { event.preventDefault(); seekTo(current + NUDGE); }
-    else if (event.key === "Home") { event.preventDefault(); seekTo(0); }
-    else if (event.key === "End") { event.preventDefault(); seekTo(total); }
-    else if (event.key === " " || event.key === "Enter") { event.preventDefault(); void toggle(); }
-  }, [current, total, seekTo, toggle]);
+  const onKeyDown = useCallback(
+    (event: React.KeyboardEvent) => {
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        seekTo(current - NUDGE);
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        seekTo(current + NUDGE);
+      } else if (event.key === "Home") {
+        event.preventDefault();
+        seekTo(0);
+      } else if (event.key === "End") {
+        event.preventDefault();
+        seekTo(total);
+      } else if (event.key === " " || event.key === "Enter") {
+        event.preventDefault();
+        void toggle();
+      }
+    },
+    [current, total, seekTo, toggle],
+  );
 
   if (!recording.audioPath) return null;
 
@@ -161,7 +184,10 @@ export function AudioPlayer({
         preload={url ? "metadata" : "none"}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
-        onEnded={() => { setPlaying(false); setCurrent(0); }}
+        onEnded={() => {
+          setPlaying(false);
+          setCurrent(0);
+        }}
         onTimeUpdate={(event) => setCurrent(event.currentTarget.currentTime)}
         onLoadedMetadata={(event) => {
           const value = event.currentTarget.duration;
@@ -170,7 +196,9 @@ export function AudioPlayer({
         onError={(event) => {
           setPlaying(false);
           const mediaError = event.currentTarget.error;
-          setError(mediaError?.message || t("common.error.action", { error: "audio playback failed" }));
+          setError(
+            mediaError?.message || t("common.error.action", { error: "audio playback failed" }),
+          );
         }}
       />
       <button
@@ -211,7 +239,9 @@ export function AudioPlayer({
         <canvas ref={canvasRef} className="wave" aria-hidden="true" />
       </div>
       <span className="player__time">
-        {loading ? t("history.audioPlayer.loading") : `${formatTime(current)} / ${formatTime(total)}`}
+        {loading
+          ? t("history.audioPlayer.loading")
+          : `${formatTime(current)} / ${formatTime(total)}`}
       </span>
       {onReveal && (
         <button
@@ -224,7 +254,11 @@ export function AudioPlayer({
           <FolderOpen size={14} />
         </button>
       )}
-      {error && <span className="player__error" role="alert">{error}</span>}
+      {error && (
+        <span className="player__error" role="alert">
+          {error}
+        </span>
+      )}
     </div>
   );
 }

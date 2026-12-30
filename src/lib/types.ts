@@ -145,8 +145,14 @@ export interface LiveTranscript {
 
 /** Only the current take may contribute a draft to a visible surface. */
 export function matchingLiveTranscript(snapshot: AppSnapshot | undefined): LiveTranscript | null {
-  if (!snapshot || (snapshot.dictation.status !== "recording" && snapshot.dictation.status !== "processing")) return null;
-  return snapshot.liveTranscript?.recordingId === snapshot.dictation.recordingId ? snapshot.liveTranscript : null;
+  if (
+    !snapshot ||
+    (snapshot.dictation.status !== "recording" && snapshot.dictation.status !== "processing")
+  )
+    return null;
+  return snapshot.liveTranscript?.recordingId === snapshot.dictation.recordingId
+    ? snapshot.liveTranscript
+    : null;
 }
 
 export function realtimeEngineKey(settings: AppSettings): string {
@@ -204,14 +210,12 @@ export interface MicrophonePreferences {
   unresolvedLegacyName: string | null;
 }
 
-export interface InputDevicesChanged { generation: number; devices: InputDeviceInfo[] }
+export interface InputDevicesChanged {
+  generation: number;
+  devices: InputDeviceInfo[];
+}
 
-export type RecordingStatus =
-  | "recording"
-  | "processing"
-  | "completed"
-  | "failed"
-  | "cancelled";
+export type RecordingStatus = "recording" | "processing" | "completed" | "failed" | "cancelled";
 
 export interface Recording {
   id: string;

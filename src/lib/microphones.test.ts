@@ -49,7 +49,9 @@ describe("choosing the microphone", () => {
   test("without a connected favourite the default is used only when allowed", () => {
     const chosen = preferences({ selection: "favorites", favorites: favorites("headset") });
     expect(() => resolveMicrophone(chosen, devices)).toThrow("Microphone unavailable");
-    expect(resolveMicrophone({ ...chosen, allowSystemDefaultFallback: true }, devices)).toBe(laptop);
+    expect(resolveMicrophone({ ...chosen, allowSystemDefaultFallback: true }, devices)).toBe(
+      laptop,
+    );
   });
 
   test("a hidden microphone is never used", () => {
@@ -75,7 +77,8 @@ test("a microphone saved by name in an older version is matched only when unambi
     selectedId: "studio",
     unresolvedLegacyName: null,
   });
-  expect(
-    microphonePreferences(old, [studio, device("other", { name: "studio" })]),
-  ).toMatchObject({ selectedId: null, unresolvedLegacyName: "studio" });
+  expect(microphonePreferences(old, [studio, device("other", { name: "studio" })])).toMatchObject({
+    selectedId: null,
+    unresolvedLegacyName: "studio",
+  });
 });

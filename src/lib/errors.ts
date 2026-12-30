@@ -26,16 +26,26 @@ const exactMessages: Record<string, TranslationKey> = {
 };
 
 /** Backend messages with dynamic parts, matched by pattern. */
-const patternMessages: Array<[
-  RegExp,
-  TranslationKey,
-  (match: RegExpMatchArray) => Record<string, string>,
-]> = [
+const patternMessages: Array<
+  [RegExp, TranslationKey, (match: RegExpMatchArray) => Record<string, string>]
+> = [
   // Delivery failures arrive either bare (the paste_error payload) or prefixed
   // with the platform error kind (the overlay notice detail); both read the same.
-  [/target unavailable; final text is in the clipboard$/, "errors.deliveryTargetUnavailable", () => ({})],
-  [/modifier keys are still held; final text is in the clipboard$/, "errors.deliveryModifiersHeld", () => ({})],
-  [/input desktop unavailable; final text is in the clipboard$/, "errors.deliveryDesktopUnavailable", () => ({})],
+  [
+    /target unavailable; final text is in the clipboard$/,
+    "errors.deliveryTargetUnavailable",
+    () => ({}),
+  ],
+  [
+    /modifier keys are still held; final text is in the clipboard$/,
+    "errors.deliveryModifiersHeld",
+    () => ({}),
+  ],
+  [
+    /input desktop unavailable; final text is in the clipboard$/,
+    "errors.deliveryDesktopUnavailable",
+    () => ({}),
+  ],
   [/delivery cancelled; final text is in the clipboard$/, "errors.deliveryCancelled", () => ({})],
   [/^could not restore target focus: /, "errors.deliveryFocusFailed", () => ({})],
   [/final text is in the clipboard\.?$/, "errors.deliveryFailed", () => ({})],
@@ -43,17 +53,41 @@ const patternMessages: Array<[
   [/^(?:.+: )?recording is not active$/, "errors.recordingNotActive", () => ({})],
   [/^(?:.+: )?recording not found$/, "errors.recordingNotFound", () => ({})],
   [/^(?:.+: )?another lifecycle operation is in progress$/, "errors.lifecycleBusy", () => ({})],
-  [/^(?:.+: )?the requested operation is invalid for the current state$/, "errors.invalidState", () => ({})],
-  [/^The selected model is not ready\. Download it before retrying: (.+)\.$/, "errors.modelNotReady", (m) => ({ model: m[1] })],
+  [
+    /^(?:.+: )?the requested operation is invalid for the current state$/,
+    "errors.invalidState",
+    () => ({}),
+  ],
+  [
+    /^The selected model is not ready\. Download it before retrying: (.+)\.$/,
+    "errors.modelNotReady",
+    (m) => ({ model: m[1] }),
+  ],
   [/^Missing or empty files: (.+)$/, "errors.missingFiles", (m) => ({ files: m[1] })],
   [/^Invalid (.+): (.+)$/, "errors.invalidIndex", (m) => ({ name: m[1], error: m[2] })],
   [/^Could not check model artifacts: (.+)$/, "errors.artifactsCheck", (m) => ({ error: m[1] })],
-  [/^Could not inspect the local model cache: (.+)$/, "errors.cacheCheck", (m) => ({ error: m[1] })],
+  [
+    /^Could not inspect the local model cache: (.+)$/,
+    "errors.cacheCheck",
+    (m) => ({ error: m[1] }),
+  ],
   [/^Could not delete the model: (.+)$/, "errors.modelDeleteFailed", (m) => ({ error: m[1] })],
-  [/^Model requires accepting its licence on Hugging Face: (.+)$/, "errors.modelGated", (m) => ({ repo: m[1] })],
-  [/^Hugging Face rejected the access token for: (.+)$/, "errors.modelUnauthorized", (m) => ({ repo: m[1] })],
+  [
+    /^Model requires accepting its licence on Hugging Face: (.+)$/,
+    "errors.modelGated",
+    (m) => ({ repo: m[1] }),
+  ],
+  [
+    /^Hugging Face rejected the access token for: (.+)$/,
+    "errors.modelUnauthorized",
+    (m) => ({ repo: m[1] }),
+  ],
   [/^(.+) contains an invalid shard name$/, "errors.invalidShardName", (m) => ({ name: m[1] })],
-  [/^(.+) contains a disallowed shard path: (.+)$/, "errors.invalidShardPath", (m) => ({ name: m[1], shard: m[2] })],
+  [
+    /^(.+) contains a disallowed shard path: (.+)$/,
+    "errors.invalidShardPath",
+    (m) => ({ name: m[1], shard: m[2] }),
+  ],
 ];
 
 export function normalizeError(error: unknown, fallback = translate("errors.unknown")): string {

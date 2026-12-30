@@ -9,50 +9,137 @@ import { renderWithI18n } from "../../test/renderWithI18n";
 
 describe("ustawienia", () => {
   test("microphone favorite order, unavailable placeholders and hiding can be reversed", async () => {
-    const preferences = { selection: "manual" as const, selectedId: "usb", favorites: [{ id: "lost", name: "Old USB" }, { id: "usb", name: "USB" }], hiddenIds: ["lost"], allowSystemDefaultFallback: false, unresolvedLegacyName: null };
-    const adapter = adapterStub({ listInputDevices: async () => [{ id: "usb", name: "USB", isDefault: true, available: true }] });
+    const preferences = {
+      selection: "manual" as const,
+      selectedId: "usb",
+      favorites: [
+        { id: "lost", name: "Old USB" },
+        { id: "usb", name: "USB" },
+      ],
+      hiddenIds: ["lost"],
+      allowSystemDefaultFallback: false,
+      unresolvedLegacyName: null,
+    };
+    const adapter = adapterStub({
+      listInputDevices: async () => [{ id: "usb", name: "USB", isDefault: true, available: true }],
+    });
     const persisted = { ...settings, microphones: preferences, inputDevice: "usb" };
     await adapter.updateSettings(persisted);
-    renderWithI18n(<SettingsPage adapter={adapter} initialSettings={persisted} onToast={vi.fn()} />, { language: "en" });
+    renderWithI18n(
+      <SettingsPage adapter={adapter} initialSettings={persisted} onToast={vi.fn()} />,
+      { language: "en" },
+    );
     await userEvent.click(screen.getByText("Favorites and hidden microphones"));
     expect(await screen.findByRole("button", { name: "Hide microphone: USB" })).toBeDisabled();
     expect(screen.getAllByText(/Old USB.*Unavailable/).length).toBeGreaterThan(0);
     await userEvent.click(screen.getByRole("button", { name: "Move up: USB" }));
-    await waitFor(async () => expect((await adapter.getSettings()).microphones?.favorites.map((item) => item.id)).toEqual(["usb", "lost"]));
+    await waitFor(async () =>
+      expect((await adapter.getSettings()).microphones?.favorites.map((item) => item.id)).toEqual([
+        "usb",
+        "lost",
+      ]),
+    );
     await userEvent.click(screen.getByRole("button", { name: "Restore microphone: Old USB" }));
-    await waitFor(async () => expect((await adapter.getSettings()).microphones?.hiddenIds).toEqual([]));
+    await waitFor(async () =>
+      expect((await adapter.getSettings()).microphones?.hiddenIds).toEqual([]),
+    );
     await userEvent.click(screen.getByRole("button", { name: "Remove favorite: Old USB" }));
-    await waitFor(async () => expect((await adapter.getSettings()).microphones?.favorites.map((item) => item.id)).toEqual(["usb"]));
+    await waitFor(async () =>
+      expect((await adapter.getSettings()).microphones?.favorites.map((item) => item.id)).toEqual([
+        "usb",
+      ]),
+    );
   });
 
   test("device events refresh a missing selected endpoint and unsubscribe on departure", async () => {
     let changed!: Parameters<ReturnType<typeof adapterStub>["onInputDevicesChanged"]>[0];
     const dispose = vi.fn();
-    const list = vi.fn().mockResolvedValueOnce([{ id: "usb", name: "USB", isDefault: true, available: true }]).mockResolvedValue([]);
-    const adapter = adapterStub({ listInputDevices: list, onInputDevicesChanged: async (listener) => { changed = listener; return dispose; } });
-    const initial = { ...settings, microphones: { selection: "manual" as const, selectedId: "usb", favorites: [{ id: "usb", name: "USB" }], hiddenIds: [], allowSystemDefaultFallback: false, unresolvedLegacyName: null } };
-    const view = renderWithI18n(<SettingsPage adapter={adapter} initialSettings={initial} onToast={vi.fn()} />, { language: "en" });
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Microphone" })).toHaveTextContent("USB"));
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce([{ id: "usb", name: "USB", isDefault: true, available: true }])
+      .mockResolvedValue([]);
+    const adapter = adapterStub({
+      listInputDevices: list,
+      onInputDevicesChanged: async (listener) => {
+        changed = listener;
+        return dispose;
+      },
+    });
+    const initial = {
+      ...settings,
+      microphones: {
+        selection: "manual" as const,
+        selectedId: "usb",
+        favorites: [{ id: "usb", name: "USB" }],
+        hiddenIds: [],
+        allowSystemDefaultFallback: false,
+        unresolvedLegacyName: null,
+      },
+    };
+    const view = renderWithI18n(
+      <SettingsPage adapter={adapter} initialSettings={initial} onToast={vi.fn()} />,
+      { language: "en" },
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Microphone" })).toHaveTextContent("USB"),
+    );
     act(() => changed({ generation: 1, devices: [] }));
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Microphone" })).toHaveTextContent("USB — Unavailable"));
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Microphone" })).toHaveTextContent(
+        "USB — Unavailable",
+      ),
+    );
     expect(list).toHaveBeenCalledTimes(2);
     view.unmount();
     expect(dispose).toHaveBeenCalledOnce();
   });
   test("microphone favorites stay manual until automatic selection is explicitly enabled", async () => {
-    const adapter = adapterStub({ listInputDevices: async () => [{ id: "usb", name: "Mikrofon USB", isDefault: true, available: true }] });
+    const adapter = adapterStub({
+      listInputDevices: async () => [
+        { id: "usb", name: "Mikrofon USB", isDefault: true, available: true },
+      ],
+    });
     const update = vi.spyOn(adapter, "updateSettings");
-    renderWithI18n(<SettingsPage adapter={adapter} initialSettings={settings} onToast={vi.fn()} />, { language: "en" });
+    renderWithI18n(
+      <SettingsPage adapter={adapter} initialSettings={settings} onToast={vi.fn()} />,
+      { language: "en" },
+    );
     await userEvent.click(screen.getByText("Favorites and hidden microphones"));
-    await userEvent.click(await screen.findByRole("button", { name: "Add favorite: Mikrofon USB" }));
-    await waitFor(() => expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ microphones: expect.objectContaining({ selection: "manual", favorites: [{ id: "usb", name: "Mikrofon USB" }] }) })));
-    await userEvent.click(screen.getByRole("checkbox", { name: "Choose the first available favorite" }));
-    await waitFor(() => expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ microphones: expect.objectContaining({ selection: "favorites", allowSystemDefaultFallback: false }) })));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Add favorite: Mikrofon USB" }),
+    );
+    await waitFor(() =>
+      expect(update).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          microphones: expect.objectContaining({
+            selection: "manual",
+            favorites: [{ id: "usb", name: "Mikrofon USB" }],
+          }),
+        }),
+      ),
+    );
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: "Choose the first available favorite" }),
+    );
+    await waitFor(() =>
+      expect(update).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          microphones: expect.objectContaining({
+            selection: "favorites",
+            allowSystemDefaultFallback: false,
+          }),
+        }),
+      ),
+    );
   });
   test("starsze ustawienia domyślnie pokazują przełączanie", () => {
     const { activationMode: _legacyMode, ...legacy } = settings;
-    renderWithI18n(<SettingsPage adapter={adapterStub()} initialSettings={legacy} onToast={vi.fn()} />);
-    expect(screen.getByRole("combobox", { name: "Działanie skrótu" })).toHaveTextContent("Przełączanie");
+    renderWithI18n(
+      <SettingsPage adapter={adapterStub()} initialSettings={legacy} onToast={vi.fn()} />,
+    );
+    expect(screen.getByRole("combobox", { name: "Działanie skrótu" })).toHaveTextContent(
+      "Przełączanie",
+    );
     expect(screen.getByText("Naciśnij raz, aby nagrywać, drugi raz, aby zakończyć.")).toBeVisible();
   });
 
@@ -66,43 +153,86 @@ describe("ustawienia", () => {
     const view = renderWithI18n(<SettingsPage {...props} initialSettings={initialSettings} />);
     await userEvent.click(screen.getByRole("combobox", { name: "Działanie skrótu" }));
     await userEvent.click(await screen.findByRole("option", { name: "Przytrzymanie" }));
-    await waitFor(() => expect(onSettingsChange).toHaveBeenLastCalledWith(expect.objectContaining({ activationMode: "push_to_talk", shortcut: "Ctrl+Shift+M" })));
+    await waitFor(() =>
+      expect(onSettingsChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ activationMode: "push_to_talk", shortcut: "Ctrl+Shift+M" }),
+      ),
+    );
     expect(screen.getByText("Przytrzymaj skrót, aby nagrywać, puść, aby zakończyć.")).toBeVisible();
     const persisted = await adapter.getSettings();
     view.unmount();
     renderWithI18n(<SettingsPage {...props} initialSettings={persisted} />);
-    expect(screen.getByRole("combobox", { name: "Działanie skrótu" })).toHaveTextContent("Przytrzymanie");
+    expect(screen.getByRole("combobox", { name: "Działanie skrótu" })).toHaveTextContent(
+      "Przytrzymanie",
+    );
     await userEvent.click(screen.getByRole("combobox", { name: "Działanie skrótu" }));
     await userEvent.click(await screen.findByRole("option", { name: "Przełączanie" }));
-    await waitFor(() => expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({ activationMode: "toggle", shortcut: "Ctrl+Shift+M" })));
+    await waitFor(() =>
+      expect(updateSettings).toHaveBeenLastCalledWith(
+        expect.objectContaining({ activationMode: "toggle", shortcut: "Ctrl+Shift+M" }),
+      ),
+    );
   });
 
   test("cofa tryb i jego pomoc po odrzuceniu zapisu", async () => {
     let rejectSave!: (error: Error) => void;
-    const updateSettings = vi.fn(() => new Promise<never>((_resolve, reject) => { rejectSave = reject; }));
+    const updateSettings = vi.fn(
+      () =>
+        new Promise<never>((_resolve, reject) => {
+          rejectSave = reject;
+        }),
+    );
     const onToast = vi.fn();
     const onSettingsChange = vi.fn();
-    renderWithI18n(<SettingsPage adapter={adapterStub({ updateSettings })} initialSettings={settings} onToast={onToast} onSettingsChange={onSettingsChange} />);
+    renderWithI18n(
+      <SettingsPage
+        adapter={adapterStub({ updateSettings })}
+        initialSettings={settings}
+        onToast={onToast}
+        onSettingsChange={onSettingsChange}
+      />,
+    );
     await userEvent.click(screen.getByRole("combobox", { name: "Działanie skrótu" }));
     await userEvent.click(await screen.findByRole("option", { name: "Przytrzymanie" }));
-    expect(screen.getByRole("combobox", { name: "Działanie skrótu" })).toHaveTextContent("Przytrzymanie");
+    expect(screen.getByRole("combobox", { name: "Działanie skrótu" })).toHaveTextContent(
+      "Przytrzymanie",
+    );
     await act(async () => rejectSave(new Error("Skrót niedostępny")));
-    expect(screen.getByRole("combobox", { name: "Działanie skrótu" })).toHaveTextContent("Przełączanie");
+    expect(screen.getByRole("combobox", { name: "Działanie skrótu" })).toHaveTextContent(
+      "Przełączanie",
+    );
     expect(screen.getByText("Naciśnij raz, aby nagrywać, drugi raz, aby zakończyć.")).toBeVisible();
     expect(onToast).toHaveBeenCalledWith(expect.stringContaining("Skrót niedostępny"), "error");
     expect(onSettingsChange).not.toHaveBeenCalled();
   });
 
   test("tryb przytrzymania ma angielską etykietę i pomoc", () => {
-    renderWithI18n(<SettingsPage adapter={adapterStub()} initialSettings={{ ...settings, activationMode: "push_to_talk" }} onToast={vi.fn()} />, { language: "en" });
-    expect(screen.getByRole("combobox", { name: "Shortcut behavior" })).toHaveTextContent("Hold to talk");
+    renderWithI18n(
+      <SettingsPage
+        adapter={adapterStub()}
+        initialSettings={{ ...settings, activationMode: "push_to_talk" }}
+        onToast={vi.fn()}
+      />,
+      { language: "en" },
+    );
+    expect(screen.getByRole("combobox", { name: "Shortcut behavior" })).toHaveTextContent(
+      "Hold to talk",
+    );
     expect(screen.getByText("Hold the shortcut to record, release it to finish.")).toBeVisible();
   });
 
   test("cofa nieudaną zmianę i pokazuje komunikat", async () => {
     const onToast = vi.fn();
-    const updateSettings = vi.fn(async () => { throw new Error("Brak uprawnień"); });
-    renderWithI18n(<SettingsPage adapter={adapterStub({ updateSettings })} initialSettings={settings} onToast={onToast} />);
+    const updateSettings = vi.fn(async () => {
+      throw new Error("Brak uprawnień");
+    });
+    renderWithI18n(
+      <SettingsPage
+        adapter={adapterStub({ updateSettings })}
+        initialSettings={settings}
+        onToast={onToast}
+      />,
+    );
     const toggle = screen.getByRole("checkbox", { name: "Wklejaj automatycznie" });
     await userEvent.click(toggle);
     expect(toggle).toBeChecked();
@@ -110,17 +240,26 @@ describe("ustawienia", () => {
   });
 
   test("start w zasobniku zapisuje się jak każdy inny przełącznik", async () => {
-    const updateSettings = vi.fn(async (next: typeof settings) => ({ settings: next, warning: null }));
+    const updateSettings = vi.fn(async (next: typeof settings) => ({
+      settings: next,
+      warning: null,
+    }));
     renderWithI18n(
-      <SettingsPage adapter={adapterStub({ updateSettings })} initialSettings={settings} onToast={() => undefined} />,
+      <SettingsPage
+        adapter={adapterStub({ updateSettings })}
+        initialSettings={settings}
+        onToast={() => undefined}
+      />,
     );
 
     await userEvent.click(screen.getByRole("tab", { name: "Aplikacja" }));
     await userEvent.click(screen.getByRole("checkbox", { name: /Startuj w zasobniku/ }));
 
-    await waitFor(() => expect(updateSettings).toHaveBeenLastCalledWith(
-      expect.objectContaining({ startMinimized: true }),
-    ));
+    await waitFor(() =>
+      expect(updateSettings).toHaveBeenLastCalledWith(
+        expect.objectContaining({ startMinimized: true }),
+      ),
+    );
   });
 
   test("po każdej zmianie odświeża ustawienia i nie nadpisuje poprzedniej", async () => {
@@ -147,14 +286,18 @@ describe("ustawienia", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: /Uruchamiaj z systemem/ }));
     await waitFor(() => expect(getSettings).toHaveBeenCalledTimes(2));
 
-    expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({
-      autoPaste: false,
-      launchOnLogin: false,
-    }));
-    expect(onSettingsChange).toHaveBeenLastCalledWith(expect.objectContaining({
-      autoPaste: false,
-      launchOnLogin: false,
-    }));
+    expect(updateSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        autoPaste: false,
+        launchOnLogin: false,
+      }),
+    );
+    expect(onSettingsChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        autoPaste: false,
+        launchOnLogin: false,
+      }),
+    );
 
     first.unmount();
     renderWithI18n(
@@ -175,20 +318,27 @@ describe("ustawienia", () => {
     ["not_installed", "Do pobrania"],
     ["error", "Błąd"],
   ] as const)("pokazuje prawdziwy status modelu %s", async (state, label) => {
-    renderWithI18n(<SettingsPage
-      adapter={adapterStub({
-        getModelStatus: async () => ({
-          state,
-          model: "nvidia/parakeet-tdt-0.6b-v3",
-          revision: "revision",
-          device: null,
-          message: state === "error" ? "Cache niedostępny" : state === "not_installed" ? "Brakujące lub puste pliki: config.json." : null,
-        }),
-      })}
-      initialSettings={settings}
-      onSettingsChange={() => undefined}
-      onToast={() => undefined}
-    />);
+    renderWithI18n(
+      <SettingsPage
+        adapter={adapterStub({
+          getModelStatus: async () => ({
+            state,
+            model: "nvidia/parakeet-tdt-0.6b-v3",
+            revision: "revision",
+            device: null,
+            message:
+              state === "error"
+                ? "Cache niedostępny"
+                : state === "not_installed"
+                  ? "Brakujące lub puste pliki: config.json."
+                  : null,
+          }),
+        })}
+        initialSettings={settings}
+        onSettingsChange={() => undefined}
+        onToast={() => undefined}
+      />,
+    );
     expect(screen.getAllByText("Sprawdzam…").length).toBeGreaterThan(0);
     expect(await screen.findByText(label)).toBeVisible();
     if (state === "not_installed") {
@@ -198,19 +348,30 @@ describe("ustawienia", () => {
 
   test("pokazuje błąd listy mikrofonów", async () => {
     const listInputDevices = vi.fn().mockRejectedValueOnce(new Error("Brak dostępu"));
-    renderWithI18n(<SettingsPage
-      adapter={adapterStub({ listInputDevices })}
-      initialSettings={settings}
-      onSettingsChange={() => undefined}
-      onToast={() => undefined}
-    />);
+    renderWithI18n(
+      <SettingsPage
+        adapter={adapterStub({ listInputDevices })}
+        initialSettings={settings}
+        onSettingsChange={() => undefined}
+        onToast={() => undefined}
+      />,
+    );
     expect(await screen.findByText(/Nie udało się wczytać mikrofonów/)).toBeVisible();
   });
 
   test("nagrywa nowy skrót przez wciśnięcie kombinacji", async () => {
-    const updateSettings = vi.fn(async (next: typeof settings) => ({ settings: next, warning: null }));
+    const updateSettings = vi.fn(async (next: typeof settings) => ({
+      settings: next,
+      warning: null,
+    }));
     const setShortcutSuspended = vi.fn(async () => undefined);
-    renderWithI18n(<SettingsPage adapter={adapterStub({ updateSettings, setShortcutSuspended })} initialSettings={settings} onToast={() => undefined} />);
+    renderWithI18n(
+      <SettingsPage
+        adapter={adapterStub({ updateSettings, setShortcutSuspended })}
+        initialSettings={settings}
+        onToast={() => undefined}
+      />,
+    );
 
     await userEvent.click(screen.getByRole("button", { name: /Zmień globalny skrót/ }));
     expect(await screen.findByText("Naciśnij nowy skrót…")).toBeVisible();
@@ -218,13 +379,24 @@ describe("ustawienia", () => {
 
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
 
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ shortcut: "Ctrl+K" })));
+    await waitFor(() =>
+      expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ shortcut: "Ctrl+K" })),
+    );
     await waitFor(() => expect(setShortcutSuspended).toHaveBeenLastCalledWith(false));
   });
 
   test("esc anuluje nagrywanie skrótu bez zapisu", async () => {
-    const updateSettings = vi.fn(async (next: typeof settings) => ({ settings: next, warning: null }));
-    renderWithI18n(<SettingsPage adapter={adapterStub({ updateSettings })} initialSettings={settings} onToast={() => undefined} />);
+    const updateSettings = vi.fn(async (next: typeof settings) => ({
+      settings: next,
+      warning: null,
+    }));
+    renderWithI18n(
+      <SettingsPage
+        adapter={adapterStub({ updateSettings })}
+        initialSettings={settings}
+        onToast={() => undefined}
+      />,
+    );
 
     await userEvent.click(screen.getByRole("button", { name: /Zmień globalny skrót/ }));
     fireEvent.keyDown(window, { key: "Escape" });
@@ -234,40 +406,50 @@ describe("ustawienia", () => {
   });
 
   test("wybór z listy rozwijanej zapisuje nową wartość", async () => {
-    const updateSettings = vi.fn(async (next: typeof settings) => ({ settings: next, warning: null }));
-    renderWithI18n(<SettingsPage
-      adapter={adapterStub({ updateSettings })}
-      initialSettings={settings}
-      onSettingsChange={() => undefined}
-      onToast={() => undefined}
-    />);
+    const updateSettings = vi.fn(async (next: typeof settings) => ({
+      settings: next,
+      warning: null,
+    }));
+    renderWithI18n(
+      <SettingsPage
+        adapter={adapterStub({ updateSettings })}
+        initialSettings={settings}
+        onSettingsChange={() => undefined}
+        onToast={() => undefined}
+      />,
+    );
 
     await userEvent.click(screen.getByRole("tab", { name: "Aplikacja" }));
     await userEvent.click(screen.getByRole("combobox", { name: "Przechowuj nagrania" }));
     await userEvent.click(await screen.findByRole("option", { name: "7 dni" }));
 
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith(
-      expect.objectContaining({ retentionDays: 7 }),
-    ));
+    await waitFor(() =>
+      expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ retentionDays: 7 })),
+    );
   });
 
   test("wybór domyślnego mikrofonu zapisuje brak urządzenia, a nie pusty tekst", async () => {
     // Lista rozwijana rezerwuje pusty string na "brak wyboru", więc opcja
     // domyślna niesie wartość zastępczą, którą trzeba odwzorować na null.
-    const updateSettings = vi.fn(async (next: typeof settings) => ({ settings: next, warning: null }));
-    renderWithI18n(<SettingsPage
-      adapter={adapterStub({ updateSettings })}
-      initialSettings={{ ...settings, inputDevice: "default" }}
-      onSettingsChange={() => undefined}
-      onToast={() => undefined}
-    />);
+    const updateSettings = vi.fn(async (next: typeof settings) => ({
+      settings: next,
+      warning: null,
+    }));
+    renderWithI18n(
+      <SettingsPage
+        adapter={adapterStub({ updateSettings })}
+        initialSettings={{ ...settings, inputDevice: "default" }}
+        onSettingsChange={() => undefined}
+        onToast={() => undefined}
+      />,
+    );
 
     await userEvent.click(await screen.findByRole("combobox", { name: "Mikrofon" }));
     await userEvent.click(await screen.findByRole("option", { name: "Domyślny systemowy" }));
 
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith(
-      expect.objectContaining({ inputDevice: null }),
-    ));
+    await waitFor(() =>
+      expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ inputDevice: null })),
+    );
   });
 
   test("zmiana jednego ustawienia nie wyszarza pozostałych kontrolek", async () => {
@@ -275,15 +457,19 @@ describe("ustawienia", () => {
     // na czas zapisu, co wyglądało jak migotanie całej strony.
     let release!: () => void;
     const updateSettings = vi.fn(async (next: typeof settings) => {
-      await new Promise<void>((resolve) => { release = resolve; });
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
       return { settings: next, warning: null };
     });
-    renderWithI18n(<SettingsPage
-      adapter={adapterStub({ updateSettings })}
-      initialSettings={settings}
-      onSettingsChange={() => undefined}
-      onToast={() => undefined}
-    />);
+    renderWithI18n(
+      <SettingsPage
+        adapter={adapterStub({ updateSettings })}
+        initialSettings={settings}
+        onSettingsChange={() => undefined}
+        onToast={() => undefined}
+      />,
+    );
 
     await userEvent.click(screen.getByRole("checkbox", { name: "Wklejaj automatycznie" }));
 
@@ -305,12 +491,17 @@ describe("ustawienia", () => {
       saved.push(next);
       return { settings: next, warning: null };
     });
-    renderWithI18n(<SettingsPage
-      adapter={adapterStub({ updateSettings, getSettings: async () => saved[saved.length - 1] ?? settings })}
-      initialSettings={settings}
-      onSettingsChange={() => undefined}
-      onToast={() => undefined}
-    />);
+    renderWithI18n(
+      <SettingsPage
+        adapter={adapterStub({
+          updateSettings,
+          getSettings: async () => saved[saved.length - 1] ?? settings,
+        })}
+        initialSettings={settings}
+        onSettingsChange={() => undefined}
+        onToast={() => undefined}
+      />,
+    );
 
     await userEvent.click(screen.getByRole("checkbox", { name: "Wklejaj automatycznie" }));
     await userEvent.click(screen.getByRole("tab", { name: "Aplikacja" }));
@@ -321,45 +512,74 @@ describe("ustawienia", () => {
   });
 
   test("legacy expanded preference has no size control and next save normalizes compact", async () => {
-    const updateSettings = vi.fn(async (next: typeof settings) => ({ settings: next, warning: null }));
-    renderWithI18n(<SettingsPage adapter={adapterStub({ updateSettings })} initialSettings={{ ...settings, overlaySize: "large" }} onToast={() => undefined} />);
+    const updateSettings = vi.fn(async (next: typeof settings) => ({
+      settings: next,
+      warning: null,
+    }));
+    renderWithI18n(
+      <SettingsPage
+        adapter={adapterStub({ updateSettings })}
+        initialSettings={{ ...settings, overlaySize: "large" }}
+        onToast={() => undefined}
+      />,
+    );
     expect(screen.queryByRole("combobox", { name: "Rozmiar nakładki" })).toBeNull();
     await userEvent.click(screen.getByRole("checkbox", { name: "Pokaż nakładkę" }));
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ overlaySize: "mini", showOverlay: false })));
+    await waitFor(() =>
+      expect(updateSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ overlaySize: "mini", showOverlay: false }),
+      ),
+    );
     for (const tab of ["Modele", "Aplikacja"]) {
       await userEvent.click(screen.getByRole("tab", { name: tab }));
       expect(screen.queryByRole("combobox", { name: "Rozmiar nakładki" })).toBeNull();
     }
   });
-
 });
-
 
 test("local realtime preference defaults on and persists independently from output", async () => {
   const initial = { ...settings, autoPaste: false, realtimeByEngine: { "cloud:xai": false } };
   const adapter = adapterStub({ getSettings: async () => initial });
   const updateSettings = vi.spyOn(adapter, "updateSettings");
-  renderWithI18n(<SettingsPage adapter={adapter} initialSettings={initial} onToast={() => undefined} />);
+  renderWithI18n(
+    <SettingsPage adapter={adapter} initialSettings={initial} onToast={() => undefined} />,
+  );
   const preview = await screen.findByRole("checkbox", { name: "Podgląd na żywo" });
   expect(preview).toBeChecked();
   expect(screen.getByRole("checkbox", { name: "Wklejaj automatycznie" })).not.toBeChecked();
   await userEvent.click(preview);
-  await waitFor(() => expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
-    autoPaste: false, realtimeByEngine: { "cloud:xai": false, "local:cohere-2b": false },
-  })));
+  await waitFor(() =>
+    expect(updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        autoPaste: false,
+        realtimeByEngine: { "cloud:xai": false, "local:cohere-2b": false },
+      }),
+    ),
+  );
 });
 
 test("unsupported local model disables realtime despite remembered preferences", async () => {
-  renderWithI18n(<SettingsPage adapter={adapterStub()} initialSettings={{ ...settings, model: "whisper-small", realtimeByEngine: { "local:whisper-small": true } }} onToast={() => undefined} />);
+  renderWithI18n(
+    <SettingsPage
+      adapter={adapterStub()}
+      initialSettings={{
+        ...settings,
+        model: "whisper-small",
+        realtimeByEngine: { "local:whisper-small": true },
+      }}
+      onToast={() => undefined}
+    />,
+  );
   const preview = await screen.findByRole("checkbox", { name: "Podgląd na żywo" });
   expect(preview).toBeDisabled();
   expect(preview).not.toBeChecked();
   expect(screen.getByText("Ten silnik przepisuje nagranie po zatrzymaniu.")).toBeVisible();
 });
 
-
 test("task tabs expose their controls once and support arrow/home/end navigation", async () => {
-  renderWithI18n(<SettingsPage adapter={adapterStub()} initialSettings={settings} onToast={() => undefined} />);
+  renderWithI18n(
+    <SettingsPage adapter={adapterStub()} initialSettings={settings} onToast={() => undefined} />,
+  );
   const dictation = screen.getByRole("tab", { name: "Dyktowanie" });
   expect(dictation).toHaveAttribute("aria-selected", "true");
   expect(screen.getByRole("checkbox", { name: "Podgląd na żywo" })).toBeVisible();
@@ -382,34 +602,68 @@ test("task tabs expose their controls once and support arrow/home/end navigation
 
 test("text tab saves fillers, snippets and app profiles", async () => {
   const updateSettings = vi.fn(async (next: AppSettings) => ({ settings: next, warning: null }));
-  const adapter = adapterStub({ updateSettings, getSettings: async () => updateSettings.mock.calls.at(-1)?.[0] ?? settings });
-  renderWithI18n(<SettingsPage adapter={adapter} initialSettings={settings} onToast={() => undefined} />);
+  const adapter = adapterStub({
+    updateSettings,
+    getSettings: async () => updateSettings.mock.calls.at(-1)?.[0] ?? settings,
+  });
+  renderWithI18n(
+    <SettingsPage adapter={adapter} initialSettings={settings} onToast={() => undefined} />,
+  );
   await userEvent.click(screen.getByRole("tab", { name: "Tekst" }));
 
   await userEvent.click(screen.getByRole("checkbox", { name: "Komendy głosowe" }));
-  await waitFor(() => expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({ voiceCommands: false })));
+  await waitFor(() =>
+    expect(updateSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({ voiceCommands: false }),
+    ),
+  );
 
   await userEvent.type(screen.getByRole("textbox", { name: "Fraza" }), "mój mail");
-  await userEvent.type(screen.getByRole("textbox", { name: "Tekst do wklejenia" }), "jan@example.com");
+  await userEvent.type(
+    screen.getByRole("textbox", { name: "Tekst do wklejenia" }),
+    "jan@example.com",
+  );
   await userEvent.click(screen.getAllByRole("button", { name: "Dodaj" })[0]);
-  await waitFor(() => expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({
-    snippets: [{ trigger: "mój mail", text: "jan@example.com" }],
-  })));
+  await waitFor(() =>
+    expect(updateSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        snippets: [{ trigger: "mój mail", text: "jan@example.com" }],
+      }),
+    ),
+  );
 
   await userEvent.type(screen.getByRole("textbox", { name: "Nazwa procesu" }), "Slack.exe");
   await userEvent.click(screen.getAllByRole("button", { name: "Dodaj" })[1]);
-  await waitFor(() => expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({
-    appProfiles: [{ app: "slack", noTrailingPeriod: false, lowercaseStart: false, pressEnter: false }],
-  })));
+  await waitFor(() =>
+    expect(updateSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        appProfiles: [
+          { app: "slack", noTrailingPeriod: false, lowercaseStart: false, pressEnter: false },
+        ],
+      }),
+    ),
+  );
   await userEvent.click(await screen.findByRole("checkbox", { name: "Enter po wklejeniu" }));
-  await waitFor(() => expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({
-    appProfiles: [{ app: "slack", noTrailingPeriod: false, lowercaseStart: false, pressEnter: true }],
-  })));
+  await waitFor(() =>
+    expect(updateSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        appProfiles: [
+          { app: "slack", noTrailingPeriod: false, lowercaseStart: false, pressEnter: true },
+        ],
+      }),
+    ),
+  );
 });
 
 test("active engine summary opens model management without changing saved engine", async () => {
   const updateSettings = vi.fn();
-  renderWithI18n(<SettingsPage adapter={adapterStub({ updateSettings })} initialSettings={settings} onToast={() => undefined} />);
+  renderWithI18n(
+    <SettingsPage
+      adapter={adapterStub({ updateSettings })}
+      initialSettings={settings}
+      onToast={() => undefined}
+    />,
+  );
   await userEvent.click(screen.getByRole("button", { name: "Zarządzaj modelami" }));
   expect(screen.getByRole("tab", { name: "Modele" })).toHaveAttribute("aria-selected", "true");
   expect(await screen.findByRole("radiogroup", { name: "Wybierz silnik" })).toBeVisible();
@@ -417,10 +671,17 @@ test("active engine summary opens model management without changing saved engine
 });
 
 test("microphone failure retries only devices and restores selection", async () => {
-  const listInputDevices = vi.fn().mockRejectedValueOnce(new Error("Device permission")).mockResolvedValueOnce([{ id: "usb", name: "USB microphone", isDefault: true, available: true }]);
+  const listInputDevices = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("Device permission"))
+    .mockResolvedValueOnce([
+      { id: "usb", name: "USB microphone", isDefault: true, available: true },
+    ]);
   const adapter = adapterStub({ listInputDevices });
   const listModels = vi.spyOn(adapter, "listModels");
-  renderWithI18n(<SettingsPage adapter={adapter} initialSettings={settings} onToast={() => undefined} />);
+  renderWithI18n(
+    <SettingsPage adapter={adapter} initialSettings={settings} onToast={() => undefined} />,
+  );
   const error = await screen.findByRole("alert");
   expect(error).toHaveTextContent("Device permission");
   expect(screen.getByRole("combobox", { name: "Mikrofon" })).toBeDisabled();
@@ -436,11 +697,22 @@ test("microphone failure retries only devices and restores selection", async () 
 test("model list loading, failure and empty are distinct and recover locally", async () => {
   const models = await adapterStub().listModels();
   let release!: (value: typeof models) => void;
-  const listModels = vi.fn().mockRejectedValueOnce(new Error("Catalogue missing")).mockImplementationOnce(() => new Promise<typeof models>((resolve) => { release = resolve; })).mockResolvedValueOnce(models);
+  const listModels = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("Catalogue missing"))
+    .mockImplementationOnce(
+      () =>
+        new Promise<typeof models>((resolve) => {
+          release = resolve;
+        }),
+    )
+    .mockResolvedValueOnce(models);
   const adapter = adapterStub({ listModels });
   const devices = vi.spyOn(adapter, "listInputDevices");
   const status = vi.spyOn(adapter, "getModelStatus");
-  renderWithI18n(<SettingsPage adapter={adapter} initialSettings={settings} onToast={() => undefined} />);
+  renderWithI18n(
+    <SettingsPage adapter={adapter} initialSettings={settings} onToast={() => undefined} />,
+  );
   await userEvent.click(screen.getByRole("tab", { name: "Modele" }));
   const error = await screen.findByRole("alert");
   expect(error).toHaveTextContent("Catalogue missing");
@@ -460,9 +732,14 @@ test("model list loading, failure and empty are distinct and recover locally", a
 test("local status retry refreshes readiness without refetching catalogues", async () => {
   const adapter = adapterStub();
   const ready = await adapter.getModelStatus();
-  const getModelStatus = vi.spyOn(adapter, "getModelStatus").mockRejectedValueOnce(new Error("Model check failed")).mockResolvedValueOnce(ready);
+  const getModelStatus = vi
+    .spyOn(adapter, "getModelStatus")
+    .mockRejectedValueOnce(new Error("Model check failed"))
+    .mockResolvedValueOnce(ready);
   const listModels = vi.spyOn(adapter, "listModels");
-  renderWithI18n(<SettingsPage adapter={adapter} initialSettings={settings} onToast={() => undefined} />);
+  renderWithI18n(
+    <SettingsPage adapter={adapter} initialSettings={settings} onToast={() => undefined} />,
+  );
   const error = await screen.findByRole("alert");
   expect(error).toHaveTextContent("Model check failed");
   await userEvent.click(within(error).getByRole("button", { name: "Ponów" }));
@@ -475,37 +752,65 @@ test("local status retry refreshes readiness without refetching catalogues", asy
 test("media while dictating defaults to muffling, lists every option first-to-last and persists a change", async () => {
   const adapter = adapterStub();
   const updateSettings = vi.spyOn(adapter, "updateSettings");
-  renderWithI18n(<SettingsPage adapter={adapter} initialSettings={settings} onToast={() => undefined} />);
+  renderWithI18n(
+    <SettingsPage adapter={adapter} initialSettings={settings} onToast={() => undefined} />,
+  );
   const select = screen.getByRole("combobox", { name: "Muzyka podczas dyktowania" });
   expect(select).toHaveTextContent("Przytłum (jak zza ściany) — domyślnie");
   expect(screen.getByText(/Rozmowy i spotkania nie są nigdy zmieniane/)).toBeInTheDocument();
   await userEvent.click(select);
   const options = await screen.findAllByRole("option");
-  expect(options.map((option) => option.textContent)).toEqual(["Przytłum (jak zza ściany) — domyślnie", "Ścisz", "Wstrzymaj", "Nie zmieniaj"]);
+  expect(options.map((option) => option.textContent)).toEqual([
+    "Przytłum (jak zza ściany) — domyślnie",
+    "Ścisz",
+    "Wstrzymaj",
+    "Nie zmieniaj",
+  ]);
   await userEvent.click(screen.getByRole("option", { name: "Ścisz" }));
-  await waitFor(() => expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ mediaDuringDictation: "duck" })));
+  await waitFor(() =>
+    expect(updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ mediaDuringDictation: "duck" }),
+    ),
+  );
 });
 
 test("a stored duck preference stays selected", () => {
-  renderWithI18n(<SettingsPage adapter={adapterStub()} initialSettings={{ ...settings, mediaDuringDictation: "duck" }} onToast={() => undefined} />);
-  expect(screen.getByRole("combobox", { name: "Muzyka podczas dyktowania" })).toHaveTextContent("Ścisz");
+  renderWithI18n(
+    <SettingsPage
+      adapter={adapterStub()}
+      initialSettings={{ ...settings, mediaDuringDictation: "duck" }}
+      onToast={() => undefined}
+    />,
+  );
+  expect(screen.getByRole("combobox", { name: "Muzyka podczas dyktowania" })).toHaveTextContent(
+    "Ścisz",
+  );
 });
 
 test("model memory preference lives on the models tab and persists", async () => {
   const adapter = adapterStub();
   const updateSettings = vi.spyOn(adapter, "updateSettings");
-  renderWithI18n(<SettingsPage adapter={adapter} initialSettings={settings} onToast={() => undefined} />);
+  renderWithI18n(
+    <SettingsPage adapter={adapter} initialSettings={settings} onToast={() => undefined} />,
+  );
   expect(screen.queryByRole("combobox", { name: "Trzymaj model w pamięci" })).toBeNull();
   await userEvent.click(screen.getByRole("tab", { name: "Aplikacja" }));
   expect(screen.queryByRole("combobox", { name: "Trzymaj model w pamięci" })).toBeNull();
   await userEvent.click(screen.getByRole("tab", { name: "Modele" }));
   await userEvent.click(screen.getByRole("combobox", { name: "Trzymaj model w pamięci" }));
   await userEvent.click(await screen.findByRole("option", { name: "3 min" }));
-  await waitFor(() => expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ modelKeepAliveSecs: 180 })));
+  await waitFor(() =>
+    expect(updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ modelKeepAliveSecs: 180 }),
+    ),
+  );
 });
 
 test("English settings expose the same preference groups and controls", async () => {
-  renderWithI18n(<SettingsPage adapter={adapterStub()} initialSettings={settings} onToast={() => undefined} />, { language: "en" });
+  renderWithI18n(
+    <SettingsPage adapter={adapterStub()} initialSettings={settings} onToast={() => undefined} />,
+    { language: "en" },
+  );
   expect(screen.getByRole("heading", { name: "Your dictation shortcut" })).toBeVisible();
   expect(screen.getByRole("heading", { name: "After dictation" })).toBeVisible();
   await userEvent.click(screen.getByRole("tab", { name: "Models" }));
@@ -513,16 +818,24 @@ test("English settings expose the same preference groups and controls", async ()
 });
 
 test("empty microphone discovery offers scoped retry and retains system default", async () => {
-  const listInputDevices = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "usb", name: "USB microphone", isDefault: true, available: true }]);
+  const listInputDevices = vi
+    .fn()
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([
+      { id: "usb", name: "USB microphone", isDefault: true, available: true },
+    ]);
   const adapter = adapterStub({ listInputDevices });
-  renderWithI18n(<SettingsPage adapter={adapter} initialSettings={settings} onToast={() => undefined} />);
+  renderWithI18n(
+    <SettingsPage adapter={adapter} initialSettings={settings} onToast={() => undefined} />,
+  );
   expect(await screen.findByText(/Nie znaleziono mikrofonów/)).toBeVisible();
   const empty = screen.getByRole("status");
-  expect(screen.getByRole("combobox", { name: "Mikrofon" })).toHaveTextContent("Domyślny systemowy");
+  expect(screen.getByRole("combobox", { name: "Mikrofon" })).toHaveTextContent(
+    "Domyślny systemowy",
+  );
   await userEvent.click(within(empty).getByRole("button", { name: "Ponów" }));
   await waitFor(() => expect(screen.queryByText(/Nie znaleziono mikrofonów/)).toBeNull());
   await userEvent.click(screen.getByRole("combobox", { name: "Mikrofon" }));
   expect(await screen.findByRole("option", { name: "USB microphone" })).toBeVisible();
   expect(listInputDevices).toHaveBeenCalledTimes(2);
 });
-

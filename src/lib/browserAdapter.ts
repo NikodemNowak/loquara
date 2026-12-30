@@ -17,8 +17,40 @@ import type { AppAdapter } from "./tauri";
 type Listener<T> = (payload: T) => void;
 
 export const DEMO_MODELS: ModelDescriptor[] = [
-  { key: "cohere-2b", id: "CohereLabs/cohere-transcribe-2.0 (Q8_0)", provider: "Cohere", source: "local", revision: "", display: "Cohere Transcribe 2", minVramGb: 4, minRamGb: 4, languages: "14 języków", estimatedSizeBytes: 2_352_361_856, status: "ready", installedSizeBytes: 2_352_361_856, message: null, tier: "accurate", recommended: true },
-  { key: "cohere-nano", id: "CohereLabs/cohere-transcribe-2.0-nano (Q8_0)", provider: "Cohere", source: "local", revision: "", display: "Cohere Transcribe 2 Nano", minVramGb: 0, minRamGb: 2, languages: "14 języków", estimatedSizeBytes: 527_797_280, status: "not_installed", installedSizeBytes: null, message: null, tier: "fast", recommended: false },
+  {
+    key: "cohere-2b",
+    id: "CohereLabs/cohere-transcribe-2.0 (Q8_0)",
+    provider: "Cohere",
+    source: "local",
+    revision: "",
+    display: "Cohere Transcribe 2",
+    minVramGb: 4,
+    minRamGb: 4,
+    languages: "14 języków",
+    estimatedSizeBytes: 2_352_361_856,
+    status: "ready",
+    installedSizeBytes: 2_352_361_856,
+    message: null,
+    tier: "accurate",
+    recommended: true,
+  },
+  {
+    key: "cohere-nano",
+    id: "CohereLabs/cohere-transcribe-2.0-nano (Q8_0)",
+    provider: "Cohere",
+    source: "local",
+    revision: "",
+    display: "Cohere Transcribe 2 Nano",
+    minVramGb: 0,
+    minRamGb: 2,
+    languages: "14 języków",
+    estimatedSizeBytes: 527_797_280,
+    status: "not_installed",
+    installedSizeBytes: null,
+    message: null,
+    tier: "fast",
+    recommended: false,
+  },
 ];
 
 const initialSettings: AppSettings = {
@@ -58,24 +90,43 @@ const demoPeaks = (seed: number): number[] => {
   });
 };
 
-const demoHistory = (): Recording[] => [
-  ["r1", "Przygotuj proszę podsumowanie dzisiejszego spotkania i wyślij je do zespołu.", "completed", 24_000, "Word"],
-  ["r2", "Omówiliśmy harmonogram wdrożenia oraz kluczowe ryzyka.", "completed", 18_000, "Teams"],
-  ["r3", "W załączniku przesyłam uwagi do umowy i propozycję zmian.", "completed", 12_000, "Outlook"],
-  ["r4", null, "failed", 9_000, null],
-  ["r5", "Sprawdź proszę najnowsze wymagania i daj znać, jeśli coś jest niejasne.", "completed", 17_000, "Edge"],
-].map(([id, text, status, durationMs, sourceApp], index) => ({
-  id: String(id),
-  peaks: demoPeaks(index + 1),
-  createdAt: Date.now() - index * 3_600_000,
-  durationMs: Number(durationMs),
-  status: status as Recording["status"],
-  text: text as string | null,
-  model: "Cohere Transcribe 2",
-  audioPath: `C:\\Loquara\\recordings\\${id}.wav`,
-  sourceApp: sourceApp as string | null,
-  error: status === "failed" ? "Nie udało się uruchomić modelu." : null,
-}));
+const demoHistory = (): Recording[] =>
+  [
+    [
+      "r1",
+      "Przygotuj proszę podsumowanie dzisiejszego spotkania i wyślij je do zespołu.",
+      "completed",
+      24_000,
+      "Word",
+    ],
+    ["r2", "Omówiliśmy harmonogram wdrożenia oraz kluczowe ryzyka.", "completed", 18_000, "Teams"],
+    [
+      "r3",
+      "W załączniku przesyłam uwagi do umowy i propozycję zmian.",
+      "completed",
+      12_000,
+      "Outlook",
+    ],
+    ["r4", null, "failed", 9_000, null],
+    [
+      "r5",
+      "Sprawdź proszę najnowsze wymagania i daj znać, jeśli coś jest niejasne.",
+      "completed",
+      17_000,
+      "Edge",
+    ],
+  ].map(([id, text, status, durationMs, sourceApp], index) => ({
+    id: String(id),
+    peaks: demoPeaks(index + 1),
+    createdAt: Date.now() - index * 3_600_000,
+    durationMs: Number(durationMs),
+    status: status as Recording["status"],
+    text: text as string | null,
+    model: "Cohere Transcribe 2",
+    audioPath: `C:\\Loquara\\recordings\\${id}.wav`,
+    sourceApp: sourceApp as string | null,
+    error: status === "failed" ? "Nie udało się uruchomić modelu." : null,
+  }));
 
 const demoDevices: InputDeviceInfo[] = [
   { id: "default", name: "Mikrofon (domyślny)", isDefault: true, available: true },
@@ -115,10 +166,22 @@ export function createBrowserAdapter(seed: DemoSeed = {}): AppAdapter {
   let deviceGeneration = 0;
   const modelSummary = () => {
     const model = models.find((item) => item.key === settings.model) ?? models[0];
-    return { key: model.key, display: model.display, provider: model.provider,
-      installed: model.status === "ready", totalBytes: model.estimatedSizeBytes };
+    return {
+      key: model.key,
+      display: model.display,
+      provider: model.provider,
+      installed: model.status === "ready",
+      totalBytes: model.estimatedSizeBytes,
+    };
   };
-  let snapshot: AppSnapshot = { dictation: { status: "idle" }, settings, modelLoading: false, model: modelSummary(), liveTranscript: null, ...seed.snapshot };
+  let snapshot: AppSnapshot = {
+    dictation: { status: "idle" },
+    settings,
+    modelLoading: false,
+    model: modelSummary(),
+    liveTranscript: null,
+    ...seed.snapshot,
+  };
   let history = seed.history ?? demoHistory();
   let vocabulary = seed.vocabulary ?? demoVocabulary;
   const stateListeners = new Set<Listener<AppSnapshot>>();
@@ -128,58 +191,121 @@ export function createBrowserAdapter(seed: DemoSeed = {}): AppAdapter {
   const timers = new Set<number>();
   const schedule = (work: () => void, ms: number) => {
     const token = generation;
-    const timer = window.setTimeout(() => { timers.delete(timer); if (token === generation) work(); }, ms);
+    const timer = window.setTimeout(() => {
+      timers.delete(timer);
+      if (token === generation) work();
+    }, ms);
     timers.add(timer);
   };
-  const invalidate = () => { generation += 1; timers.forEach((timer) => window.clearTimeout(timer)); timers.clear(); };
+  const invalidate = () => {
+    generation += 1;
+    timers.forEach((timer) => window.clearTimeout(timer));
+    timers.clear();
+  };
   const setState = (dictation: AppSnapshot["dictation"]) => {
-    snapshot = { ...snapshot, dictation, settings, modelLoading: false, model: modelSummary(), liveTranscript: dictation.status === "idle" ? null : snapshot.liveTranscript };
+    snapshot = {
+      ...snapshot,
+      dictation,
+      settings,
+      modelLoading: false,
+      model: modelSummary(),
+      liveTranscript: dictation.status === "idle" ? null : snapshot.liveTranscript,
+    };
     emit();
     return snapshot;
   };
   return {
     getAppSnapshot: async () => snapshot,
-    listInputDevices: async () => microphoneChoices(microphonePreferences(settings, devices), devices),
-    onInputDevicesChanged: async (listener) => { deviceListeners.add(listener); return () => deviceListeners.delete(listener); },
+    listInputDevices: async () =>
+      microphoneChoices(microphonePreferences(settings, devices), devices),
+    onInputDevicesChanged: async (listener) => {
+      deviceListeners.add(listener);
+      return () => deviceListeners.delete(listener);
+    },
     startRecording: async () => {
       resolveMicrophone(microphonePreferences(settings, devices), devices);
       invalidate();
       const id = `demo-${Date.now()}-${generation}`;
       const preview = realtimeEnabled(settings, true);
-      snapshot = { dictation: { status: "recording", recordingId: id, audioPath: `${id}.wav` }, settings, modelLoading: false, model: modelSummary(), recordingStartedAt: Date.now(),
-        liveTranscript: preview ? { recordingId: id, text: "", revision: 0, status: "listening" } : null };
+      snapshot = {
+        dictation: { status: "recording", recordingId: id, audioPath: `${id}.wav` },
+        settings,
+        modelLoading: false,
+        model: modelSummary(),
+        recordingStartedAt: Date.now(),
+        liveTranscript: preview
+          ? { recordingId: id, text: "", revision: 0, status: "listening" }
+          : null,
+      };
       emit();
-      if (preview) [800, 1600, 2400].forEach((delay, index) => schedule(() => {
-        if (snapshot.dictation.status !== "recording" || snapshot.dictation.recordingId !== id) return;
-        const words = translate("demo.previewText").split(" ");
-        snapshot = { ...snapshot, liveTranscript: { recordingId: id, text: words.slice(0, Math.ceil(words.length * (index + 1) / 3)).join(" "), revision: index + 1, status: "draft" } };
-        levelListeners.forEach((listener) => listener(.34 + index * .12)); emit();
-      }, delay));
+      if (preview)
+        [800, 1600, 2400].forEach((delay, index) =>
+          schedule(() => {
+            if (snapshot.dictation.status !== "recording" || snapshot.dictation.recordingId !== id)
+              return;
+            const words = translate("demo.previewText").split(" ");
+            snapshot = {
+              ...snapshot,
+              liveTranscript: {
+                recordingId: id,
+                text: words.slice(0, Math.ceil((words.length * (index + 1)) / 3)).join(" "),
+                revision: index + 1,
+                status: "draft",
+              },
+            };
+            levelListeners.forEach((listener) => listener(0.34 + index * 0.12));
+            emit();
+          }, delay),
+        );
       return snapshot;
     },
     stopRecording: async () => {
       if (snapshot.dictation.status !== "recording") return snapshot;
       const { recordingId, audioPath } = snapshot.dictation;
       invalidate();
-      if (snapshot.liveTranscript) snapshot = { ...snapshot, liveTranscript: { ...snapshot.liveTranscript, status: "finalizing" } };
+      if (snapshot.liveTranscript)
+        snapshot = {
+          ...snapshot,
+          liveTranscript: { ...snapshot.liveTranscript, status: "finalizing" },
+        };
       setState({ status: "processing", recordingId, audioPath });
       schedule(() => {
-        history = [{
-          id: recordingId, createdAt: Date.now(), durationMs: 8_000,
-          status: "completed", text: "To jest przykładowa transkrypcja z trybu demonstracyjnego.",
-          model: "Cohere Transcribe 2", audioPath, sourceApp: null, error: null,
-          peaks: demoPeaks(history.length + 1),
-        }, ...history];
+        history = [
+          {
+            id: recordingId,
+            createdAt: Date.now(),
+            durationMs: 8_000,
+            status: "completed",
+            text: "To jest przykładowa transkrypcja z trybu demonstracyjnego.",
+            model: "Cohere Transcribe 2",
+            audioPath,
+            sourceApp: null,
+            error: null,
+            peaks: demoPeaks(history.length + 1),
+          },
+          ...history,
+        ];
         setState({ status: "idle" });
       }, 900);
       return snapshot;
     },
-    cancelRecording: async () => { invalidate(); return setState({ status: "idle" }); },
-    requestCancel: async () => { invalidate(); return setState({ status: "idle" }); },
+    cancelRecording: async () => {
+      invalidate();
+      return setState({ status: "idle" });
+    },
+    requestCancel: async () => {
+      invalidate();
+      return setState({ status: "idle" });
+    },
     hideOverlay: async () => undefined,
     dismissOverlayNotice: async (key, owner) => {
-      if (snapshot.overlayNotice?.key === key && snapshot.overlayNotice.generation === owner && owner === generation) {
-        snapshot = { ...snapshot, overlayNotice: null }; emit();
+      if (
+        snapshot.overlayNotice?.key === key &&
+        snapshot.overlayNotice.generation === owner &&
+        owner === generation
+      ) {
+        snapshot = { ...snapshot, overlayNotice: null };
+        emit();
       }
       return snapshot;
     },
@@ -196,12 +322,18 @@ export function createBrowserAdapter(seed: DemoSeed = {}): AppAdapter {
     pasteTranscript: async () => undefined,
     listHistory: async (query) => {
       const term = query.search?.toLocaleLowerCase("pl") ?? "";
-      const matched = history.filter((item) =>
-        (!query.status || item.status === query.status) &&
-        (!term || `${item.text ?? ""} ${item.error ?? ""} ${item.sourceApp ?? ""}`.toLocaleLowerCase("pl").includes(term)),
+      const matched = history.filter(
+        (item) =>
+          (!query.status || item.status === query.status) &&
+          (!term ||
+            `${item.text ?? ""} ${item.error ?? ""} ${item.sourceApp ?? ""}`
+              .toLocaleLowerCase("pl")
+              .includes(term)),
       );
       const offset = query.offset ?? 0;
-      return query.limit !== undefined ? matched.slice(offset, offset + query.limit) : matched.slice(offset);
+      return query.limit !== undefined
+        ? matched.slice(offset, offset + query.limit)
+        : matched.slice(offset);
     },
     deleteHistory: async (recordingId) => {
       const before = history.length;
@@ -226,11 +358,26 @@ export function createBrowserAdapter(seed: DemoSeed = {}): AppAdapter {
     correctTranscript: async () => 0,
     listVocabulary: async () => [...vocabulary],
     addVocabulary: async (term, aliases) => {
-      const existing = vocabulary.find((item) => item.term.toLocaleLowerCase() === term.toLocaleLowerCase());
+      const existing = vocabulary.find(
+        (item) => item.term.toLocaleLowerCase() === term.toLocaleLowerCase(),
+      );
       const item = existing
-        ? { ...existing, aliases: [...existing.aliases, ...aliases.filter((alias) => !existing.aliases.some((known) => known.toLocaleLowerCase() === alias.toLocaleLowerCase()))] }
+        ? {
+            ...existing,
+            aliases: [
+              ...existing.aliases,
+              ...aliases.filter(
+                (alias) =>
+                  !existing.aliases.some(
+                    (known) => known.toLocaleLowerCase() === alias.toLocaleLowerCase(),
+                  ),
+              ),
+            ],
+          }
         : { id: Math.max(0, ...vocabulary.map(({ id }) => id)) + 1, term, aliases };
-      vocabulary = existing ? vocabulary.map((entry) => entry.id === item.id ? item : entry) : [...vocabulary, item];
+      vocabulary = existing
+        ? vocabulary.map((entry) => (entry.id === item.id ? item : entry))
+        : [...vocabulary, item];
       return item;
     },
     deleteVocabulary: async (id) => {
@@ -240,13 +387,31 @@ export function createBrowserAdapter(seed: DemoSeed = {}): AppAdapter {
     },
     vocabularySuggestions: async () => {
       if (seed.suggestions) return seed.suggestions;
-      const term = vocabulary.find((item) => item.term === "Loquara" && !item.aliases.includes("lokwara"));
-      return term ? [{ termId: term.id, term: term.term, heard: "lokwara", count: 3, example: "…wklej to do lokwara i sprawdź…" }] : [];
+      const term = vocabulary.find(
+        (item) => item.term === "Loquara" && !item.aliases.includes("lokwara"),
+      );
+      return term
+        ? [
+            {
+              termId: term.id,
+              term: term.term,
+              heard: "lokwara",
+              count: 3,
+              example: "…wklej to do lokwara i sprawdź…",
+            },
+          ]
+        : [];
     },
     getSettings: async () => settings,
     getModelStatus: async () => {
       const { display, installed } = modelSummary();
-      return { state: installed ? "ready" : "not_installed", model: display, revision: "", device: null, message: null };
+      return {
+        state: installed ? "ready" : "not_installed",
+        model: display,
+        revision: "",
+        device: null,
+        message: null,
+      };
     },
     listModels: async () => models,
     getHardware: async () => seed.hardware ?? demoHardware,
@@ -255,9 +420,13 @@ export function createBrowserAdapter(seed: DemoSeed = {}): AppAdapter {
     deleteModel: async () => undefined,
     updateSettings: async (next) => {
       const microphones = microphonePreferences(next, devices);
-      if (microphones.selection === "manual" && microphones.selectedId !== null) microphones.hiddenIds = microphones.hiddenIds.filter((id) => id !== microphones.selectedId);
+      if (microphones.selection === "manual" && microphones.selectedId !== null)
+        microphones.hiddenIds = microphones.hiddenIds.filter((id) => id !== microphones.selectedId);
       settings = { ...next, microphones, inputDevice: microphones.selectedId, overlaySize: "mini" };
-      const change = { generation: ++deviceGeneration, devices: microphoneChoices(microphones, devices) };
+      const change = {
+        generation: ++deviceGeneration,
+        devices: microphoneChoices(microphones, devices),
+      };
       deviceListeners.forEach((listener) => listener(change));
       snapshot = { ...snapshot, settings, model: modelSummary() };
       emit();

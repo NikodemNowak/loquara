@@ -14,7 +14,14 @@ function renderApp(adapter = adapterStub()) {
 describe("główna nawigacja", () => {
   test("stopka śledzi wszystkie fazy dyktowania bez fałszywej gotowości", async () => {
     let emitState!: (value: AppSnapshot) => void;
-    renderApp(adapterStub({ onState: async (listener) => { emitState = listener; return () => undefined; } }));
+    renderApp(
+      adapterStub({
+        onState: async (listener) => {
+          emitState = listener;
+          return () => undefined;
+        },
+      }),
+    );
     const engine = await screen.findByRole("button", { name: /Silnik: Cohere Transcribe 2/ });
     expect(engine).not.toHaveTextContent("Gotowy");
     expect(engine).toHaveAttribute("title", expect.stringContaining("Gotowy"));
@@ -23,10 +30,19 @@ describe("główna nawigacja", () => {
       [{ status: "cancelling", recordingId: "r", audioPath: "r.wav" }, "Anulowanie"],
       [{ status: "processing", recordingId: "r", audioPath: "r.wav" }, "Przetwarzam"],
       [{ status: "pasting", recordingId: "r", audioPath: "r.wav", transcript: "Tekst" }, "Wklejam"],
-      [{ status: "failed", recovery: { recordingId: "r", audioPath: "r.wav" }, error: "Błąd" }, "Nie udało się"],
+      [
+        { status: "failed", recovery: { recordingId: "r", audioPath: "r.wav" }, error: "Błąd" },
+        "Nie udało się",
+      ],
     ];
     for (const [dictation, label] of cases) {
-      await act(async () => emitState({ ...snapshot, dictation, download: { model: "other", downloadedBytes: 50, totalBytes: 100 } }));
+      await act(async () =>
+        emitState({
+          ...snapshot,
+          dictation,
+          download: { model: "other", downloadedBytes: 50, totalBytes: 100 },
+        }),
+      );
       expect(engine).toHaveAttribute("title", expect.stringContaining(label));
       expect(engine).toHaveAccessibleName(expect.stringContaining(label));
       expect(engine).not.toHaveTextContent(label);
@@ -43,8 +59,12 @@ describe("główna nawigacja", () => {
     // zanim backend jest gotowy. Wtedy panel twierdził, że modelu nie ma,
     // choć model był na dysku i dyktowanie działało.
     const adapter = adapterStub({
-      getModelStatus: async () => { throw new Error("zapytanie nie doszło"); },
-      listModels: async () => { throw new Error("zapytanie nie doszło"); },
+      getModelStatus: async () => {
+        throw new Error("zapytanie nie doszło");
+      },
+      listModels: async () => {
+        throw new Error("zapytanie nie doszło");
+      },
     });
 
     renderApp(adapter);
@@ -76,7 +96,21 @@ describe("główna nawigacja", () => {
   test("błąd dostarczenia zostaje widoczny przy zmianie strony i jest zamykany przez właściciela", async () => {
     const user = userEvent.setup();
     const dismissOverlayNotice = vi.fn(async () => snapshot);
-    renderApp(adapterStub({ getAppSnapshot: async () => ({ ...snapshot, overlayNotice: { key: "notice-key", generation: 7, recordingId: "r", kind: "deliveryFailed", detail: "Schowek jest zajęty." } }), dismissOverlayNotice }));
+    renderApp(
+      adapterStub({
+        getAppSnapshot: async () => ({
+          ...snapshot,
+          overlayNotice: {
+            key: "notice-key",
+            generation: 7,
+            recordingId: "r",
+            kind: "deliveryFailed",
+            detail: "Schowek jest zajęty.",
+          },
+        }),
+        dismissOverlayNotice,
+      }),
+    );
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Schowek jest zajęty.");
     await user.click(screen.getByRole("button", { name: "Historia" }));
@@ -89,40 +123,97 @@ describe("główna nawigacja", () => {
   test("błąd wklejenia jest zlokalizowany i nie dubluje się w powiadomieniu", async () => {
     let emitError!: (message: string) => void;
     let emitState!: (value: AppSnapshot) => void;
-    const raw = "could not restore target focus: target unavailable; final text is in the clipboard";
-    renderApp(adapterStub({
-      onError: async (listener) => { emitError = listener; return () => undefined; },
-      onState: async (listener) => { emitState = listener; return () => undefined; },
-    }));
+    const raw =
+      "could not restore target focus: target unavailable; final text is in the clipboard";
+    renderApp(
+      adapterStub({
+        onError: async (listener) => {
+          emitError = listener;
+          return () => undefined;
+        },
+        onState: async (listener) => {
+          emitState = listener;
+          return () => undefined;
+        },
+      }),
+    );
     await screen.findByRole("button", { name: /Silnik: Cohere Transcribe 2/ });
     // The paste error event lands just before the state that raises the banner.
-    await act(async () => emitError("Nie udało się wkleić — okno docelowe jest niedostępne. Tekst jest w schowku."));
-    await act(async () => emitState({ ...snapshot, overlayNotice: { key: "k", generation: 1, recordingId: "r", kind: "deliveryFailed", detail: raw } }));
+    await act(async () =>
+      emitError("Nie udało się wkleić — okno docelowe jest niedostępne. Tekst jest w schowku."),
+    );
+    await act(async () =>
+      emitState({
+        ...snapshot,
+        overlayNotice: {
+          key: "k",
+          generation: 1,
+          recordingId: "r",
+          kind: "deliveryFailed",
+          detail: raw,
+        },
+      }),
+    );
     const alerts = screen.getAllByRole("alert");
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toHaveTextContent("Nie wklejono");
     expect(alerts[0]).toHaveTextContent("okno docelowe jest niedostępne");
     expect(within(alerts[0]).getByText(raw)).not.toBeVisible();
-    await act(async () => emitError("Nie udało się wkleić — okno docelowe jest niedostępne. Tekst jest w schowku."));
+    await act(async () =>
+      emitError("Nie udało się wkleić — okno docelowe jest niedostępne. Tekst jest w schowku."),
+    );
     expect(screen.getAllByRole("alert")).toHaveLength(1);
   });
 
   test("problem przy starcie aplikacji (np. zajęty skrót) jest pokazany w głównym oknie", async () => {
-    renderApp(adapterStub({ getAppSnapshot: async () => ({ ...snapshot, startupWarning: "The shortcut Ctrl+Space could not be registered" }) }));
-    expect(await screen.findByText(/Problem przy uruchamianiu: The shortcut Ctrl\+Space could not be registered/)).toBeInTheDocument();
+    renderApp(
+      adapterStub({
+        getAppSnapshot: async () => ({
+          ...snapshot,
+          startupWarning: "The shortcut Ctrl+Space could not be registered",
+        }),
+      }),
+    );
+    expect(
+      await screen.findByText(
+        /Problem przy uruchamianiu: The shortcut Ctrl\+Space could not be registered/,
+      ),
+    ).toBeInTheDocument();
   });
 
   test("spóźnione zamknięcie powiadomienia nie nadpisuje nowego nagrania", async () => {
     const user = userEvent.setup();
     let emitState!: (value: AppSnapshot) => void;
     let resolveDismiss!: (value: AppSnapshot) => void;
-    renderApp(adapterStub({
-      getAppSnapshot: async () => ({ ...snapshot, overlayNotice: { key: "old", generation: 1, recordingId: "r", kind: "deliveryFailed", detail: "Stary błąd" } }),
-      onState: async (listener) => { emitState = listener; return () => undefined; },
-      dismissOverlayNotice: () => new Promise((resolve) => { resolveDismiss = resolve; }),
-    }));
+    renderApp(
+      adapterStub({
+        getAppSnapshot: async () => ({
+          ...snapshot,
+          overlayNotice: {
+            key: "old",
+            generation: 1,
+            recordingId: "r",
+            kind: "deliveryFailed",
+            detail: "Stary błąd",
+          },
+        }),
+        onState: async (listener) => {
+          emitState = listener;
+          return () => undefined;
+        },
+        dismissOverlayNotice: () =>
+          new Promise((resolve) => {
+            resolveDismiss = resolve;
+          }),
+      }),
+    );
     await user.click(within(await screen.findByRole("alert")).getByRole("button"));
-    await act(async () => emitState({ ...snapshot, dictation: { status: "recording", recordingId: "new", audioPath: "new.wav" } }));
+    await act(async () =>
+      emitState({
+        ...snapshot,
+        dictation: { status: "recording", recordingId: "new", audioPath: "new.wav" },
+      }),
+    );
     await act(async () => resolveDismiss(snapshot));
     expect(screen.getByRole("heading", { name: "Nagrywam" })).toBeVisible();
     expect(screen.queryByText("Stary błąd")).not.toBeInTheDocument();
@@ -134,8 +225,14 @@ describe("główna nawigacja", () => {
     let resolveState!: (value: () => void) => void;
     let resolveError!: (value: () => void) => void;
     const adapter = adapterStub({
-      onState: () => new Promise((resolve) => { resolveState = resolve; }),
-      onError: () => new Promise((resolve) => { resolveError = resolve; }),
+      onState: () =>
+        new Promise((resolve) => {
+          resolveState = resolve;
+        }),
+      onError: () =>
+        new Promise((resolve) => {
+          resolveError = resolve;
+        }),
     });
 
     const view = renderApp(adapter);
@@ -152,9 +249,12 @@ describe("główna nawigacja", () => {
   test("nie nadpisuje nowszego zdarzenia spóźnionym snapshotem startowym", async () => {
     let resolveSnapshot!: (value: AppSnapshot) => void;
     let emitState!: (value: AppSnapshot) => void;
-    const getAppSnapshot = vi.fn(() => new Promise<AppSnapshot>((resolve) => {
-      resolveSnapshot = resolve;
-    }));
+    const getAppSnapshot = vi.fn(
+      () =>
+        new Promise<AppSnapshot>((resolve) => {
+          resolveSnapshot = resolve;
+        }),
+    );
     const adapter = adapterStub({
       getAppSnapshot,
       listHistory: async () => [],
@@ -166,10 +266,12 @@ describe("główna nawigacja", () => {
     renderApp(adapter);
     await waitFor(() => expect(emitState).toBeTypeOf("function"));
 
-    act(() => emitState({
-      ...snapshot,
-      dictation: { status: "recording", recordingId: "new", audioPath: "new.wav" },
-    }));
+    act(() =>
+      emitState({
+        ...snapshot,
+        dictation: { status: "recording", recordingId: "new", audioPath: "new.wav" },
+      }),
+    );
     resolveSnapshot(snapshot);
 
     expect(await screen.findByRole("heading", { name: "Nagrywam" })).toBeVisible();
@@ -186,7 +288,10 @@ describe("główna nawigacja", () => {
     expect(screen.getByRole("heading", { name: "Historia" })).toBeVisible();
     const inspector = screen.getByRole("complementary", { name: "Szczegóły nagrania" });
     expect(inspector).toHaveTextContent("Przygotuj proszę podsumowanie spotkania.");
-    expect(screen.getByRole("button", { name: /Przygotuj proszę/ })).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("button", { name: /Przygotuj proszę/ })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
   });
 
   test("renderuje UI po angielsku i ustawia atrybut lang dokumentu", async () => {

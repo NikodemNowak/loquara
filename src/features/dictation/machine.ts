@@ -4,10 +4,7 @@ export type { DictationEvent, DictationState } from "../../lib/types";
 
 export const initialDictationState: DictationState = { status: "idle" };
 
-export function transition(
-  state: DictationState,
-  event: DictationEvent,
-): DictationState {
+export function transition(state: DictationState, event: DictationEvent): DictationState {
   switch (state.status) {
     case "idle":
       return event.type === "start"

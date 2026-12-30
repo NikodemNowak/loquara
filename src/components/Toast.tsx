@@ -28,14 +28,25 @@ export function NoticeDetails({ detail }: { detail?: string }) {
   if (!detail) return null;
   return (
     <details className="notice-details">
-      <summary>{t("notice.details")}<ChevronDown size={12} className="notice-details__chevron" /></summary>
+      <summary>
+        {t("notice.details")}
+        <ChevronDown size={12} className="notice-details__chevron" />
+      </summary>
       <code>{detail}</code>
     </details>
   );
 }
 
 /** An inline error inside a page: the same icon-and-words shape as a toast. */
-export function ErrorNote({ message, detail, live = false }: { message: string; detail?: string; live?: boolean }) {
+export function ErrorNote({
+  message,
+  detail,
+  live = false,
+}: {
+  message: string;
+  detail?: string;
+  live?: boolean;
+}) {
   return (
     <div className="error-note" role={live ? "alert" : undefined}>
       <NoticeIcon kind="error" />
@@ -66,14 +77,21 @@ function ToastItem({ item, onDismiss }: { item: ToastMessage; onDismiss: (id: nu
       onMouseEnter={() => setHeld(true)}
       onMouseLeave={() => setHeld(false)}
       onFocus={() => setHeld(true)}
-      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setHeld(false); }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setHeld(false);
+      }}
     >
       <NoticeIcon kind={item.kind} />
       <div className="toast__body">
         <p className="toast__text">{item.text}</p>
         <NoticeDetails detail={item.detail} />
       </div>
-      <button className="icon-button notice-dismiss" onClick={() => onDismiss(item.id)} aria-label={t("toast.close")} title={t("toast.close")}>
+      <button
+        className="icon-button notice-dismiss"
+        onClick={() => onDismiss(item.id)}
+        aria-label={t("toast.close")}
+        title={t("toast.close")}
+      >
         <X size={14} />
       </button>
     </li>
@@ -91,7 +109,9 @@ export function ToastRegion({
   return (
     <section className="toast-region" aria-label={t("toast.region")}>
       <ol>
-        {items.map((item) => <ToastItem key={item.id} item={item} onDismiss={onDismiss} />)}
+        {items.map((item) => (
+          <ToastItem key={item.id} item={item} onDismiss={onDismiss} />
+        ))}
       </ol>
     </section>
   );

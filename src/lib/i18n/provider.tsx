@@ -11,13 +11,7 @@ import {
 import { resolveLanguage } from "../locale";
 import type { LanguageChoice } from "../types";
 import { messages, type TranslationKey } from "./messages";
-import {
-  cachedPref,
-  format,
-  resolveLangNow,
-  setCurrentLang,
-  type I18nLanguage,
-} from "./lang";
+import { cachedPref, format, resolveLangNow, setCurrentLang, type I18nLanguage } from "./lang";
 
 interface I18nContextValue {
   lang: I18nLanguage;
@@ -34,9 +28,7 @@ interface I18nProviderProps {
 const I18nContext = createContext<I18nContextValue | null>(null);
 
 export function I18nProvider({ language, children }: I18nProviderProps) {
-  const [lang, setLangState] = useState<I18nLanguage>(
-    () => language ?? resolveLangNow(),
-  );
+  const [lang, setLangState] = useState<I18nLanguage>(() => language ?? resolveLangNow());
 
   useEffect(() => {
     setCurrentLang(lang);
@@ -54,11 +46,14 @@ export function I18nProvider({ language, children }: I18nProviderProps) {
     };
   }, [language]);
 
-  const setLang = useCallback((next: I18nLanguage) => {
-    if (language) return;
-    setCurrentLang(next);
-    setLangState(next);
-  }, [language]);
+  const setLang = useCallback(
+    (next: I18nLanguage) => {
+      if (language) return;
+      setCurrentLang(next);
+      setLangState(next);
+    },
+    [language],
+  );
 
   const t = useCallback(
     (key: TranslationKey, params?: Record<string, string | number>) =>
@@ -71,7 +66,11 @@ export function I18nProvider({ language, children }: I18nProviderProps) {
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 
-export function useI18n(): { t: I18nContextValue["t"]; lang: I18nLanguage; applyPreference: (pick: LanguageChoice) => void } {
+export function useI18n(): {
+  t: I18nContextValue["t"];
+  lang: I18nLanguage;
+  applyPreference: (pick: LanguageChoice) => void;
+} {
   const context = useContext(I18nContext);
   if (!context) {
     throw new Error("useI18n must be used within an I18nProvider");

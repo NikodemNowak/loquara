@@ -74,7 +74,10 @@ function isStateNotManaged(error: unknown): boolean {
   const message = normalizeError(error, "").toLowerCase();
   return message.includes("state not managed") || message.includes("not managed for field");
 }
-async function invokeAfterStateReady<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+async function invokeAfterStateReady<T>(
+  command: string,
+  args?: Record<string, unknown>,
+): Promise<T> {
   let lastError: unknown;
   for (let attempt = 0; attempt < 40; attempt += 1) {
     try {
@@ -90,7 +93,8 @@ async function invokeAfterStateReady<T>(command: string, args?: Record<string, u
 const realAdapter: AppAdapter = {
   getAppSnapshot: () => invokeAfterStateReady("get_app_snapshot"),
   listInputDevices: () => invoke("list_input_devices"),
-  onInputDevicesChanged: (listener) => listen<InputDevicesChanged>("audio://devices-changed", (event) => listener(event.payload)),
+  onInputDevicesChanged: (listener) =>
+    listen<InputDevicesChanged>("audio://devices-changed", (event) => listener(event.payload)),
   startRecording: () => invoke("start_recording"),
   stopRecording: () => invoke("stop_recording"),
   cancelRecording: () => invoke("cancel_recording"),
@@ -100,10 +104,8 @@ const realAdapter: AppAdapter = {
   openOverlayDetails: (key, generation) => invoke("open_overlay_details", { key, generation }),
   saveOverlayPosition: (x, y) => invoke("save_overlay_position", { x, y }),
   setShortcutSuspended: (suspended) => invoke("set_shortcut_suspended", { suspended }),
-  retryTranscription: (recordingId) =>
-    invoke("retry_transcription", { recordingId }),
-  pasteTranscript: (recordingId) =>
-    invoke("paste_transcript", { recordingId }),
+  retryTranscription: (recordingId) => invoke("retry_transcription", { recordingId }),
+  pasteTranscript: (recordingId) => invoke("paste_transcript", { recordingId }),
   listHistory: (query) => invokeAfterStateReady("list_history", { query }),
   deleteHistory: (recordingId) => invoke("delete_history", { recordingId }),
   exportTranscript: (recordingId) => invoke("export_transcript", { recordingId }),
@@ -125,22 +127,20 @@ const realAdapter: AppAdapter = {
   downloadModel: (model) => invoke("download_model", { model }),
   cancelDownload: () => invoke("cancel_download"),
   deleteModel: (model) => invoke("delete_model", { model }),
-  updateSettings: (settings) => invoke("update_settings", { settings: { ...settings, overlaySize: "mini" } }),
-  updateSettingValue: (key, value) =>
-    invoke("update_setting_value", { key, value }),
+  updateSettings: (settings) =>
+    invoke("update_settings", { settings: { ...settings, overlaySize: "mini" } }),
+  updateSettingValue: (key, value) => invoke("update_setting_value", { key, value }),
   onState: (listener) =>
     listen<AppSnapshot>("dictation://state", (event) => listener(event.payload)),
-  onLevel: (listener) =>
-    listen<number>("dictation://level", (event) => listener(event.payload)),
+  onLevel: (listener) => listen<number>("dictation://level", (event) => listener(event.payload)),
   onModelProgress: (listener) =>
     listen<ModelDownloadProgress>("models://progress", (event) => listener(event.payload)),
   onError: async (listener) => {
     const unlistenPaste = await listen<unknown>("dictation://paste_error", (event) =>
       listener(platformErrorMessage(event.payload)),
     );
-    const unlistenPersistence = await listen<string>(
-      "dictation://persistence_error",
-      (event) => listener(platformErrorMessage(event.payload)),
+    const unlistenPersistence = await listen<string>("dictation://persistence_error", (event) =>
+      listener(platformErrorMessage(event.payload)),
     );
     return () => {
       unlistenPaste();

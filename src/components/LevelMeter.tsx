@@ -125,7 +125,11 @@ export function LevelMeter({
     const parseHex = (colour: string): [number, number, number] | null => {
       const hex = colour.trim();
       if (!/^#[0-9a-f]{6}$/i.test(hex)) return null;
-      return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+      return [
+        parseInt(hex.slice(1, 3), 16),
+        parseInt(hex.slice(3, 5), 16),
+        parseInt(hex.slice(5, 7), 16),
+      ];
     };
     const quietRgb = parseHex(quiet);
     const loudRgb = parseHex(loud);
@@ -154,9 +158,8 @@ export function LevelMeter({
       }
       floor = trackRoom(raw, floor);
       const excess = aboveRoom(raw, floor);
-      const shaped = mode === "thinking"
-        ? 0.45
-        : Math.min(1, Math.pow(excess * GAIN, LOUDNESS_EXPONENT));
+      const shaped =
+        mode === "thinking" ? 0.45 : Math.min(1, Math.pow(excess * GAIN, LOUDNESS_EXPONENT));
       energy += (shaped - energy) * (shaped > energy ? ATTACK : RELEASE);
       voice += ((mode === "live" && shaped > VOICE_THRESHOLD ? 1 : 0) - voice) * VOICE_EASE;
 
@@ -168,12 +171,10 @@ export function LevelMeter({
         history.fill(Math.max(IDLE_LEVEL, energy));
       }
 
-      const remaining = spanRef.current > 0
-        ? (deadlineRef.current - Date.now()) / spanRef.current
-        : 0;
-      const lit = mode === "countdown"
-        ? Math.max(0, Math.min(count, Math.ceil(remaining * count)))
-        : count;
+      const remaining =
+        spanRef.current > 0 ? (deadlineRef.current - Date.now()) / spanRef.current : 0;
+      const lit =
+        mode === "countdown" ? Math.max(0, Math.min(count, Math.ceil(remaining * count))) : count;
 
       if (mode !== "thinking") {
         for (let index = 0; index < count; index += 1) {
