@@ -41,8 +41,17 @@ jobs:
       - name: Type check
         run: bun run check
 
+      - name: Lint
+        run: bun run lint --max-warnings 0
+
+      - name: Formatting
+        run: bun run fmt --check
+
       - name: Frontend & packaging tests
         run: bun test
+
+      - name: Build
+        run: bun run build
 
   rust:
     name: rust (${{ matrix.os }})
@@ -92,6 +101,8 @@ jobs:
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2
@@ -108,4 +119,8 @@ jobs:
 
       # transcribe.cpp is built from source by its crate's build script.
       - name: Rust tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml --lib
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
+
+      - name: Rust lints
+        if: runner.os == 'Windows'
+        run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets
