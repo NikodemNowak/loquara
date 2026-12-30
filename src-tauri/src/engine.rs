@@ -1481,6 +1481,33 @@ mod tests {
         assert!(second < first, "the model should not be reloaded");
     }
 
+    /// Prints what the model hears with and without being told the language.
+    /// Set `LOQUARA_TEST_WAVS` to a folder of recordings named `pl_1.wav`.
+    #[test]
+    #[ignore = "needs a downloaded model and recordings"]
+    fn hears_the_language_without_being_told() {
+        let models = std::env::var("LOQUARA_TEST_MODELS").expect("LOQUARA_TEST_MODELS");
+        let folder = std::env::var("LOQUARA_TEST_WAVS").expect("LOQUARA_TEST_WAVS");
+        let engine = Engine::new(models);
+        let mut recordings: Vec<PathBuf> = std::fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|extension| extension == "wav"))
+            .collect();
+        recordings.sort();
+        for wav in recordings {
+            let name = wav.file_stem().unwrap().to_string_lossy().into_owned();
+            let spoken = name.split('_').next().unwrap().to_owned();
+            let heard = |language: Option<String>| {
+                engine.configure(DecodeOptions { language, clean: true });
+                engine.transcribe("cohere-nano", &wav, None).unwrap()
+            };
+            let (told, alone) = (heard(Some(spoken)), heard(None));
+            println!("{name}\n  told:  {told}\n  alone: {alone}");
+            assert!(!alone.is_empty());
+        }
+    }
+
     /// The whole out-of-process path against the built app: transcription
     /// through the worker, then the same with the worker crashing on its
     /// first GPU decode, which must fall back to the processor and still
