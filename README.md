@@ -8,7 +8,7 @@ Press a shortcut anywhere, speak naturally, and the words land at your caret.
 
 [![CI](https://github.com/NikodemNowak/loquara/actions/workflows/build.yml/badge.svg)](https://github.com/NikodemNowak/loquara/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/NikodemNowak/loquara?style=flat-square&label=release)](https://github.com/NikodemNowak/loquara/releases)
-[![License: MIT](https://img.shields.io/badge/license-MIT-black?style=flat-square)](LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-black?style=flat-square)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-black?style=flat-square)](#system-requirements)
 
 ![Loquara interface](docs/screenshots/loquara-interface.png)
@@ -191,7 +191,7 @@ The production URL is [loquara.nikodemnowak.pl](https://loquara.nikodemnowak.pl)
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+[Apache License 2.0](LICENSE). Versions up to 0.14.1 were released under the MIT License.
 
 ### Third-party models and libraries
 

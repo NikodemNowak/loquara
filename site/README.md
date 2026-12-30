@@ -154,4 +154,4 @@ The app CI does not deploy the site. Publishing remains a deliberate manual step
 
 ## License
 
-The site's source is part of the MIT-licensed Loquara repository. Fonts are used under the SIL Open Font License; see `public/fonts/FONTS.md`.
+The site's source is part of the Apache-2.0-licensed Loquara repository. Fonts are used under the SIL Open Font License; see `public/fonts/FONTS.md`.
