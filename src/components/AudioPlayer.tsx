@@ -5,7 +5,7 @@ import { FolderOpen, Pause, Play } from "./Icons";
 import type { AppAdapter } from "../lib/tauri";
 import type { Recording } from "../lib/types";
 import { normalizeError } from "../lib/errors";
-import { cssColor, prepareCanvas, resamplePeaks } from "../lib/waveform";
+import { cssColor, drawPeaks, prepareCanvas } from "../lib/waveform";
 import { useI18n } from "../lib/i18n";
 
 const isTauri = "__TAURI_INTERNALS__" in window;
@@ -60,16 +60,6 @@ export function AudioPlayer({
     setUrl(undefined);
   }, [recording.id, recording.audioPath]);
 
-  const drawCacheRef = useRef<{
-    context: CanvasRenderingContext2D;
-    width: number;
-    height: number;
-    bars: number[];
-    played: string;
-    pending: string;
-    barWidth: number;
-    gap: number;
-  } | null>(null);
   const [canvasWidth, setCanvasWidth] = useState(0);
 
   useEffect(() => {
@@ -84,46 +74,14 @@ export function AudioPlayer({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) {
-      drawCacheRef.current = null;
-      return;
-    }
-    const prepared = prepareCanvas(canvas, WAVE_HEIGHT);
-    if (!prepared) {
-      drawCacheRef.current = null;
-      return;
-    }
-    const barWidth = 2;
-    const gap = 1.5;
-    const step = barWidth + gap;
-    const count = Math.max(1, Math.floor((prepared.width + gap) / step));
-    drawCacheRef.current = {
-      context: prepared.context,
-      width: prepared.width,
-      height: prepared.height,
-      bars: resamplePeaks(recording.peaks ?? [], count),
+    const prepared = canvas && prepareCanvas(canvas, WAVE_HEIGHT);
+    if (!prepared) return;
+    drawPeaks(prepared.context, recording.peaks ?? [], prepared.width, prepared.height, {
       played: cssColor("--accent", "#e5e5e5"),
       pending: cssColor("--border-strong", "#464646"),
-      barWidth,
-      gap,
-    };
-  }, [recording.peaks, canvasWidth]);
-
-  useEffect(() => {
-    const cache = drawCacheRef.current;
-    if (!cache) return;
-    const { context, width, height, bars, played, pending, barWidth, gap } = cache;
-    const step = barWidth + gap;
-    const count = bars.length;
-    const boundary = progress * count;
-    context.clearRect(0, 0, width, height);
-    for (let index = 0; index < count; index += 1) {
-      const amplitude = Math.min(1, Math.max(0, bars[index] / 255));
-      const barHeight = Math.max(2, amplitude * height);
-      context.fillStyle = index < boundary ? played : pending;
-      context.fillRect(index * step, (height - barHeight) / 2, barWidth, barHeight);
-    }
-  }, [progress]);
+      progress,
+    });
+  }, [recording.peaks, canvasWidth, progress]);
 
   const load = useCallback(async (): Promise<string | undefined> => {
     if (url) return url;
