@@ -455,7 +455,7 @@ kbd,
   display: grid;
   place-items: center;
   padding: var(--s-5);
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--backdrop);
   animation: fade-in 0.12s var(--ease);
 }
 .modal {
@@ -1224,7 +1224,7 @@ input[type="checkbox"]:disabled {
 .history-row--selected,
 .history-row--selected:hover {
   background: var(--surface-active);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 1px var(--edge);
 }
 .history-row--selected .history-row__text {
   color: var(--text);

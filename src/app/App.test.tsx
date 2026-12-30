@@ -204,6 +204,23 @@ describe("główna nawigacja", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Nie udało się wczytać historii");
   });
 
+  test("motyw z ustawień obejmuje całe okno i zmienia się od razu", async () => {
+    renderApp(
+      adapterStub({
+        getAppSnapshot: async () => ({
+          ...snapshot,
+          settings: { ...snapshot.settings, theme: "light" },
+        }),
+      }),
+    );
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
+    await userEvent.click(await screen.findByRole("button", { name: "Ustawienia" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Aplikacja" }));
+    expect(screen.getByRole("radio", { name: "Jasny" })).toBeChecked();
+    await userEvent.click(screen.getByRole("radio", { name: "Ciemny" }));
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
+  });
+
   test("spóźnione zamknięcie powiadomienia nie nadpisuje nowego nagrania", async () => {
     const user = userEvent.setup();
     let emitState!: (value: AppSnapshot) => void;

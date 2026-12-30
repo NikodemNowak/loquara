@@ -9,6 +9,7 @@ import { normalizeError } from "../../lib/errors";
 import { Logo } from "../../components/Logo";
 import { LevelMeter } from "../../components/LevelMeter";
 import { useI18n } from "../../lib/i18n";
+import { applyTheme } from "../../lib/theme";
 
 const isTauri = "__TAURI_INTERNALS__" in window;
 
@@ -249,10 +250,10 @@ export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
     };
   }, [adapter]);
 
+  const theme = snapshot?.settings.theme;
   useEffect(() => {
-    if (!isTauri) return;
-    void getCurrentWindow().setTheme("dark");
-  }, []);
+    if (theme) applyTheme(theme);
+  }, [theme]);
 
   const action = async (command: () => Promise<AppSnapshot>) => {
     setPending(true);

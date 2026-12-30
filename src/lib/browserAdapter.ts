@@ -71,6 +71,7 @@ const initialSettings: AppSettings = {
   realtimeByEngine: {},
   language: "system",
   speechLanguage: "pl",
+  theme: "dark",
   modelKeepAliveSecs: 0,
   pasteMode: "auto",
   mediaDuringDictation: "muffle",

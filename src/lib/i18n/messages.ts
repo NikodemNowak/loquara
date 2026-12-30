@@ -353,6 +353,10 @@ export const plMessages = {
   "settings.title": "Ustawienia",
   "settings.recording.title": "Nagrywanie",
   "settings.speechLanguage.label": "Język mowy",
+  "settings.theme.label": "Motyw",
+  "settings.theme.system": "Jak w systemie",
+  "settings.theme.light": "Jasny",
+  "settings.theme.dark": "Ciemny",
   "settings.speechLanguage.auto": "Wykrywaj automatycznie",
   "settings.speechLanguage.help":
     "Niezależny od języka interfejsu. Wskazanie języka daje pewniejszy wynik niż wykrywanie, zwłaszcza w krótkich nagraniach.",
@@ -829,6 +833,10 @@ export const messages: {
     "settings.title": "Settings",
     "settings.recording.title": "Recording",
     "settings.speechLanguage.label": "Spoken language",
+    "settings.theme.label": "Theme",
+    "settings.theme.system": "Follow system",
+    "settings.theme.light": "Light",
+    "settings.theme.dark": "Dark",
     "settings.speechLanguage.auto": "Detect automatically",
     "settings.speechLanguage.help":
       "Independent of the interface language. Choosing one is more reliable than detection, especially for short recordings.",

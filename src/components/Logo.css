@@ -28,7 +28,7 @@
 }
 .loquara-mark__highlight {
   fill: none;
-  stroke: #ffffff;
+  stroke: currentColor;
   stroke-width: 8;
   stroke-dasharray: 8 70;
   opacity: 0;

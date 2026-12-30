@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 
+import { useTheme } from "../lib/theme";
 import { aboveRoom, cssColor, mixColour, prepareCanvas, trackRoom } from "../lib/waveform";
 
 /** Loudness is perceived closer to a power curve than to raw amplitude. */
@@ -90,6 +91,7 @@ export function LevelMeter({
   useEffect(() => {
     spanRef.current = span;
   }, [span]);
+  const theme = useTheme();
   const [width, setWidth] = useState(0);
 
   useEffect(() => {
@@ -253,7 +255,7 @@ export function LevelMeter({
       cancelAnimationFrame(raf);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [mode, variant, height, barWidth, gap, colorToken, quietToken, width, levelRef]);
+  }, [mode, variant, height, barWidth, gap, colorToken, quietToken, width, levelRef, theme]);
 
   return (
     <canvas

@@ -8,6 +8,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { RecorderOverlay } from "./features/dictation/RecorderOverlay";
 import { I18nProvider, translate } from "./lib/i18n";
 import { getAdapter } from "./lib/tauri";
+import { startTheme } from "./lib/theme";
 import "./app/theme.css";
 
 const root = document.getElementById("root");
@@ -29,6 +30,8 @@ document.addEventListener("keydown", (event) => {
   const print = (event.ctrlKey || event.metaKey) && key === "p";
   if (reload || find || print) event.preventDefault();
 });
+
+startTheme();
 
 createRoot(root).render(
   <StrictMode>

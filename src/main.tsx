@@ -5,6 +5,7 @@ import { App } from "./app/App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { I18nProvider } from "./lib/i18n";
 import { translate } from "./lib/i18n";
+import { startTheme } from "./lib/theme";
 import "./app/theme.css";
 import "./app/app.css";
 
@@ -32,6 +33,8 @@ document.addEventListener("keydown", (event) => {
   const print = (event.ctrlKey || event.metaKey) && key === "p";
   if (reload || find || print) event.preventDefault();
 });
+
+startTheme();
 
 createRoot(root).render(
   <StrictMode>

@@ -5,6 +5,7 @@ import { FolderOpen, Pause, Play } from "./Icons";
 import type { AppAdapter } from "../lib/tauri";
 import type { Recording } from "../lib/types";
 import { normalizeError } from "../lib/errors";
+import { useTheme } from "../lib/theme";
 import { cssColor, drawPeaks, prepareCanvas } from "../lib/waveform";
 import { useI18n } from "../lib/i18n";
 
@@ -63,6 +64,7 @@ export function AudioPlayer({
     setUrl(undefined);
   }, [recording.id, recording.audioPath]);
 
+  const theme = useTheme();
   const [canvasWidth, setCanvasWidth] = useState(0);
 
   useEffect(() => {
@@ -84,7 +86,7 @@ export function AudioPlayer({
       pending: cssColor("--border-strong", "#464646"),
       progress,
     });
-  }, [recording.peaks, canvasWidth, progress]);
+  }, [recording.peaks, canvasWidth, progress, theme]);
 
   const load = useCallback(async (): Promise<string | undefined> => {
     if (url) return url;

@@ -2,6 +2,7 @@ import { createBrowserAdapter, type DemoSeed } from "../src/lib/browserAdapter";
 import { DEMO_MODELS } from "../src/lib/browserAdapter";
 import { normalizeError } from "../src/lib/errors";
 import { translate, type I18nLanguage } from "../src/lib/i18n";
+import type { Theme } from "../src/lib/theme";
 import type { AppAdapter } from "../src/lib/tauri";
 import type { AppSnapshot, HardwareInfo, LiveTranscript } from "../src/lib/types";
 import { advanceClock } from "./clock";
@@ -535,10 +536,10 @@ export const scenes: Scene[] = [
   })),
 ];
 
-export function sceneAdapter(scene: Scene, lang: I18nLanguage): AppAdapter {
+export function sceneAdapter(scene: Scene, lang: I18nLanguage, theme: Theme = "dark"): AppAdapter {
   const seed = scene.seed?.(lang) ?? withNotes(lang);
   return {
-    ...createBrowserAdapter({ ...seed, settings: { ...seed.settings, language: lang } }),
+    ...createBrowserAdapter({ ...seed, settings: { ...seed.settings, language: lang, theme } }),
     ...scene.adapter?.(lang),
   };
 }

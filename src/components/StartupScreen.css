@@ -14,7 +14,7 @@
   transform: translateY(-18px);
 }
 .startup-screen__identity > .loquara-mark {
-  color: #f3f3f3;
+  color: var(--text, #f3f3f3);
   margin-bottom: 26px;
 }
 .startup-screen__identity h1 {

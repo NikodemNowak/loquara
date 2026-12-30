@@ -45,6 +45,7 @@ export interface AppSettings {
   language: LanguageChoice;
   /** A code from the model's list, or "auto" to let the model detect it. */
   speechLanguage?: string | null;
+  theme?: ThemeChoice;
   modelKeepAliveSecs: number;
   pasteMode: PasteMode;
   /** Background music/video while recording; calls are never touched. */
@@ -259,3 +260,4 @@ export interface VocabularySuggestion {
 }
 
 export type LanguageChoice = "system" | "pl" | "en";
+export type ThemeChoice = "system" | "light" | "dark";

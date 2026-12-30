@@ -246,6 +246,9 @@ pub struct AppSettings {
     /// the interface; `settle_speech_language` fills that in once.
     #[serde(default)]
     pub speech_language: Option<String>,
+    /// Absent in settings saved before there was a light theme.
+    #[serde(default = "theme_before_choice")]
+    pub theme: ThemeChoice,
     /// How many seconds the loaded model stays in memory after the last use.
     /// 0 means "always" (never unload).
     #[serde(default)]
@@ -337,6 +340,19 @@ pub enum ActivationMode {
     PushToTalk,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeChoice {
+    System,
+    Light,
+    Dark,
+}
+
+/// Everyone who used Loquara while it was only dark keeps it that way.
+fn theme_before_choice() -> ThemeChoice {
+    ThemeChoice::Dark
+}
+
 /// The shortcut a fresh installation starts with.
 ///
 /// `Ctrl+Space` is the Windows and Linux binding. macOS reserves it for
@@ -371,6 +387,7 @@ impl Default for AppSettings {
             realtime_by_engine: Default::default(),
             language: default_language(),
             speech_language: None,
+            theme: ThemeChoice::System,
             model_keep_alive_secs: 0,
             paste_mode: PasteMode::default(),
             media_during_dictation: crate::media::MediaMode::default(),
@@ -3795,6 +3812,18 @@ mod tests {
         value.as_object_mut().unwrap().remove("mediaDuringDictation");
         let old: AppSettings = serde_json::from_value(value).unwrap();
         assert_eq!(old.media_during_dictation, crate::media::MediaMode::Muffle);
+    }
+
+    #[test]
+    fn a_new_installation_follows_the_system_theme_and_an_older_one_stays_dark() {
+        let mut value = serde_json::to_value(AppSettings::default()).unwrap();
+        assert_eq!(value["theme"], "system");
+        value["theme"] = "light".into();
+        let stored: AppSettings = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(stored.theme, ThemeChoice::Light);
+        value.as_object_mut().unwrap().remove("theme");
+        let old: AppSettings = serde_json::from_value(value).unwrap();
+        assert_eq!(old.theme, ThemeChoice::Dark);
     }
 
     fn history_recording(id: &str, status: RecordingStatus, audio_path: &Path) -> Recording {

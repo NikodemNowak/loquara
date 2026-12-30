@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import { useTheme } from "../lib/theme";
 import { cssColor, drawPeaks, prepareCanvas, type Peaks } from "../lib/waveform";
 
 const HEIGHT = 20;
@@ -16,6 +17,7 @@ const HEIGHT = 20;
  */
 export function Waveform({ peaks }: { peaks: Peaks | null }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const theme = useTheme();
   const [width, setWidth] = useState(0);
   const [shown, setShown] = useState(() => typeof IntersectionObserver === "undefined");
 
@@ -63,7 +65,7 @@ export function Waveform({ peaks }: { peaks: Peaks | null }) {
       barWidth: 2,
       gap: 1.5,
     });
-  }, [peaks, width, shown]);
+  }, [peaks, width, shown, theme]);
 
   if (!peaks?.length) return null;
 

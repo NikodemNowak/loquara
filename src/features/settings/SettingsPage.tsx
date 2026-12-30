@@ -1165,6 +1165,28 @@ export function SettingsPage({
             </div>
             <div className="settings-controls">
               <div className="setting-block">
+                <strong>{t("settings.theme.label")}</strong>
+                <div className="segment" role="radiogroup" aria-label={t("settings.theme.label")}>
+                  {(
+                    [
+                      ["system", "settings.theme.system"],
+                      ["light", "settings.theme.light"],
+                      ["dark", "settings.theme.dark"],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <label key={value}>
+                      <input
+                        type="radio"
+                        name="theme"
+                        checked={settings.theme === value}
+                        onChange={() => void save({ theme: value })}
+                      />
+                      <span>{t(label)}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div className="setting-block">
                 <strong>{t("settings.language.label")}</strong>
                 <div
                   className="segment"

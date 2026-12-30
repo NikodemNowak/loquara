@@ -17,6 +17,7 @@ import { SettingsPage } from "../features/settings/SettingsPage";
 import { VocabularyPage } from "../features/vocabulary/VocabularyPage";
 import { clearModelCache, preloadViewData } from "../lib/viewCache";
 import { getAdapter, isTauriWindow, type AppAdapter } from "../lib/tauri";
+import { applyTheme } from "../lib/theme";
 import { useI18n, type TranslationKey } from "../lib/i18n";
 import { useAppModel } from "./useAppModel";
 import { useTranscriptSaving } from "./useTranscriptSaving";
@@ -145,8 +146,8 @@ export function App({ adapter: adapterProp }: { adapter?: AppAdapter }) {
             ? { state: "ready", label: "engine.ready" }
             : { state: "missing", label: "engine.missing" };
   useEffect(() => {
-    if (isTauriWindow()) void getCurrentWindow().setTheme("dark");
-  }, []);
+    if (snapshot.settings.theme) applyTheme(snapshot.settings.theme);
+  }, [snapshot.settings.theme]);
   useEffect(() => {
     if (started && isTauriWindow()) {
       const id = window.setTimeout(() => preloadViewData(adapter, snapshot.settings.model), 0);
