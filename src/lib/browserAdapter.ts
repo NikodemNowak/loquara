@@ -17,6 +17,8 @@ import type { AppAdapter } from "./tauri";
 
 type Listener<T> = (payload: T) => void;
 
+const LANGUAGES = "ar de el en es fr it ja ko nl pl pt vi zh".split(" ");
+
 export const DEMO_MODELS: ModelDescriptor[] = [
   {
     key: "cohere-2b",
@@ -27,7 +29,7 @@ export const DEMO_MODELS: ModelDescriptor[] = [
     display: "Cohere Transcribe 2",
     minVramGb: 4,
     minRamGb: 4,
-    languages: "14 języków",
+    languages: LANGUAGES,
     estimatedSizeBytes: 2_352_361_856,
     status: "ready",
     installedSizeBytes: 2_352_361_856,
@@ -44,7 +46,7 @@ export const DEMO_MODELS: ModelDescriptor[] = [
     display: "Cohere Transcribe 2 Nano",
     minVramGb: 0,
     minRamGb: 2,
-    languages: "14 języków",
+    languages: LANGUAGES,
     estimatedSizeBytes: 527_797_280,
     status: "not_installed",
     installedSizeBytes: null,
@@ -68,6 +70,7 @@ const initialSettings: AppSettings = {
   streaming: false,
   realtimeByEngine: {},
   language: "system",
+  speechLanguage: "pl",
   modelKeepAliveSecs: 0,
   pasteMode: "auto",
   mediaDuringDictation: "muffle",

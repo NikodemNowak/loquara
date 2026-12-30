@@ -25,7 +25,7 @@ import { realtimeEnabled, realtimeEngineKey } from "../../lib/types";
 import { microphoneChoices, microphonePreferences } from "../../lib/microphones";
 import { normalizeError } from "../../lib/errors";
 import { formatBytes as formatSize } from "../../lib/bytes";
-import { useI18n } from "../../lib/i18n";
+import { dateLocale, useI18n } from "../../lib/i18n";
 import { getViewCache } from "../../lib/viewCache";
 
 function ProviderMark({ provider }: { provider: string }) {
@@ -68,7 +68,7 @@ export function SettingsPage({
   onModelsChanged?: () => void;
   onToast: (message: string, kind: ToastKind) => void;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const cache = useMemo(() => getViewCache(adapter), [adapter]);
   const [settings, setSettings] = useState(initialSettings);
   const [tab, setTab] = useState<"dictation" | "text" | "models" | "app">("dictation");
@@ -291,6 +291,17 @@ export function SettingsPage({
 
   const microphones = microphonePreferences(settings, devices);
   const microphoneOptions = microphoneChoices(microphones, devices);
+  const speechLanguages = useMemo(() => {
+    const names = new Intl.DisplayNames(dateLocale(lang), { type: "language" });
+    const codes = models.find((model) => model.key === settings.model)?.languages ?? [];
+    const chosen = settings.speechLanguage ?? "auto";
+    return [
+      { value: "auto", label: t("settings.speechLanguage.auto") },
+      ...[...new Set(chosen === "auto" ? codes : [...codes, chosen])]
+        .map((code) => ({ value: code, label: names.of(code) ?? code }))
+        .sort((a, b) => a.label.localeCompare(b.label, lang)),
+    ];
+  }, [lang, models, settings.model, settings.speechLanguage, t]);
   const saveMicrophones = (patch: Partial<typeof microphones>) => {
     const next = { ...microphonePreferences(latest.current, devices), ...patch };
     void save({ microphones: next, inputDevice: next.selectedId });
@@ -498,7 +509,8 @@ export function SettingsPage({
                           ) : null}
                         </strong>
                         <small>
-                          {model.provider} &middot; {model.languages} &middot;{" "}
+                          {model.provider} &middot;{" "}
+                          {t("models.languages", { count: model.languages.length })} &middot;{" "}
                           {installed
                             ? formatBytes(model.installedSizeBytes)
                             : `~${formatBytes(model.estimatedSizeBytes)}`}
@@ -699,6 +711,24 @@ export function SettingsPage({
               <p>{t("settings.recording.help")}</p>
             </div>
             <div className="settings-controls">
+              <label className="setting-row">
+                <span>
+                  <strong>{t("settings.speechLanguage.label")}</strong>
+                  <small>
+                    {t(
+                      settings.speechLanguage === "auto"
+                        ? "settings.speechLanguage.autoHelp"
+                        : "settings.speechLanguage.help",
+                    )}
+                  </small>
+                </span>
+                <Select
+                  label={t("settings.speechLanguage.label")}
+                  value={settings.speechLanguage ?? "auto"}
+                  onChange={(next) => void save({ speechLanguage: next })}
+                  options={speechLanguages}
+                />
+              </label>
               <label className="setting-row">
                 <span>
                   <strong>{t("settings.mic.label")}</strong>

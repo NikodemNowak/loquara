@@ -71,6 +71,16 @@ export const notes = (lang: I18nLanguage): Recording[] =>
     }),
   );
 
+/** More than one page, two notes a day. */
+export const manyNotes = (lang: I18nLanguage): Recording[] =>
+  Array.from({ length: 120 }, (_, index) =>
+    note(`many-${index}`, {
+      text: texts[lang][index % texts[lang].length],
+      createdAt: Date.now() - index * 12 * HOUR,
+      peaks: peaks(index),
+    }),
+  );
+
 export const failedNote = () =>
   note("note-failed", {
     status: "failed",

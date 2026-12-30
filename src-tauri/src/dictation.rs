@@ -241,6 +241,11 @@ pub struct AppSettings {
     pub realtime_by_engine: std::collections::BTreeMap<String, bool>,
     #[serde(default = "default_language")]
     pub language: LanguageChoice,
+    /// The language being dictated: a code the model knows, or `AUTO_LANGUAGE`.
+    /// Absent in settings saved before it could be chosen, when it followed
+    /// the interface; `settle_speech_language` fills that in once.
+    #[serde(default)]
+    pub speech_language: Option<String>,
     /// How many seconds the loaded model stays in memory after the last use.
     /// 0 means "always" (never unload).
     #[serde(default)]
@@ -290,20 +295,33 @@ fn default_model() -> String {
 
 /// The engine options a user's settings ask for.
 ///
-/// The spoken language follows the interface language: Cohere Transcribe 2
-/// is more reliable on short takes when told the language than when left to
-/// guess. Filler removal asks the model itself for a clean transcript, which
+/// Cohere Transcribe 2 is more reliable on short takes when told the language
+/// than when left to detect it, so that is only done when asked for. Filler removal asks the model itself for a clean transcript, which
 /// also drops repetitions and false starts that text rules cannot recognise.
 pub fn decode_options(settings: &AppSettings) -> crate::engine::DecodeOptions {
-    let language = match settings.language {
-        LanguageChoice::Pl => "pl",
-        LanguageChoice::En => "en",
-        LanguageChoice::System => system_lang(),
-    };
+    let language = settings.speech_language.as_deref().unwrap_or_else(|| crate::resolved_language(settings));
     crate::engine::DecodeOptions {
-        language: Some(language.to_owned()),
+        language: (language != AUTO_LANGUAGE).then(|| language.to_owned()),
         clean: settings.filler_removal != crate::textops::FillerLevel::Off,
     }
+}
+
+/// The speech language setting that lets the model detect the language of
+/// every take by itself.
+pub const AUTO_LANGUAGE: &str = "auto";
+
+fn is_speech_language(code: &str) -> bool {
+    code == AUTO_LANGUAGE || crate::models::LANGUAGES.contains(&code)
+}
+
+/// Gives the speech language a value of its own, starting from the one that
+/// has been in effect: the interface language. Returns whether it changed.
+fn settle_speech_language(settings: &mut AppSettings) -> bool {
+    if settings.speech_language.as_deref().is_some_and(is_speech_language) {
+        return false;
+    }
+    settings.speech_language = Some(crate::resolved_language(settings).to_owned());
+    true
 }
 
 const fn default_language() -> LanguageChoice {
@@ -352,6 +370,7 @@ impl Default for AppSettings {
             streaming: default_streaming(),
             realtime_by_engine: Default::default(),
             language: default_language(),
+            speech_language: None,
             model_keep_alive_secs: 0,
             paste_mode: PasteMode::default(),
             media_during_dictation: crate::media::MediaMode::default(),
@@ -598,7 +617,7 @@ pub struct ModelDescriptor {
     pub display: String,
     pub min_vram_gb: f32,
     pub min_ram_gb: f32,
-    pub languages: String,
+    pub languages: Vec<String>,
     pub estimated_size_bytes: u64,
     pub status: ModelStatusState,
     pub installed_size_bytes: Option<u64>,
@@ -1229,6 +1248,9 @@ impl AppState {
         let resolved = crate::models::resolve(&settings.model);
         if settings.microphones.is_none() && let Ok(devices) = audio.list_devices() {
             settings.microphones = Some(crate::microphones::migrate_legacy(settings.input_device.as_deref(), &devices));
+            let _ = storage.set_setting("app", &settings);
+        }
+        if settle_speech_language(&mut settings) {
             let _ = storage.set_setting("app", &settings);
         }
         if resolved != settings.model {
@@ -3332,7 +3354,7 @@ pub fn list_models(state: State<'_, AppState>) -> Vec<ModelDescriptor> {
                 display: spec.display.to_owned(),
                 min_vram_gb: spec.min_vram_gb,
                 min_ram_gb: spec.min_ram_gb,
-                languages: spec.languages.to_owned(),
+                languages: spec.languages.iter().map(|&code| code.to_owned()).collect(),
                 estimated_size_bytes: spec.total_bytes(),
                 status: if installed {
                     ModelStatusState::Ready
@@ -3565,6 +3587,7 @@ pub fn update_settings(
         return Err(format!("Nieznany model: {}.", settings.model));
     }
     crate::textops::validate(&mut settings.snippets, &mut settings.app_profiles)?;
+    settle_speech_language(&mut settings);
     let _update_guard = state
         .settings_update
         .lock()
@@ -4321,6 +4344,45 @@ mod tests {
             serde_json::to_value(&settings).unwrap()["language"],
             serde_json::json!("system")
         );
+    }
+
+    #[test]
+    fn older_settings_keep_the_language_they_dictated_in() {
+        let temp = tempfile::tempdir().unwrap();
+        let open = |storage| AppState::new(AudioRecorder::new(temp.path()), storage, temp.path());
+        let spoken = |state: &AppState| state.settings.read().unwrap().speech_language.clone();
+        for (interface, expected) in [("pl", "pl"), ("en", "en"), ("system", system_lang())] {
+            let storage = Storage::open_in_memory(temp.path()).unwrap();
+            storage
+                .set_setting("app", &serde_json::json!({
+                    "inputDevice": null,
+                    "shortcut": "Ctrl+Alt+D",
+                    "autoPaste": true,
+                    "retentionDays": 30,
+                    "language": interface
+                }))
+                .unwrap();
+            let state = open(storage);
+            assert_eq!(spoken(&state).as_deref(), Some(expected));
+            // Written back, so a later change of the interface leaves it alone.
+            let mut saved = state.storage.get_setting::<AppSettings>("app").unwrap().unwrap();
+            assert_eq!(saved.speech_language.as_deref(), Some(expected));
+            assert_eq!(saved.shortcut, "Ctrl+Alt+D");
+            saved.language = if expected == "pl" { LanguageChoice::En } else { LanguageChoice::Pl };
+            assert!(!settle_speech_language(&mut saved));
+            assert_eq!(decode_options(&saved).language.as_deref(), Some(expected));
+        }
+    }
+
+    #[test]
+    fn the_speech_language_is_told_to_the_model_unless_it_should_detect_it() {
+        let spoken = |code: &str| AppSettings { speech_language: Some(code.into()), ..Default::default() };
+        assert_eq!(decode_options(&spoken("de")).language.as_deref(), Some("de"));
+        assert_eq!(decode_options(&spoken(AUTO_LANGUAGE)).language, None);
+
+        let mut unknown = AppSettings { language: LanguageChoice::En, ..spoken("tlh") };
+        assert!(settle_speech_language(&mut unknown));
+        assert_eq!(unknown.speech_language.as_deref(), Some("en"));
     }
 
     #[test]

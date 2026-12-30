@@ -42,7 +42,8 @@ pub struct ModelSpec {
     pub key: &'static str,
     pub display: &'static str,
     pub provider: &'static str,
-    pub languages: &'static str,
+    /// ISO codes of the languages it transcribes.
+    pub languages: &'static [&'static str],
     /// Stable identifier shown to the interface.
     pub id: &'static str,
     /// Public, ungated location the files are fetched from; each file is
@@ -74,6 +75,11 @@ impl ModelSpec {
 /// The file every model is stored under, whatever the publisher called it.
 pub const WEIGHTS_FILE: &str = "model.gguf";
 
+/// What both sizes of Cohere Transcribe 2 understand, from their model files.
+/// The engine rejects any other code.
+pub const LANGUAGES: &[&str] =
+    &["ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh"];
+
 /// Cohere Transcribe 2 (Apache-2.0), converted to GGUF and validated against
 /// Cohere's reference by the transcribe.cpp project. URLs are pinned to a
 /// revision so the published hash can never change under the app.
@@ -89,7 +95,7 @@ pub const CATALOGUE: &[ModelSpec] = &[
         key: "cohere-2b",
         display: "Cohere Transcribe 2",
         provider: "Cohere",
-        languages: "14 języków",
+        languages: LANGUAGES,
         id: "CohereLabs/cohere-transcribe-2.0 (Q8_0)",
         base_url: "https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf/resolve/c5ee570b152bafdede71a08da15a10526d889209",
         files: &[ModelFile {
@@ -106,7 +112,7 @@ pub const CATALOGUE: &[ModelSpec] = &[
         key: "cohere-nano",
         display: "Cohere Transcribe 2 Nano",
         provider: "Cohere",
-        languages: "14 języków",
+        languages: LANGUAGES,
         id: "CohereLabs/cohere-transcribe-2.0-nano (Q8_0)",
         base_url: "https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/e964315c3683c5c767418452ccce0819f455ac11",
         files: &[ModelFile {

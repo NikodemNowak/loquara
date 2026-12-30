@@ -10,6 +10,7 @@ import {
   emptyNote,
   failedNote,
   longText,
+  manyNotes,
   manyWords,
   missingModels,
   note,
@@ -243,6 +244,26 @@ const mainScenes: Omit<Scene, "window">[] = [
     steps: openHistory,
   },
   {
+    id: "history-many",
+    seed: (lang) => ({ history: manyNotes(lang) }),
+    steps: openHistory,
+  },
+  {
+    id: "history-loading",
+    adapter: () => ({
+      listHistory: (query) => (query.status ? Promise.resolve([]) : never()),
+    }),
+    steps: openHistory,
+  },
+  {
+    id: "history-load-error",
+    adapter: () => ({
+      listHistory: (query) =>
+        query.status ? Promise.resolve([]) : Promise.reject(new Error("database is locked")),
+    }),
+    steps: openHistory,
+  },
+  {
     id: "history-no-results",
     seed: withNotes,
     steps: async () => {
@@ -258,6 +279,16 @@ const mainScenes: Omit<Scene, "window">[] = [
       await openHistory();
       await ui.type("history.transcript.title", `${notes(lang)[0].text} Loquara.`);
       await ui.see(translate("history.transcript.saved"));
+    },
+  },
+  {
+    id: "history-save-failed",
+    seed: withNotes,
+    adapter: () => ({ saveTranscript: fails("database is locked") }),
+    steps: async (lang) => {
+      await openHistory();
+      await ui.type("history.transcript.title", `${notes(lang)[0].text} Loquara.`);
+      await ui.see(translate("history.transcript.saveFailed", { error: "" }).trim());
     },
   },
   {
@@ -311,6 +342,14 @@ const mainScenes: Omit<Scene, "window">[] = [
   },
 
   { id: "settings-dictation", height: 1000, steps: () => openSettings("dictation") },
+  {
+    id: "settings-speech-language",
+    height: 1000,
+    steps: async () => {
+      await openSettings("dictation");
+      await ui.openSelect("settings.speechLanguage.label");
+    },
+  },
   {
     id: "settings-shortcut-capture",
     steps: async () => {

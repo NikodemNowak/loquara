@@ -839,3 +839,36 @@ test("empty microphone discovery offers scoped retry and retains system default"
   expect(await screen.findByRole("option", { name: "USB microphone" })).toBeVisible();
   expect(listInputDevices).toHaveBeenCalledTimes(2);
 });
+
+test("język mowy wybiera się niezależnie od języka interfejsu", async () => {
+  const adapter = adapterStub();
+  const updateSettings = vi.fn(adapter.updateSettings);
+  renderWithI18n(
+    <SettingsPage
+      adapter={{ ...adapter, updateSettings }}
+      initialSettings={settings}
+      onToast={() => undefined}
+    />,
+  );
+  const picker = screen.getByRole("combobox", { name: "Język mowy" });
+  expect(picker).toHaveTextContent("polski");
+
+  await userEvent.click(picker);
+  expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual([
+    "Wykrywaj automatycznie",
+    "angielski",
+    "niemiecki",
+    "polski",
+  ]);
+  await userEvent.click(screen.getByRole("option", { name: "niemiecki" }));
+  expect(updateSettings).toHaveBeenLastCalledWith(
+    expect.objectContaining({ speechLanguage: "de", language: "system" }),
+  );
+
+  await userEvent.click(picker);
+  await userEvent.click(await screen.findByRole("option", { name: "Wykrywaj automatycznie" }));
+  expect(updateSettings).toHaveBeenLastCalledWith(
+    expect.objectContaining({ speechLanguage: "auto" }),
+  );
+  expect(await screen.findByText(/Model rozpoznaje język każdego nagrania/)).toBeVisible();
+});

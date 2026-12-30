@@ -43,6 +43,8 @@ export interface AppSettings {
   /** Per-engine preview preference. Absent keys retain legacy defaults. */
   realtimeByEngine?: Record<string, boolean>;
   language: LanguageChoice;
+  /** A code from the model's list, or "auto" to let the model detect it. */
+  speechLanguage?: string | null;
   modelKeepAliveSecs: number;
   pasteMode: PasteMode;
   /** Background music/video while recording; calls are never touched. */
@@ -95,7 +97,8 @@ export interface ModelDescriptor {
   display: string;
   minVramGb: number;
   minRamGb: number;
-  languages: string;
+  /** ISO codes of the languages the model transcribes. */
+  languages: string[];
   estimatedSizeBytes: number;
   status: ModelStatus["state"];
   installedSizeBytes: number | null;
