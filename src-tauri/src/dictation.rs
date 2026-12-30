@@ -868,11 +868,13 @@ pub struct SettingsUpdateResult {
     pub warning: Option<String>,
 }
 
+type CachedDevices = (Instant, Vec<InputDeviceInfo>);
+
 #[derive(Clone)]
 pub struct AppState {
     pub machine: Arc<Mutex<CoordinatorMachine>>,
     pub audio: Arc<AudioRecorder>,
-    cached_devices: Arc<Mutex<Option<(Instant, Vec<InputDeviceInfo>)>>>,
+    cached_devices: Arc<Mutex<Option<CachedDevices>>>,
     pub storage: Arc<Storage>,
     pub engine: Arc<Engine>,
     /// When the engine last finished work, so a keep-alive watchdog can unload

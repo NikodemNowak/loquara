@@ -1180,10 +1180,12 @@ mod tests {
 
     #[test]
     fn resampling_a_long_take_uses_bounded_chunks() {
-        assert!(
-            RESAMPLE_INPUT_CHUNK <= 8_192,
-            "a chunk the size of the whole file is what crashed 7-minute retries"
-        );
+        const {
+            assert!(
+                RESAMPLE_INPUT_CHUNK <= 8_192,
+                "a chunk the size of the whole file is what crashed 7-minute retries"
+            );
+        }
         // Ten seconds at 48 kHz is longer than one chunk, so this actually
         // walks the loop instead of treating the file as a single buffer.
         let ten_seconds = vec![0.0_f32; 48_000 * 10];

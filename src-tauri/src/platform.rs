@@ -1049,7 +1049,7 @@ pub enum TerminalPasteType {
 }
 
 #[cfg(windows)]
-pub fn detect_terminal_paste_type(hwnd: windows_sys::Win32::Foundation::HWND) -> TerminalPasteType {
+fn detect_terminal_paste_type(hwnd: windows_sys::Win32::Foundation::HWND) -> TerminalPasteType {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetClassNameW, GetWindowTextW, GetWindowThreadProcessId,
     };
