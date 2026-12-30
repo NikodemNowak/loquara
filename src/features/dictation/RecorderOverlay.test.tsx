@@ -1,7 +1,6 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, test, vi } from "bun:test";
 import { clampOverlayPosition, overlayWindowSize, RecorderOverlay } from "./RecorderOverlay";
-import { createBrowserAdapter } from "../../lib/tauri";
 import { translate as t } from "../../lib/i18n/lang";
 import { adapterStub, settings } from "../../test/fixtures";
 import { renderWithI18n } from "../../test/renderWithI18n";
@@ -228,20 +227,6 @@ describe("initialization and event ownership", () => {
     view.unmount(); resolve(dispose);
     await waitFor(() => expect(dispose).toHaveBeenCalledOnce());
   });
-});
-
-test.each(["copied", "pasteRequested", "cancelled", "deliveryerror"])("DEV %s fixture exercises idle notice consumer", async (kind) => {
-  const previous = window.location.href;
-  try {
-    window.history.replaceState({}, "", `/?demoState=${kind}`);
-    const adapter = createBrowserAdapter();
-    renderWithI18n(<RecorderOverlay adapter={adapter} />);
-    const current = await adapter.getAppSnapshot();
-    expect(current.dictation.status).toBe("idle");
-    expect(current.overlayNotice).toBeTruthy();
-    await act(async () => { await Promise.resolve(); });
-    expect(document.querySelector("main")).toHaveStyle({ width: "136px", height: "36px" });
-  } finally { window.history.replaceState({}, "", previous); }
 });
 
 test("physical geometry clamps negative-coordinate monitor", () => {

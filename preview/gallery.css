@@ -1,0 +1,39 @@
+body {
+  margin: 0;
+  font:
+    13px/1.4 "Segoe UI",
+    system-ui,
+    sans-serif;
+}
+.gallery {
+  display: grid;
+  grid-template-columns: 250px 1fr;
+  height: 100vh;
+}
+.gallery nav {
+  overflow: auto;
+  padding: 12px;
+  border-right: 1px solid #ccc;
+}
+.gallery nav button {
+  display: block;
+  width: 100%;
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.gallery nav button[aria-current] {
+  background: #dde6f5;
+}
+.gallery main {
+  overflow: auto;
+  padding: 12px;
+}
+.gallery iframe {
+  display: block;
+  margin-top: 12px;
+  border: 1px solid #ccc;
+}

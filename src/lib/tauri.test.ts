@@ -112,27 +112,3 @@ test("browser settings save coerces legacy expanded overlay to compact", async (
   expect(await adapter.getAppSnapshot()).toMatchObject({ settings: { overlaySize: "mini", autoPaste: false } });
 });
 
-
-test.each(["pasting", "initerror", "deliveryerror"])("DEV fixture %s follows the real adapter contract", async (state) => {
-  const previousUrl = window.location.href;
-  vi.useFakeTimers();
-  try {
-    window.history.replaceState({}, "", `/?demoState=${state}&demoSize=large`);
-    const adapter = createBrowserAdapter();
-    if (state === "initerror") {
-      await expect(adapter.getAppSnapshot()).rejects.toThrow();
-    } else if (state === "pasting") {
-      expect(await adapter.getAppSnapshot()).toMatchObject({ dictation: { status: "pasting", recordingId: "synthetic-preview" }, settings: { overlaySize: "large" } });
-    } else {
-      expect(await adapter.getAppSnapshot()).toMatchObject({ dictation: { status: "idle" }, overlayNotice: { kind: "deliveryFailed" } });
-      const listener = vi.fn();
-      const dispose = await adapter.onError(listener);
-      vi.advanceTimersByTime(50);
-      expect(listener).not.toHaveBeenCalled();
-      dispose();
-    }
-  } finally {
-    window.history.replaceState({}, "", previousUrl);
-    vi.useRealTimers();
-  }
-});

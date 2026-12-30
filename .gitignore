@@ -20,3 +20,6 @@ src-tauri/gen/
 
 # transcribe.cpp runtime libraries staged by build.rs
 src-tauri/transcribe-libs/
+
+# Pictures of every preview scene (bun run screenshots)
+/screenshots/

@@ -4,8 +4,10 @@ import type {
   InputDeviceInfo,
   InputDevicesChanged,
   ModelDescriptor,
+  HardwareInfo,
   Recording,
   VocabularyEntry,
+  VocabularySuggestion,
 } from "./types";
 import { realtimeEnabled } from "./types";
 import { microphoneChoices, microphonePreferences, resolveMicrophone } from "./microphones";
@@ -14,7 +16,7 @@ import type { AppAdapter } from "./tauri";
 
 type Listener<T> = (payload: T) => void;
 
-const DEMO_MODELS: ModelDescriptor[] = [
+export const DEMO_MODELS: ModelDescriptor[] = [
   { key: "cohere-2b", id: "CohereLabs/cohere-transcribe-2.0 (Q8_0)", provider: "Cohere", source: "local", revision: "", display: "Cohere Transcribe 2", minVramGb: 4, minRamGb: 4, languages: "14 języków", estimatedSizeBytes: 2_352_361_856, status: "ready", installedSizeBytes: 2_352_361_856, message: null, tier: "accurate", recommended: true },
   { key: "cohere-nano", id: "CohereLabs/cohere-transcribe-2.0-nano (Q8_0)", provider: "Cohere", source: "local", revision: "", display: "Cohere Transcribe 2 Nano", minVramGb: 0, minRamGb: 2, languages: "14 języków", estimatedSizeBytes: 527_797_280, status: "not_installed", installedSizeBytes: null, message: null, tier: "fast", recommended: false },
 ];
@@ -75,27 +77,50 @@ const demoHistory = (): Recording[] => [
   error: status === "failed" ? "Nie udało się uruchomić modelu." : null,
 }));
 
-export function createBrowserAdapter(): AppAdapter {
-  let settings = { ...initialSettings };
-  const devices: InputDeviceInfo[] = [
-    { id: "default", name: "Mikrofon (domyślny)", isDefault: true, available: true },
-    { id: "studio", name: "Mikrofon USB", isDefault: false, available: true },
-  ];
+const demoDevices: InputDeviceInfo[] = [
+  { id: "default", name: "Mikrofon (domyślny)", isDefault: true, available: true },
+  { id: "studio", name: "Mikrofon USB", isDefault: false, available: true },
+];
+
+const demoVocabulary: VocabularyEntry[] = [
+  { id: 1, term: "Cohere", aliases: ["koher"] },
+  { id: 2, term: "Loquara", aliases: [] },
+  { id: 3, term: "Claude Code", aliases: [] },
+];
+
+const demoHardware: HardwareInfo = {
+  gpu: { name: "NVIDIA GeForce RTX 5080", memoryGb: 16, dedicated: true },
+  cpuThreads: 24,
+  recommendedModel: "cohere-2b",
+};
+
+/** Starting data for the demo adapter; whatever is left out uses the defaults above. */
+export interface DemoSeed {
+  settings?: Partial<AppSettings>;
+  snapshot?: Partial<AppSnapshot>;
+  history?: Recording[];
+  vocabulary?: VocabularyEntry[];
+  suggestions?: VocabularySuggestion[];
+  devices?: InputDeviceInfo[];
+  models?: ModelDescriptor[];
+  hardware?: HardwareInfo;
+}
+
+export function createBrowserAdapter(seed: DemoSeed = {}): AppAdapter {
+  let settings = { ...initialSettings, ...seed.settings };
+  const devices = seed.devices ?? demoDevices;
+  const models = seed.models ?? DEMO_MODELS;
   settings.microphones = microphonePreferences(settings, devices);
   const deviceListeners = new Set<Listener<InputDevicesChanged>>();
   let deviceGeneration = 0;
   const modelSummary = () => {
-    const model = DEMO_MODELS.find((item) => item.key === settings.model) ?? DEMO_MODELS[0];
+    const model = models.find((item) => item.key === settings.model) ?? models[0];
     return { key: model.key, display: model.display, provider: model.provider,
       installed: model.status === "ready", totalBytes: model.estimatedSizeBytes };
   };
-  let snapshot: AppSnapshot = { dictation: { status: "idle" }, settings, modelLoading: false, model: modelSummary(), liveTranscript: null };
-  let history = demoHistory();
-  let vocabulary: VocabularyEntry[] = [
-    { id: 1, term: "Cohere", aliases: ["koher"] },
-    { id: 2, term: "Loquara", aliases: [] },
-    { id: 3, term: "Claude Code", aliases: [] },
-  ];
+  let snapshot: AppSnapshot = { dictation: { status: "idle" }, settings, modelLoading: false, model: modelSummary(), liveTranscript: null, ...seed.snapshot };
+  let history = seed.history ?? demoHistory();
+  let vocabulary = seed.vocabulary ?? demoVocabulary;
   const stateListeners = new Set<Listener<AppSnapshot>>();
   const levelListeners = new Set<Listener<number>>();
   const emit = () => stateListeners.forEach((listener) => listener(snapshot));
@@ -112,31 +137,8 @@ export function createBrowserAdapter(): AppAdapter {
     emit();
     return snapshot;
   };
-  // Bounded, explicitly synthetic layout fixtures exist only in Vite development.
-  const params = new URLSearchParams(window.location.search);
-  const demoState = !import.meta.env?.PROD ? params.get("demoState") : null;
-  if (demoState && ["recording", "draft", "processing", "fallback", "failed", "cancelling", "pasting", "deliveryerror"].includes(demoState)) {
-    settings = { ...settings, overlaySize: params.get("demoSize") === "large" ? "large" : "mini" };
-    const take = { recordingId: "synthetic-preview", audioPath: "synthetic-preview.wav" };
-    snapshot = { ...snapshot, settings, recordingStartedAt: Date.now() - 12_000,
-      dictation: demoState === "failed" ? { status: "failed", recovery: take, error: translate("demo.previewError") }
-        : demoState === "pasting" ? { status: "pasting", transcript: translate("demo.previewText"), ...take }
-        : { status: demoState === "processing" ? "processing" : demoState === "cancelling" ? "cancelling" : "recording", ...take },
-      liveTranscript: demoState === "draft" || demoState === "processing" || demoState === "fallback" ? { recordingId: take.recordingId,
-        text: demoState === "fallback" ? "" : translate("demo.previewText"), revision: 2,
-        status: demoState === "processing" ? "finalizing" : demoState === "fallback" ? "fallback" : "draft" } : null };
-  }
-  if (demoState && ["copied", "pasteRequested", "cancelled", "deliveryerror"].includes(demoState)) {
-    snapshot = { ...snapshot, dictation: { status: "idle" }, liveTranscript: null,
-      overlayNotice: { key: "synthetic-notice", generation, recordingId: "synthetic-preview",
-        kind: demoState === "deliveryerror" ? "deliveryFailed" : demoState as "copied" | "pasteRequested" | "cancelled",
-        detail: demoState === "deliveryerror" ? translate("demo.previewError") : null } };
-  }
   return {
-    getAppSnapshot: async () => {
-      if (demoState === "initerror") throw new Error(translate("demo.previewError"));
-      return snapshot;
-    },
+    getAppSnapshot: async () => snapshot,
     listInputDevices: async () => microphoneChoices(microphonePreferences(settings, devices), devices),
     onInputDevicesChanged: async (listener) => { deviceListeners.add(listener); return () => deviceListeners.delete(listener); },
     startRecording: async () => {
@@ -237,19 +239,17 @@ export function createBrowserAdapter(): AppAdapter {
       return before !== vocabulary.length;
     },
     vocabularySuggestions: async () => {
+      if (seed.suggestions) return seed.suggestions;
       const term = vocabulary.find((item) => item.term === "Loquara" && !item.aliases.includes("lokwara"));
       return term ? [{ termId: term.id, term: term.term, heard: "lokwara", count: 3, example: "…wklej to do lokwara i sprawdź…" }] : [];
     },
     getSettings: async () => settings,
-    getModelStatus: async () => ({
-      state: "ready",
-      model: "Cohere Transcribe 2",
-      revision: "",
-      device: null,
-      message: null,
-    }),
-    listModels: async () => DEMO_MODELS,
-    getHardware: async () => ({ gpu: { name: "NVIDIA GeForce RTX 5080", memoryGb: 16, dedicated: true }, cpuThreads: 24, recommendedModel: "cohere-2b" }),
+    getModelStatus: async () => {
+      const { display, installed } = modelSummary();
+      return { state: installed ? "ready" : "not_installed", model: display, revision: "", device: null, message: null };
+    },
+    listModels: async () => models,
+    getHardware: async () => seed.hardware ?? demoHardware,
     downloadModel: async () => undefined,
     cancelDownload: async () => undefined,
     deleteModel: async () => undefined,
@@ -273,10 +273,6 @@ export function createBrowserAdapter(): AppAdapter {
       return () => levelListeners.delete(listener);
     },
     onModelProgress: async () => () => undefined,
-    onError: async (listener) => {
-      if (demoState !== "drafterror") return () => undefined;
-      const timer = window.setTimeout(() => listener(translate("demo.previewError")), 50);
-      return () => window.clearTimeout(timer);
-    },
+    onError: async () => () => undefined,
   };
 }

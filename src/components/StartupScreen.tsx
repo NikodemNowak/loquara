@@ -8,11 +8,6 @@ const prefersReducedMotion = () =>
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function StartupScreen({ loading, children }: { loading: boolean; children: ReactNode }) {
-  // A synthetic development fixture for capture; removed from production builds.
-  loading =
-    loading ||
-    (import.meta.env.DEV &&
-      new URLSearchParams(window.location.search).get("demoStartup") === "loading");
   const { t } = useI18n();
   const [reducedMotion, setReducedMotion] = useState(prefersReducedMotion);
   const [slow, setSlow] = useState(false);
