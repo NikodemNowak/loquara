@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { aboveRoom, mixColour, resampleEnvelope, trackRoom } from "./waveform";
+import { aboveRoom, mixColour, resampleEnvelope, resamplePeaks, trackRoom } from "./waveform";
 
 /** Feeds a level in for `frames` and returns where the room settles. */
 function settle(level: number, frames: number, floor = 0) {
@@ -63,5 +63,17 @@ describe("obwiednia mowy", () => {
 
   test("pusta historia zostaje ciszÄ…, a nie zgadywankÄ…", () => {
     expect(resampleEnvelope([], 4)).toEqual([0, 0, 0, 0]);
+  });
+});
+
+describe("zapisana fala", () => {
+  test("s³upek bierze najg³oœniejszy fragment, który obejmuje", () => {
+    expect(resamplePeaks([10, 200, 30, 40], 2)).toEqual([200, 40]);
+  });
+
+  test("ma zawsze tyle s³upków, ile siê mieœci", () => {
+    expect(resamplePeaks([10, 200], 4)).toEqual([10, 10, 200, 200]);
+    expect(resamplePeaks([], 3)).toEqual([0, 0, 0]);
+    expect(resamplePeaks([1, 2], 0)).toEqual([]);
   });
 });
