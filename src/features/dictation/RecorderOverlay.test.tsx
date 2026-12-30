@@ -157,6 +157,25 @@ describe("fixed compact pill", () => {
     fireEvent.click(screen.getByRole("button", { name: t("overlay.dismiss") }));
     expect(dismissOverlayNotice).toHaveBeenCalledWith("start", 3);
   });
+  test.each([
+    [null, "overlay.noSpeechDetail"],
+    ["quiet", "overlay.mic.quietDetail"],
+  ] as const)("a take without speech says so (level: %s)", async (micLevel, detail) => {
+    const current = snapshotFor({ status: "idle" });
+    current.overlayNotice = {
+      key: "silent",
+      generation: 1,
+      recordingId: "take",
+      kind: "noSpeech",
+      micLevel,
+    };
+    renderWithI18n(
+      <RecorderOverlay adapter={adapterStub({ getAppSnapshot: async () => current })} />,
+    );
+    expect(await screen.findByRole("status", { name: t(detail) })).toHaveTextContent(
+      t("overlay.noSpeech"),
+    );
+  });
   test("draft clipboard error preserves meter and transport", async () => {
     const view = overlay({ status: "recording", ...take });
     await screen.findByLabelText(t("overlay.micLevel"));

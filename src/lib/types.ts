@@ -171,7 +171,7 @@ export interface OverlayNotice {
   key: string;
   generation: number;
   recordingId: string;
-  kind: "pasteRequested" | "copied" | "cancelled" | "deliveryFailed" | "startFailed";
+  kind: "pasteRequested" | "copied" | "noSpeech" | "cancelled" | "deliveryFailed" | "startFailed";
   expiresAt?: number | null;
   detail?: string | null;
   /** A delivered take whose microphone input was distorted or near silent. */

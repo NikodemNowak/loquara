@@ -9,18 +9,19 @@ import { DictatePage } from "./DictatePage";
 
 function renderState(state: DictationState, overrides = {}) {
   const onToast = vi.fn();
+  const onSnapshot = vi.fn();
   const adapter = adapterStub(overrides);
   const view = renderWithI18n(
     <DictatePage
       adapter={adapter}
       snapshot={{ dictation: state, settings, modelLoading: false }}
       recordings={[]}
-      onSnapshot={() => undefined}
+      onSnapshot={onSnapshot}
       onHistory={() => undefined}
       onToast={onToast}
     />,
   );
-  return { adapter, onToast, ...view };
+  return { adapter, onSnapshot, onToast, ...view };
 }
 
 describe("ekran Dyktuj", () => {
@@ -546,6 +547,22 @@ describe("ekran Dyktuj", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Spróbuj ponownie" }));
     expect(retryTranscription).toHaveBeenCalledWith("failed");
+  });
+
+  test("błąd dyktowania można zamknąć w oknie", async () => {
+    const idle: AppSnapshot = { settings, modelLoading: false, dictation: { status: "idle" } };
+    const cancelRecording = vi.fn(async () => idle);
+    const { onSnapshot } = renderState(
+      {
+        status: "failed",
+        error: "[no_microphone] none",
+        recovery: { recordingId: "failed", audioPath: "f.wav" },
+      },
+      { cancelRecording },
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Zamknij błąd" }));
+    expect(cancelRecording).toHaveBeenCalledTimes(1);
+    expect(onSnapshot).toHaveBeenCalledWith(idle);
   });
 
   test("pokazuje błąd komendy i przywraca przycisk", async () => {

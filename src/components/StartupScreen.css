@@ -36,7 +36,10 @@
   color: var(--muted, #ababab);
   font-size: 12px;
 }
-.startup-screen__action button {
+.startup-screen__action .error-note {
+  margin-bottom: 14px;
+}
+.startup-screen__action > button {
   background: transparent;
   border: 1px solid var(--border, #333333);
   color: var(--muted, #ababab);

@@ -510,6 +510,7 @@ const overlayScenes: Omit<Scene, "window">[] = [
   },
   { id: "pasted", ...overlayNotice("pasteRequested") },
   { id: "copied", ...overlayNotice("copied") },
+  { id: "no-speech", ...overlayNotice("noSpeech") },
   { id: "microphone-too-loud", ...overlayNotice("pasteRequested", { micLevel: "clipping" }) },
   { id: "microphone-too-quiet", ...overlayNotice("copied", { micLevel: "quiet" }) },
   { id: "cancelled", ...overlayNotice("cancelled") },

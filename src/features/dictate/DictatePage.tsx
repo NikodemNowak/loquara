@@ -432,6 +432,16 @@ export function DictatePage({
               {t("studio.cancel")}
             </button>
           )}
+          {status === "failed" && (
+            <button
+              className="text-button studio-cancel"
+              disabled={busy}
+              onClick={() => void cancel()}
+            >
+              <X size={14} />
+              {t("overlay.failed.dismiss")}
+            </button>
+          )}
           {readout.action && !setup && (
             <button
               className={status === "idle" ? "shortcut-action" : "primary-button"}

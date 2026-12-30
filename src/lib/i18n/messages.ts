@@ -40,6 +40,9 @@ export const plMessages = {
     "Prawie nic nie było słychać. Sprawdź, czy mówisz do właściwego mikrofonu i czy nie jest wyciszony.",
   "overlay.pasteRequestedDetail": "Transkrypcja gotowa. Wysłano żądanie wklejenia.",
   "overlay.copied": "W schowku",
+  "overlay.noSpeech": "Brak mowy",
+  "overlay.noSpeechDetail":
+    "W nagraniu nie rozpoznano mowy. Sprawdź, czy wybrany jest właściwy mikrofon.",
   "overlay.cancelled": "Anulowano",
   "overlay.deliveryFailed": "Nie wklejono",
   "overlay.openDetails": "Otwórz szczegóły w głównym oknie",
@@ -113,6 +116,7 @@ export const plMessages = {
   "startup.starting": "Przygotowuję aplikację…",
   "startup.slow": "Uruchamianie trwa dłużej niż zwykle.",
   "startup.retry": "Spróbuj ponownie",
+  "startup.failed": "Nie udało się uruchomić aplikacji",
   "studio.waitingLive": "Mów dalej. Czekamy na pierwsze słowa.",
   "studio.afterStop": "Tekst pojawi się po zatrzymaniu nagrania.",
   "studio.connecting": "Łączenie z podglądem na żywo…",
@@ -158,7 +162,6 @@ export const plMessages = {
   "win.close": "Zamknij",
 
   "useAppModel.loadHistoryError": "Nie udało się wczytać historii: {error}",
-  "useAppModel.initError": "Nie udało się uruchomić widoku: {error}",
   "useAppModel.startupWarning": "Problem przy uruchamianiu: {error}",
 
   "errors.noRoot": "Nie znaleziono elementu głównego aplikacji.",
@@ -312,7 +315,8 @@ export const plMessages = {
   "history.transcript.savedOne": "Dodano 1 wpis do słownika.",
   "history.transcript.savedMany": "Dodano do słownika: {count}.",
   "history.transcript.missing": "Brak transkrypcji",
-  "history.transcript.emptyHint": "Transkrypcja jest pusta. Możesz uruchomić ją ponownie.",
+  "history.transcript.emptyHint":
+    "W tym nagraniu nie rozpoznano mowy. Odsłuchaj je, a jeśli słychać głos, uruchom transkrypcję ponownie. Jeśli go nie słychać, sprawdź mikrofon w Ustawieniach.",
   "history.action.copying": "Kopiuję…",
   "history.action.copy": "Kopiuj",
   "history.action.paste": "Wklej",
@@ -508,6 +512,9 @@ export const messages: {
       "Almost nothing was heard. Check that you are using the right microphone and that it is not muted.",
     "overlay.pasteRequestedDetail": "Transcript ready. A paste request was sent.",
     "overlay.copied": "Copied",
+    "overlay.noSpeech": "No speech",
+    "overlay.noSpeechDetail":
+      "No speech was recognised. Check that the right microphone is chosen.",
     "overlay.cancelled": "Cancelled",
     "overlay.deliveryFailed": "Not pasted",
     "overlay.openDetails": "Open details in the main window",
@@ -581,6 +588,7 @@ export const messages: {
     "startup.starting": "Preparing your app…",
     "startup.slow": "Startup is taking longer than usual.",
     "startup.retry": "Try again",
+    "startup.failed": "The app could not be started",
     "studio.waitingLive": "Keep speaking. Waiting for the first words.",
     "studio.afterStop": "Your text appears after you stop recording.",
     "studio.connecting": "Connecting to live preview…",
@@ -626,7 +634,6 @@ export const messages: {
     "win.close": "Close",
 
     "useAppModel.loadHistoryError": "Failed to load history: {error}",
-    "useAppModel.initError": "Failed to start the view: {error}",
     "useAppModel.startupWarning": "Startup problem: {error}",
 
     "errors.noRoot": "Root application element not found.",
@@ -783,7 +790,8 @@ export const messages: {
     "history.transcript.savedOne": "Added 1 entry to the vocabulary.",
     "history.transcript.savedMany": "Added {count} entries to the vocabulary.",
     "history.transcript.missing": "No transcript",
-    "history.transcript.emptyHint": "The transcript is empty. You can run it again.",
+    "history.transcript.emptyHint":
+      "No speech was recognised in this recording. Play it back: if you can hear a voice, transcribe it again. If not, check the microphone in Settings.",
     "history.action.copying": "Copying…",
     "history.action.copy": "Copy",
     "history.action.paste": "Paste",

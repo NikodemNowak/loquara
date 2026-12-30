@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { currentMonitor, getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 
-import { Check, ErrorCircle, RotateCcw, Square, X } from "../../components/Icons";
+import { Check, ErrorCircle, Info, RotateCcw, Square, X } from "../../components/Icons";
 import type { AppAdapter } from "../../lib/tauri";
 import type { AppSnapshot, OverlaySize } from "../../lib/types";
 import "./RecorderOverlay.css";
@@ -454,6 +454,17 @@ export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
             <span className="overlay-label">
               {t(notice.micLevel === "clipping" ? "overlay.mic.clipping" : "overlay.mic.quiet")}
             </span>
+          </div>
+        );
+      }
+      if (notice.kind === "noSpeech") {
+        const detail = t(
+          notice.micLevel === "quiet" ? "overlay.mic.quietDetail" : "overlay.noSpeechDetail",
+        );
+        return (
+          <div className="overlay-main" role="status" aria-label={detail} title={detail}>
+            <Info size={15} />
+            <span className="overlay-label">{t("overlay.noSpeech")}</span>
           </div>
         );
       }

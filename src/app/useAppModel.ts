@@ -38,6 +38,8 @@ export function useAppModel(
   const [recent, setRecent] = useState<Recording[]>([]);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [startupError, setStartupError] = useState<unknown>();
+  const [startupAttempt, setStartupAttempt] = useState(0);
   const previousStatus = useRef(snapshot.dictation.status);
   const mounted = useRef(true);
   const historySeq = useRef(0);
@@ -47,6 +49,16 @@ export function useAppModel(
       mounted.current = false;
     };
   }, []);
+  const reportHistoryError = useCallback(
+    (error: unknown) => {
+      if (!mounted.current) return;
+      onError(
+        translate("useAppModel.loadHistoryError", { error: normalizeError(error) }),
+        errorDetail(error),
+      );
+    },
+    [onError],
+  );
   const refreshHistory = useCallback(async () => {
     const seq = ++historySeq.current;
     setHistoryRevision((revision) => revision + 1);
@@ -56,14 +68,10 @@ export function useAppModel(
         setRecent(next);
       }
     } catch (error) {
-      if (mounted.current) {
-        onError(
-          translate("useAppModel.loadHistoryError", { error: normalizeError(error) }),
-          errorDetail(error),
-        );
-      }
+      reportHistoryError(error);
     }
-  }, [adapter, onError]);
+  }, [adapter, reportHistoryError]);
+  const retryStartup = useCallback(() => setStartupAttempt((attempt) => attempt + 1), []);
   useEffect(() => {
     let active = true;
     let stateEventSeen = false;
@@ -72,8 +80,14 @@ export function useAppModel(
       if (active) unlisteners.push(unlisten);
       else unlisten();
     };
+    setLoading(true);
+    setStartupError(undefined);
     const initHistorySeq = ++historySeq.current;
-    Promise.all([adapter.getAppSnapshot(), adapter.listHistory(RECENT_QUERY)])
+    const recentNotes = adapter.listHistory(RECENT_QUERY).catch((error) => {
+      if (active) reportHistoryError(error);
+      return [];
+    });
+    Promise.all([adapter.getAppSnapshot(), recentNotes])
       .then(([nextSnapshot, nextRecent]) => {
         if (!active) return;
         if (!stateEventSeen) {
@@ -89,13 +103,7 @@ export function useAppModel(
           setRecent(nextRecent);
         }
       })
-      .catch((error) => {
-        if (active)
-          onError(
-            translate("useAppModel.initError", { error: normalizeError(error) }),
-            errorDetail(error),
-          );
-      })
+      .catch((error) => active && setStartupError(error ?? ""))
       .finally(() => active && setLoading(false));
     adapter
       .onState((next) => {
@@ -116,6 +124,15 @@ export function useAppModel(
       active = false;
       unlisteners.forEach((unlisten) => unlisten());
     };
-  }, [adapter, onError, refreshHistory]);
-  return { snapshot, setSnapshot, recent, historyRevision, refreshHistory, loading };
+  }, [adapter, onError, refreshHistory, reportHistoryError, startupAttempt]);
+  return {
+    snapshot,
+    setSnapshot,
+    recent,
+    historyRevision,
+    refreshHistory,
+    loading,
+    startupError,
+    retryStartup,
+  };
 }

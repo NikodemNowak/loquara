@@ -105,9 +105,7 @@ describe("historia", () => {
     await renderPage({ retryTranscription }, { items: [emptyCompleted] });
 
     expect(screen.getByRole("button", { name: /Brak transkrypcji/ })).toBeVisible();
-    expect(
-      screen.getByText("Transkrypcja jest pusta. Możesz uruchomić ją ponownie."),
-    ).toBeVisible();
+    expect(screen.getByText(/^W tym nagraniu nie rozpoznano mowy/)).toBeVisible();
 
     await userEvent.click(screen.getByRole("button", { name: "Ponów" }));
     expect(retryTranscription).toHaveBeenCalledWith("complete-empty");

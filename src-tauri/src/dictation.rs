@@ -695,7 +695,7 @@ pub fn cleanup_retention(state: &AppState) -> Result<usize, String> {
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub enum OverlayNoticeKind { PasteRequested, Copied, Cancelled, DeliveryFailed, StartFailed }
+pub enum OverlayNoticeKind { PasteRequested, Copied, NoSpeech, Cancelled, DeliveryFailed, StartFailed }
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2310,12 +2310,15 @@ fn complete_take(state: &AppState, take: &FrozenTake, audio_path: &Path, result:
         profile: crate::textops::profile_for(&take.settings.app_profiles, app.as_deref()),
     });
     let transcript = polished.text;
+    let no_speech = transcript.trim().is_empty();
     let mut delivery = Ok(());
     complete_transcription_durably(&state.machine, state.storage.as_ref(), DurableTranscript {
         recording_id: &take.recording_id, audio_path: &audio_path.to_string_lossy(), transcript: &transcript,
         model: &result.model, duration_ms: None,
     }, || {
-        delivery = if take.settings.auto_paste && !transcript.trim().is_empty() {
+        delivery = if no_speech {
+            Ok(())
+        } else if take.settings.auto_paste {
             match &release {
                 Ok(()) => {
                     if let Ok(mut until) = state.suppress_shortcut_until.lock() { *until = Some(Instant::now() + Duration::from_secs(2)); }
@@ -2338,7 +2341,8 @@ fn complete_take(state: &AppState, take: &FrozenTake, audio_path: &Path, result:
     if let Ok(mut live) = state.streaming.lock() && live.as_ref().is_some_and(|live| live.recording_id == take.recording_id) { live.take(); }
     let (kind, duration, detail) = match &delivery {
         Err(error) => (OverlayNoticeKind::DeliveryFailed, None, Some(error.to_string())),
-        Ok(()) if take.settings.auto_paste && !transcript.trim().is_empty() => (OverlayNoticeKind::PasteRequested, Some(1600), None),
+        Ok(()) if no_speech => (OverlayNoticeKind::NoSpeech, Some(5000), None),
+        Ok(()) if take.settings.auto_paste => (OverlayNoticeKind::PasteRequested, Some(1600), None),
         Ok(()) => (OverlayNoticeKind::Copied, Some(1600), None),
     };
     let mic_level = state.mic_levels.lock().ok().and_then(|mut levels| levels.remove(&take.recording_id));
@@ -5314,19 +5318,14 @@ mod buffered_delivery_tests {
         assert_eq!(target.pastes, 1); assert!(!target.clipboard.contains("wrong"));
     }
     #[test]
-    fn empty_final_clears_speculative_clipboard_and_never_pastes() {
-        let (_dir, state, take) = fixture(); let mut target = Target { clipboard: "speculation".into(), ..Default::default() };
-        complete_take(&state, &take, Path::new("take.wav"), &final_result(""), &mut target).unwrap();
-        assert_eq!(target.clipboard, ""); assert_eq!(target.pastes, 0);
-    }
-    #[test]
-    fn silent_final_stays_empty_and_never_pastes() {
+    fn silent_final_says_so_and_leaves_the_clipboard_alone() {
         for raw in ["", " \n\t "] {
             let (_dir, state, mut take) = fixture();
             take.vocabulary = vec![VocabularyEntry { id: 1, term: "NOTATKA".into(), aliases: vec![String::new()] }];
-            let mut target = Target { clipboard: "speculative words".into(), ..Default::default() };
+            let mut target = Target { clipboard: "copied earlier".into(), ..Default::default() };
             complete_take(&state, &take, Path::new("take.wav"), &final_result(raw), &mut target).unwrap();
-            assert_eq!(target.clipboard, ""); assert_eq!(target.pastes, 0);
+            assert_eq!(target.clipboard, "copied earlier"); assert_eq!(target.pastes, 0);
+            assert_eq!(state.snapshot().unwrap().overlay_notice.unwrap().kind, OverlayNoticeKind::NoSpeech);
             assert_eq!(state.storage.get_recording("take").unwrap().unwrap().text, Some(String::new()));
         }
     }
@@ -5500,6 +5499,7 @@ mod buffered_delivery_tests {
         assert!(!start_failure_is_reportable(&CoordinatorError::Busy.to_string()));
         assert!(!start_failure_is_reportable(&CoordinatorError::InvalidState.to_string()));
         assert_eq!(serde_json::to_value(OverlayNoticeKind::StartFailed).unwrap(), "startFailed");
+        assert_eq!(serde_json::to_value(OverlayNoticeKind::NoSpeech).unwrap(), "noSpeech");
     }
 
     #[test]

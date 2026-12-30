@@ -61,10 +61,17 @@ export function App({ adapter: adapterProp }: { adapter?: AppAdapter }) {
     (text: string, detail?: string) => toast(text, "error", detail),
     [toast],
   );
-  const { snapshot, setSnapshot, recent, historyRevision, refreshHistory, loading } = useAppModel(
-    adapter,
-    reportError,
-  );
+  const {
+    snapshot,
+    setSnapshot,
+    recent,
+    historyRevision,
+    refreshHistory,
+    loading,
+    startupError,
+    retryStartup,
+  } = useAppModel(adapter, reportError);
+  const started = !loading && startupError === undefined;
   // Name, maker and readiness all ride on the snapshot, which is broadcast on
   // every state change. Asking for them separately meant a query that missed
   // once — before the window was ready — left the panel insisting there was
@@ -141,11 +148,11 @@ export function App({ adapter: adapterProp }: { adapter?: AppAdapter }) {
     if (isTauriWindow()) void getCurrentWindow().setTheme("dark");
   }, []);
   useEffect(() => {
-    if (!loading && isTauriWindow()) {
+    if (started && isTauriWindow()) {
       const id = window.setTimeout(() => preloadViewData(adapter, snapshot.settings.model), 0);
       return () => window.clearTimeout(id);
     }
-  }, [adapter, loading, snapshot.settings.model]);
+  }, [adapter, started, snapshot.settings.model]);
   useEffect(() => {
     applyPreference(snapshot.settings.language);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -251,7 +258,7 @@ export function App({ adapter: adapterProp }: { adapter?: AppAdapter }) {
           </button>
         </div>
       </header>
-      <StartupScreen loading={loading}>
+      <StartupScreen loading={loading} error={startupError} onRetry={retryStartup}>
         <div className="app-body">
           <nav className="top-nav" aria-label={t("nav.rail")}>
             {navigation.map((id) => {

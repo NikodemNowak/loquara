@@ -179,6 +179,31 @@ describe("główna nawigacja", () => {
     expect(screen.getByText(/HotKey already registered/)).not.toBeVisible();
   });
 
+  test("po nieudanym starcie pokazuje błąd, a ponowienie otwiera aplikację", async () => {
+    const getAppSnapshot = vi
+      .fn()
+      .mockRejectedValueOnce("[storage_failed] database is locked")
+      .mockResolvedValue(snapshot);
+    renderApp(adapterStub({ getAppSnapshot }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Nie udało się odczytać");
+    expect(screen.queryByRole("navigation")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Spróbuj ponownie" }));
+    expect(await screen.findByRole("navigation")).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("niewczytana historia nie blokuje uruchomienia aplikacji", async () => {
+    renderApp(
+      adapterStub({
+        listHistory: async () => {
+          throw "[storage_failed] database is locked";
+        },
+      }),
+    );
+    expect(await screen.findByRole("navigation")).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent("Nie udało się wczytać historii");
+  });
+
   test("spóźnione zamknięcie powiadomienia nie nadpisuje nowego nagrania", async () => {
     const user = userEvent.setup();
     let emitState!: (value: AppSnapshot) => void;
