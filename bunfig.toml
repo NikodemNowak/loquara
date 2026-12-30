@@ -1,2 +1,9 @@
 [test]
 preload = ["./src/test/happydom.ts", "./src/test/setup.ts"]
+
+[fmt]
+printWidth = 100
+ignorePatterns = ["docs/**", "installer/**", "site/**", "src-tauri/**", "*.md"]
+
+[lint]
+ignorePatterns = ["installer/**", "src-tauri/**"]
