@@ -1,5 +1,6 @@
 pub mod models;
 pub mod engine;
+pub mod errors;
 pub mod hardware;
 pub mod worker;
 pub mod audio;
@@ -164,7 +165,7 @@ pub fn run() {
             // None of these is worth refusing to start over: the tray, history
             // and settings still work, and Settings can fix each of them.
             if let Err(error) = platform::sync_autostart(app.handle(), launch_on_login) {
-                state.add_startup_warning(format!("Launch on login could not be updated: {error}"));
+                state.add_startup_warning(format!("[autostart_failed] launch on login could not be updated: {error}"));
             }
             if let Err(error) = dictation::cleanup_retention(&state) {
                 eprintln!("Loquara startup: retention cleanup failed: {error}");
@@ -174,7 +175,7 @@ pub fn run() {
             dictation::warm_up_model(app.handle(), &state);
             dictation::spawn_model_keep_alive_watchdog(&state);
             if let Err(error) = platform::register_shortcuts(app.handle(), &shortcut) {
-                state.add_startup_warning(format!("The shortcut {shortcut} could not be registered: {error}. Choose another one in Settings."));
+                state.add_startup_warning(format!("[shortcut_not_registered shortcut=\"{shortcut}\"] {error}"));
             }
 
             let settings_guard = state
@@ -246,7 +247,7 @@ pub fn run() {
             #[cfg(windows)]
             match windows_microphones::spawn(app.handle().clone(), state.clone()) {
                 Ok(monitor) => { app.manage(monitor); }
-                Err(error) => { let _ = app.emit("dictation://persistence_error", format!("Microphone change notifications unavailable: {error}")); }
+                Err(error) => { let _ = app.emit("dictation://persistence_error", format!("[microphone_watch_failed] {error}")); }
             }
             // The window is configured hidden so a quiet start never flashes
             // it on screen. It is shown here, once the tray exists to bring it

@@ -53,11 +53,11 @@ describe("historia", () => {
     await user.type(screen.getByRole("searchbox"), "podsumowanie");
     expect(screen.getByRole("button", { name: /Przygotuj proszę/ })).toBeVisible();
     await waitFor(() =>
-      expect(screen.queryByText("Model chwilowo niedostępny")).not.toBeInTheDocument(),
+      expect(screen.queryByText(/Nie udało się wczytać modelu/)).not.toBeInTheDocument(),
     );
 
     await user.clear(screen.getByRole("searchbox"));
-    await user.click(await screen.findByRole("button", { name: /Model chwilowo niedostępny/ }));
+    await user.click(await screen.findByRole("button", { name: /Nie udało się wczytać modelu/ }));
     const inspector = screen.getByRole("complementary", { name: "Szczegóły nagrania" });
     await user.click(within(inspector).getByRole("button", { name: "Ponów" }));
     expect(retryTranscription).toHaveBeenCalledWith("failed-1");
@@ -169,7 +169,7 @@ describe("historia", () => {
     await renderPage(
       {
         pasteTranscript: async () => {
-          throw new Error("Schowek niedostępny");
+          throw "[paste_failed] target closed";
         },
       },
       { onToast },
@@ -179,7 +179,11 @@ describe("historia", () => {
     const inspector = screen.getByRole("complementary", { name: "Szczegóły nagrania" });
     await userEvent.click(within(inspector).getByRole("button", { name: "Wklej" }));
 
-    expect(onToast).toHaveBeenCalledWith(expect.stringContaining("Schowek niedostępny"), "error");
+    expect(onToast).toHaveBeenCalledWith(
+      expect.stringContaining("Nie udało się wkleić tekstu"),
+      "error",
+      "[paste_failed] target closed",
+    );
     expect(within(inspector).getByText("Przygotuj proszę podsumowanie spotkania.")).toBeVisible();
     expect(within(inspector).getByRole("button", { name: "Wklej" })).toBeEnabled();
   });
@@ -202,12 +206,13 @@ describe("historia", () => {
     await userEvent.click(screen.getByRole("button", { name: /Przygotuj proszę/ }));
     await userEvent.click(screen.getByRole("button", { name: "Kopiuj" }));
     expect(screen.getByRole("button", { name: "Kopiuję…" })).toBeDisabled();
-    rejectCopy({ error: { message: "Brak dostępu do schowka" } });
+    rejectCopy(new DOMException("Write permission denied.", "NotAllowedError"));
 
     expect(await screen.findByRole("button", { name: "Kopiuj" })).toBeEnabled();
     expect(onToast).toHaveBeenCalledWith(
-      expect.stringContaining("Brak dostępu do schowka"),
+      expect.stringContaining("Schowek jest zajęty lub niedostępny"),
       "error",
+      expect.stringContaining("Write permission denied."),
     );
     expect(writeText).toHaveBeenCalledWith("Przygotuj proszę podsumowanie spotkania.");
   });
@@ -221,9 +226,9 @@ describe("historia", () => {
       "aria-current",
       "true",
     );
-    expect(screen.getByRole("button", { name: /Model chwilowo niedostępny/ })).not.toHaveAttribute(
-      "aria-current",
-    );
+    expect(
+      screen.getByRole("button", { name: /Nie udało się wczytać modelu/ }),
+    ).not.toHaveAttribute("aria-current");
   });
 
   test("nie wczytuje audio przy montowaniu inspektora", async () => {
@@ -292,9 +297,9 @@ describe("historia", () => {
     fireEvent.change(box, { target: { value: "model" } });
     await waitFor(() => expect(answerSlow).toBeTypeOf("function"));
     fireEvent.change(box, { target: { value: "podsumowanie" } });
-    await waitFor(() => expect(screen.queryByText("Model chwilowo niedostępny")).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/Nie udało się wczytać modelu/)).toBeNull());
     await act(async () => answerSlow(historyPage(recordings, { search: "model" })));
-    expect(screen.queryByText("Model chwilowo niedostępny")).toBeNull();
+    expect(screen.queryByText(/Nie udało się wczytać modelu/)).toBeNull();
     expect(screen.getByRole("button", { name: /Przygotuj proszę/ })).toBeVisible();
   });
 
@@ -302,7 +307,7 @@ describe("historia", () => {
     let broken = true;
     await renderPage({
       listHistory: async (query) => {
-        if (broken) throw new Error("Baza zajęta");
+        if (broken) throw "[storage_failed] database is locked";
         return historyPage(recordings, query);
       },
     });
@@ -388,13 +393,15 @@ describe("historia", () => {
     test("po nieudanym zapisie zostają na ekranie i można ponowić", async () => {
       let broken = true;
       const saveTranscript = vi.fn(async () => {
-        if (broken) throw new Error("Dysk pełny");
+        if (broken) throw "[storage_failed] disk full";
       });
       const correctTranscript = vi.fn(async () => 0);
       await renderPage({ saveTranscript, correctTranscript }, { items });
 
       fireEvent.change(editor(), { target: { value: "Ważna poprawka" } });
-      expect(await screen.findByText("Nie zapisano poprawek: Dysk pełny")).toBeVisible();
+      expect(
+        await screen.findByText(/^Nie zapisano poprawek: Nie udało się odczytać lub zapisać/),
+      ).toBeVisible();
       expect(editor()).toHaveValue("Ważna poprawka");
 
       broken = false;

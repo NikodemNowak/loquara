@@ -15,8 +15,7 @@ import type {
   VocabularyEntry,
   VocabularySuggestion,
 } from "./types";
-import { normalizeError } from "./errors";
-import { translate } from "./i18n/lang";
+import { rawMessage } from "./errors";
 import { createBrowserAdapter } from "./browserAdapter";
 
 export { createBrowserAdapter };
@@ -70,13 +69,11 @@ export interface AppAdapter {
   onState(listener: Listener<AppSnapshot>): Promise<UnlistenFn>;
   onLevel(listener: Listener<number>): Promise<UnlistenFn>;
   onModelProgress(listener: Listener<ModelDownloadProgress>): Promise<UnlistenFn>;
+  /** Errors of work that nobody awaits, exactly as the backend reported them. */
   onError(listener: Listener<string>): Promise<UnlistenFn>;
 }
-export function platformErrorMessage(payload: unknown): string {
-  return normalizeError(payload, translate("errors.platform"));
-}
 function isStateNotManaged(error: unknown): boolean {
-  const message = normalizeError(error, "").toLowerCase();
+  const message = rawMessage(error).toLowerCase();
   return message.includes("state not managed") || message.includes("not managed for field");
 }
 async function invokeAfterStateReady<T>(
@@ -93,7 +90,7 @@ async function invokeAfterStateReady<T>(
       await new Promise((resolve) => window.setTimeout(resolve, 50));
     }
   }
-  throw lastError ?? new Error(translate("errors.stateInit"));
+  throw lastError;
 }
 const realAdapter: AppAdapter = {
   getAppSnapshot: () => invokeAfterStateReady("get_app_snapshot"),
@@ -144,11 +141,11 @@ const realAdapter: AppAdapter = {
   onModelProgress: (listener) =>
     listen<ModelDownloadProgress>("models://progress", (event) => listener(event.payload)),
   onError: async (listener) => {
-    const unlistenPaste = await listen<unknown>("dictation://paste_error", (event) =>
-      listener(platformErrorMessage(event.payload)),
+    const unlistenPaste = await listen<string>("dictation://paste_error", (event) =>
+      listener(event.payload),
     );
     const unlistenPersistence = await listen<string>("dictation://persistence_error", (event) =>
-      listener(platformErrorMessage(event.payload)),
+      listener(event.payload),
     );
     return () => {
       unlistenPaste();

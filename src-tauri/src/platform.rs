@@ -9,17 +9,17 @@ use thiserror::Error;
 #[derive(Debug, Error, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "code", content = "message", rename_all = "snake_case")]
 pub enum PlatformError {
-    #[error("invalid shortcut: {0}")]
+    #[error("{}", crate::errors::coded("shortcut_invalid", format_args!("invalid shortcut: {}", .0)))]
     InvalidShortcut(String),
-    #[error("shortcut registration failed: {0}")]
+    #[error("{}", crate::errors::coded("shortcut_unavailable", format_args!("shortcut registration failed: {}", .0)))]
     ShortcutRegistration(String),
-    #[error("clipboard write failed: {0}")]
+    #[error("{}", crate::errors::coded("clipboard_failed", format_args!("clipboard write failed: {}", .0)))]
     ClipboardWrite(String),
-    #[error("could not restore target focus: {0}")]
+    #[error("{}", crate::errors::coded("focus_failed", format_args!("could not restore target focus: {}", .0)))]
     FocusFailed(String),
-    #[error("paste injection failed: {0}")]
+    #[error("{}", crate::errors::coded("paste_failed", format_args!("paste injection failed: {}", .0)))]
     PasteFailed(String),
-    #[error("platform operation failed: {0}")]
+    #[error("{}", crate::errors::coded("system_failed", format_args!("platform operation failed: {}", .0)))]
     Other(String),
 }
 
@@ -172,7 +172,7 @@ fn key_down(key: i32) -> bool {
 /// Zero from GetAsyncKeyState is ambiguous on an inaccessible desktop. Check
 /// session and desktop before interpreting zero as a released physical key.
 fn input_desktop_available() -> Result<(), PlatformError> {
-    let unavailable = || PlatformError::PasteFailed("input desktop unavailable; final text is in the clipboard".into());
+    let unavailable = || PlatformError::PasteFailed("[delivery_desktop_unavailable] input desktop unavailable; final text is in the clipboard".into());
     #[cfg(windows)]
     unsafe {
         use windows_sys::Win32::System::RemoteDesktop::*;
@@ -209,10 +209,10 @@ fn input_desktop_available() -> Result<(), PlatformError> {
 pub fn wait_for_modifiers(windows: &mut impl WindowsApi, shortcut: Option<&Shortcut>, cancelled: impl Fn() -> bool, trigger_released: impl Fn() -> bool, timeout: std::time::Duration) -> Result<(), PlatformError> {
     let started = std::time::Instant::now();
     loop {
-        if cancelled() { return Err(PlatformError::PasteFailed("delivery cancelled".into())); }
+        if cancelled() { return Err(PlatformError::PasteFailed("[delivery_cancelled] delivery cancelled".into())); }
         if windows.paste_keys_released(shortcut)? && trigger_released() { return Ok(()); }
         if started.elapsed() >= timeout {
-            return Err(PlatformError::PasteFailed("modifier keys are still held; final text is in the clipboard".into()));
+            return Err(PlatformError::PasteFailed("[delivery_modifiers_held] modifier keys are still held; final text is in the clipboard".into()));
         }
         windows.pause_for_modifiers();
     }
@@ -251,7 +251,7 @@ pub trait WindowsApi {
 
 fn require_released_modifiers(windows: &mut impl WindowsApi, shortcut: Option<&Shortcut>) -> Result<(), PlatformError> {
     if windows.paste_keys_released(shortcut)? { Ok(()) }
-    else { Err(PlatformError::PasteFailed("modifier keys are still held; final text is in the clipboard".into())) }
+    else { Err(PlatformError::PasteFailed("[delivery_modifiers_held] modifier keys are still held; final text is in the clipboard".into())) }
 }
 
 pub fn copy_and_paste(
@@ -267,7 +267,7 @@ pub fn copy_and_paste_cancellable(
     windows: &mut impl WindowsApi, target: Option<WindowTarget>, text: &str, mode: PasteMode,
     shortcut: Option<&Shortcut>, cancelled: impl Fn() -> bool,
 ) -> Result<(), PlatformError> {
-    let check_cancel = || if cancelled() { Err(PlatformError::PasteFailed("delivery cancelled; final text is in the clipboard".into())) } else { Ok(()) };
+    let check_cancel = || if cancelled() { Err(PlatformError::PasteFailed("[delivery_cancelled] delivery cancelled; final text is in the clipboard".into())) } else { Ok(()) };
     check_cancel()?;
     windows.write_clipboard(text)?;
     if text.trim().is_empty() { return Ok(()); }
@@ -277,7 +277,7 @@ pub fn copy_and_paste_cancellable(
     // keep the target focused by using an overlay that never takes focus, so
     // there is nothing to restore and no id to require.
     #[cfg(windows)]
-    let target = target.ok_or_else(|| PlatformError::FocusFailed("target unavailable; final text is in the clipboard".into()))?;
+    let target = target.ok_or_else(|| PlatformError::FocusFailed("[delivery_target_unavailable] target unavailable; final text is in the clipboard".into()))?;
     require_released_modifiers(windows, shortcut)?;
     check_cancel()?;
     #[cfg(windows)]
@@ -994,7 +994,7 @@ fn explorer_argument(canonical: &std::path::Path, is_dir: bool) -> String {
 pub fn reveal_path(path: &std::path::Path) -> Result<(), PlatformError> {
     if !path.exists() {
         return Err(PlatformError::Other(format!(
-            "ścieżka nie istnieje: {}",
+            "[path_missing] path does not exist: {}",
             path.display()
         )));
     }
@@ -1461,7 +1461,7 @@ impl WindowsApi for SystemWindows {
             }
             if unsafe { IsWindow(hwnd) } == 0 {
                 return Err(PlatformError::FocusFailed(
-                    "target unavailable; final text is in the clipboard".into(),
+                    "[delivery_target_unavailable] target unavailable; final text is in the clipboard".into(),
                 ));
             }
 

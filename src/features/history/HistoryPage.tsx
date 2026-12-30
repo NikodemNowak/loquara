@@ -8,9 +8,10 @@ import { Waveform } from "../../components/Waveform";
 import { Select } from "../../components/Select";
 import type { AppAdapter } from "../../lib/tauri";
 import type { Recording, RecordingStatus } from "../../lib/types";
-import { ErrorNote, type ToastKind } from "../../components/Toast";
+import { ErrorNote, type ShowToast } from "../../components/Toast";
 import { useAsyncAction } from "../../lib/useAsyncAction";
 import { dateLocale, useI18n } from "../../lib/i18n";
+import { copyText } from "../../lib/clipboard";
 import { errorDetail, normalizeError } from "../../lib/errors";
 import { dayLabel, groupByDay } from "./days";
 import { transcriptDrafts, useTranscriptDraft } from "./transcriptDrafts";
@@ -33,7 +34,7 @@ export function HistoryPage({
   revision: number;
   initialSelectedId?: string;
   onChanged: () => Promise<void>;
-  onToast: (message: string, kind: ToastKind) => void;
+  onToast: ShowToast;
 }) {
   const { t, lang } = useI18n();
   const [search, setSearch] = useState("");
@@ -144,8 +145,7 @@ export function HistoryPage({
     run(
       "copy",
       async () => {
-        if (!navigator.clipboard?.writeText) throw new Error(t("history.error.clipboard"));
-        await navigator.clipboard.writeText(text);
+        await copyText(text);
       },
       "history.error.copy",
     );
@@ -427,9 +427,7 @@ export function HistoryPage({
                     disabled={busy}
                     onClick={() =>
                       void action("copyPath", async () => {
-                        if (!navigator.clipboard?.writeText)
-                          throw new Error(t("history.error.clipboard"));
-                        await navigator.clipboard.writeText(selected.audioPath ?? "");
+                        await copyText(selected.audioPath ?? "");
                         onToast(t("history.action.copyPathDone"), "success");
                       })
                     }

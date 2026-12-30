@@ -1,15 +1,13 @@
 import { useEffect } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
-import type { ToastKind } from "../components/Toast";
+import type { ShowToast } from "../components/Toast";
 import { transcriptDrafts, type TranscriptDrafts } from "../features/history/transcriptDrafts";
 import { errorDetail, normalizeError } from "../lib/errors";
 import { translate } from "../lib/i18n";
 import { isTauriWindow, type AppAdapter } from "../lib/tauri";
 
 const CLOSE_TIMEOUT_MS = 3000;
-
-type Toast = (message: string, kind: ToastKind, detail?: string) => void;
 
 /**
  * Decides whether the window may close. The first attempt is held back when an
@@ -32,7 +30,7 @@ export function closeGuard(drafts: Pick<TranscriptDrafts, "finishAll">) {
 export function useTranscriptSaving(
   adapter: AppAdapter,
   onSaved: () => Promise<void>,
-  onToast: Toast,
+  onToast: ShowToast,
 ) {
   useEffect(
     () =>

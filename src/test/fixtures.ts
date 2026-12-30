@@ -16,7 +16,7 @@ export const recordings: Recording[] = [
     model: "NVIDIA Parakeet 0.6B v3",
     audioPath: "C:\\Mow\\failed-1.wav",
     sourceApp: "Word",
-    error: "Model chwilowo niedostępny",
+    error: "[model_load_failed] onnxruntime error 7",
     peaks: [40, 180, 90, 220, 60],
   },
   {

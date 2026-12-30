@@ -127,7 +127,7 @@ export function AudioPlayer({
       else audio.pause();
     } catch (failure) {
       setPlaying(false);
-      setError(normalizeError(failure));
+      setError(normalizeError(`[player_failed] ${failure}`));
     }
   }, [url, load]);
 
@@ -195,9 +195,8 @@ export function AudioPlayer({
         }}
         onError={(event) => {
           setPlaying(false);
-          const mediaError = event.currentTarget.error;
           setError(
-            mediaError?.message || t("common.error.action", { error: "audio playback failed" }),
+            normalizeError(`[audio_unreadable] ${event.currentTarget.error?.message ?? ""}`),
           );
         }}
       />

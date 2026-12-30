@@ -92,7 +92,7 @@ pub fn spawn(app: tauri::AppHandle, state: AppState) -> Result<MicrophoneMonitor
                             let locale = state.settings.read().ok().map(|settings| crate::resolved_language(&settings).to_owned());
                             if let Some(locale) = locale { crate::rebuild_tray_menu(&app, &state, &locale); }
                         }
-                        Err(error) => { let _ = app.emit("dictation://persistence_error", format!("Cannot refresh microphones: {error}")); }
+                        Err(error) => { let _ = app.emit("dictation://persistence_error", format!("[microphone_watch_failed] cannot refresh microphones: {error}")); }
                     }
                 }
                 let result = enumerator.UnregisterEndpointNotificationCallback(&callback);

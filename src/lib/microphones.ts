@@ -45,7 +45,7 @@ export function resolveMicrophone(
   if (preferences.unresolvedLegacyName) {
     const matches = available.filter((device) => device.name === preferences.unresolvedLegacyName);
     const chosen = matches.length === 1 ? matches[0] : fallbackDefault();
-    if (!chosen) throw new Error("Microphone unavailable. Choose a microphone in Settings.");
+    if (!chosen) throw new Error("[microphone_unavailable] none of the microphones can be used");
     return chosen;
   }
   let chosen: InputDeviceInfo | undefined;
@@ -61,6 +61,6 @@ export function resolveMicrophone(
     }
     if (!chosen && preferences.allowSystemDefaultFallback) chosen = fallbackDefault();
   }
-  if (!chosen) throw new Error("Microphone unavailable. Choose a microphone in Settings.");
+  if (!chosen) throw new Error("[microphone_unavailable] none of the microphones can be used");
   return chosen;
 }

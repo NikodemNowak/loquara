@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "bun:test";
 
-import { createBrowserAdapter, platformErrorMessage } from "./tauri";
+import { createBrowserAdapter } from "./tauri";
 
 test("missing manual microphone falls back to system default while favorites require opt-in", async () => {
   const adapter = createBrowserAdapter();
@@ -64,15 +64,6 @@ describe("adapter demonstracyjny", () => {
     expect((await adapter.listVocabulary()).filter(({ term }) => term === "Claude")).toHaveLength(
       1,
     );
-  });
-
-  test("normalizuje obiektowy błąd platformy i zachowuje zgodność ze stringiem", () => {
-    expect(
-      platformErrorMessage({ code: "focus_failed", message: "Nie udało się przywrócić okna." }),
-    ).toBe("Nie udało się przywrócić okna.");
-    expect(platformErrorMessage("Starszy błąd")).toBe("Starszy błąd");
-    expect(platformErrorMessage({ error: { message: "Błąd schowka" } })).toBe("Błąd schowka");
-    expect(platformErrorMessage({ code: "unknown" })).toBe('{"code":"unknown"}');
   });
 
   test("demo raportuje prawdziwy kontrakt gotowego modelu", async () => {

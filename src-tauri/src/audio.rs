@@ -82,18 +82,18 @@ impl AudioSamples {
 #[derive(Debug, Error, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "code", content = "message", rename_all = "snake_case")]
 pub enum AudioError {
-    #[error("recording is already active")]
+    #[error("[recording_active] recording is already active")]
     AlreadyRecording,
-    #[error("recording is not active")]
+    #[error("[recording_inactive] recording is not active")]
     NotRecording,
-    #[error("no input device is available")]
+    #[error("[no_microphone] no input device is available")]
     NoInputDevice,
     /// Historical rows still store this Display string. Stop no longer fails
     /// with it — a full queue drops packets, then the take is finalized.
     #[allow(dead_code)]
-    #[error("audio input buffer overflowed")]
+    #[error("[audio_overflow] audio input buffer overflowed")]
     BufferOverflow,
-    #[error("audio I/O failed: {0}")]
+    #[error("{}", crate::errors::coded("audio_failed", format_args!("audio I/O failed: {}", .0)))]
     Io(String),
 }
 

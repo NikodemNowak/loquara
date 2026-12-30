@@ -135,10 +135,10 @@ export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
       })
       .catch(fail);
     void adapter
-      .onError((message) => {
+      .onError((error) => {
         if (!active || failed) return;
         // Draft clipboard errors are nonfatal; never replace the live meter.
-        setActionError(message);
+        setActionError(normalizeError(error));
       })
       .then((unlisten) => {
         if (!active || failed) unlisten();
@@ -381,15 +381,13 @@ export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
         </div>
       );
     if (state.status === "idle" && notice) {
+      const noticeText = notice.detail ? normalizeError(notice.detail) : undefined;
       if (notice.kind === "deliveryFailed")
         return (
           <div className="overlay-main overlay-main--interactive" role="alert">
             <div className="overlay-reading">
               <ErrorCircle size={15} className="overlay-failure-icon" />
-              <span
-                className="overlay-label overlay-label--error"
-                title={notice.detail ?? undefined}
-              >
+              <span className="overlay-label overlay-label--error" title={noticeText}>
                 {t("overlay.deliveryFailed")}
               </span>
             </div>
@@ -398,7 +396,7 @@ export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
                 className="overlay-text-button"
                 type="button"
                 aria-label={t("overlay.openDetails")}
-                title={notice.detail ?? t("overlay.openDetails")}
+                title={noticeText ?? t("overlay.openDetails")}
                 onClick={() =>
                   void adapter
                     .openOverlayDetails(notice.key, notice.generation)
@@ -426,13 +424,10 @@ export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
           <div className="overlay-main overlay-main--interactive" role="alert">
             <div className="overlay-reading">
               <ErrorCircle size={15} className="overlay-failure-icon" />
-              <span
-                className="overlay-label overlay-label--error"
-                title={notice.detail ?? undefined}
-              >
+              <span className="overlay-label overlay-label--error" title={noticeText}>
                 {t("overlay.startFailed")}
               </span>
-              {notice.detail ? <span className="overlay-sr-only">{notice.detail}</span> : null}
+              {noticeText ? <span className="overlay-sr-only">{noticeText}</span> : null}
             </div>
             <div className="overlay-actions">
               <button

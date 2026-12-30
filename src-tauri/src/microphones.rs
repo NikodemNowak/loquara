@@ -21,11 +21,11 @@ pub struct MicrophonePreferences {
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PreferenceError {
-    #[error("Microphone name is ambiguous. Choose a microphone in Settings.")]
+    #[error("[microphone_ambiguous] Microphone name is ambiguous. Choose a microphone in Settings.")]
     Ambiguous,
-    #[error("Microphone is unavailable. Choose a microphone in Settings.")]
+    #[error("[microphone_unavailable] Microphone is unavailable. Choose a microphone in Settings.")]
     Unavailable,
-    #[error("Microphone is hidden. Restore it in Settings before recording.")]
+    #[error("[microphone_hidden] Microphone is hidden. Restore it in Settings before recording.")]
     Hidden,
 }
 impl PreferenceError {
@@ -102,10 +102,10 @@ pub fn device_choices(preferences: &MicrophonePreferences, mut devices: Vec<Inpu
 pub fn validate(preferences: &MicrophonePreferences) -> Result<(), String> {
     let mut seen = std::collections::HashSet::new();
     if preferences.favorites.iter().any(|favorite| favorite.id.is_empty() || !seen.insert(&favorite.id)) {
-        return Err("Invalid microphone favorites.".into());
+        return Err("[microphones_invalid] Invalid microphone favorites.".into());
     }
     if preferences.selected_id.as_ref().is_some_and(|id| id.is_empty()) || preferences.hidden_ids.iter().any(String::is_empty) {
-        return Err("Invalid microphone endpoint.".into());
+        return Err("[microphones_invalid] Invalid microphone endpoint.".into());
     }
     Ok(())
 }

@@ -111,11 +111,11 @@ fn play_wav(wav: &[u8]) {
 }
 pub fn play_file(path: &std::path::Path) -> Result<(), String> {
     if !path.is_file() {
-        return Err(format!("Nie znaleziono pliku audio: {}", path.display()));
+        return Err(format!("[audio_missing] no audio file at {}", path.display()));
     }
     hound::WavReader::open(path)
         .map(|_| ())
-        .map_err(|error| format!("Invalid WAV file: {error}"))?;
+        .map_err(|error| format!("[audio_unreadable] invalid WAV file: {error}"))?;
     #[cfg(windows)]
     {
         use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_FILENAME, SND_NODEFAULT};
@@ -134,7 +134,7 @@ pub fn play_file(path: &std::path::Path) -> Result<(), String> {
         std::process::Command::new("afplay")
             .arg(path)
             .spawn()
-            .map_err(|error| format!("Could not start the audio player: {error}"))?;
+            .map_err(|error| format!("[player_failed] could not start the audio player: {error}"))?;
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
@@ -144,12 +144,12 @@ pub fn play_file(path: &std::path::Path) -> Result<(), String> {
                 Ok(_) => return Ok(()),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => last_error = Some(error),
                 Err(error) => {
-                    return Err(format!("Could not start the audio player: {error}"));
+                    return Err(format!("[player_failed] could not start the audio player: {error}"));
                 }
             }
         }
         return Err(format!(
-            "Could not start an audio player: {}",
+            "[player_failed] could not start an audio player: {}",
             last_error
                 .map(|error| error.to_string())
                 .unwrap_or_else(|| "none is installed".into())

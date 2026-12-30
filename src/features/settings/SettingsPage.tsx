@@ -7,7 +7,7 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { ShortcutCapture } from "./ShortcutCapture";
 import { TextSettings } from "./TextSettings";
 import { Select } from "../../components/Select";
-import type { ToastKind } from "../../components/Toast";
+import type { ShowToast } from "../../components/Toast";
 import type { AppAdapter } from "../../lib/tauri";
 import type {
   AppSettings,
@@ -23,7 +23,7 @@ import type {
 import { HardwareChip, ModelTraits } from "../../components/ModelFit";
 import { realtimeEnabled, realtimeEngineKey } from "../../lib/types";
 import { microphoneChoices, microphonePreferences } from "../../lib/microphones";
-import { normalizeError } from "../../lib/errors";
+import { errorDetail, normalizeError, rawMessage } from "../../lib/errors";
 import { formatBytes as formatSize } from "../../lib/bytes";
 import { dateLocale, useI18n } from "../../lib/i18n";
 import { getViewCache } from "../../lib/viewCache";
@@ -66,7 +66,7 @@ export function SettingsPage({
   onSettingsChange?: (settings: AppSettings) => void;
   /** Lets the shell re-check readiness after a model is added or removed. */
   onModelsChanged?: () => void;
-  onToast: (message: string, kind: ToastKind) => void;
+  onToast: ShowToast;
 }) {
   const { t, lang } = useI18n();
   const cache = useMemo(() => getViewCache(adapter), [adapter]);
@@ -188,7 +188,7 @@ export function SettingsPage({
             model: "Cohere Transcribe 2",
             revision: "",
             device: null,
-            message: normalizeError(error),
+            message: rawMessage(error),
           });
       });
     return () => {
@@ -280,12 +280,17 @@ export function SettingsPage({
       latest.current = persisted;
       setSettings(persisted);
       onSettingsChange?.(persisted);
-      if (result.warning) onToast(result.warning, "info");
+      if (result.warning)
+        onToast(normalizeError(result.warning), "info", errorDetail(result.warning));
     } catch (error) {
       if (seq !== saveSeq.current) return;
       latest.current = previous;
       setSettings(previous);
-      onToast(t("settings.saveError", { error: normalizeError(error) }), "error");
+      onToast(
+        t("settings.saveError", { error: normalizeError(error) }),
+        "error",
+        errorDetail(error),
+      );
     }
   };
 
@@ -338,7 +343,11 @@ export function SettingsPage({
         "success",
       );
     } catch (error) {
-      onToast(t("settings.models.downloadError", { error: normalizeError(error) }), "error");
+      onToast(
+        t("settings.models.downloadError", { error: normalizeError(error) }),
+        "error",
+        errorDetail(error),
+      );
     } finally {
       setDownloadProgress(undefined);
     }
@@ -352,7 +361,11 @@ export function SettingsPage({
       onModelsChanged?.();
       onToast(t("settings.models.removedToast", { model: model.display }), "success");
     } catch (error) {
-      onToast(t("settings.models.removeError", { error: normalizeError(error) }), "error");
+      onToast(
+        t("settings.models.removeError", { error: normalizeError(error) }),
+        "error",
+        errorDetail(error),
+      );
     } finally {
       setDeleting("");
     }
@@ -361,6 +374,7 @@ export function SettingsPage({
   // Every model the app ships is decoded window by window while recording.
   const realtimeSupported = LOCAL_MODELS.has(settings.model);
   const selectedModel = models.find((model) => model.key === settings.model);
+  const selectedMessage = modelStatus?.message ?? selectedModel?.message;
   const selectedState = modelStatus?.state ?? selectedModel?.status;
   const selectedStatusLabel = !modelStatus
     ? t("settings.models.checking")
@@ -624,9 +638,9 @@ export function SettingsPage({
                 </button>
               ) : null}
             </p>
-            {(modelStatus?.message ?? selectedModel?.message) && selectedState !== "ready" ? (
+            {selectedMessage && selectedState !== "ready" ? (
               <div className="settings-feedback settings-feedback--error" role="alert">
-                <span>{modelStatus?.message ?? selectedModel?.message}</span>
+                <span>{normalizeError(selectedMessage)}</span>
                 <button
                   className="text-button"
                   type="button"
@@ -1014,7 +1028,7 @@ export function SettingsPage({
               </div>
               {modelStatus?.message && selectedState !== "ready" ? (
                 <div className="settings-feedback settings-feedback--error" role="alert">
-                  <span>{modelStatus.message}</span>
+                  <span>{normalizeError(modelStatus.message)}</span>
                   <button
                     className="text-button"
                     type="button"

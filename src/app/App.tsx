@@ -57,9 +57,13 @@ export function App({ adapter: adapterProp }: { adapter?: AppAdapter }) {
     (id: number) => setToasts((items) => items.filter((item) => item.id !== id)),
     [],
   );
+  const reportError = useCallback(
+    (text: string, detail?: string) => toast(text, "error", detail),
+    [toast],
+  );
   const { snapshot, setSnapshot, recent, historyRevision, refreshHistory, loading } = useAppModel(
     adapter,
-    toast,
+    reportError,
   );
   // Name, maker and readiness all ride on the snapshot, which is broadcast on
   // every state change. Asking for them separately meant a query that missed

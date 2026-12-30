@@ -98,7 +98,7 @@ describe("błędy słownika", () => {
       <VocabularyPage
         adapter={adapterStub({
           addVocabulary: vi.fn(async () => {
-            throw new Error("Brak dostępu");
+            throw "[term_empty] no letters";
           }),
         })}
         onToast={onToast}
@@ -108,7 +108,11 @@ describe("błędy słownika", () => {
     await userEvent.type(screen.getByLabelText("Słowo lub fraza"), "Parakeet");
     await userEvent.click(screen.getByRole("button", { name: "Dodaj" }));
 
-    expect(onToast).toHaveBeenCalledWith(expect.stringContaining("Brak dostępu"), "error");
+    expect(onToast).toHaveBeenCalledWith(
+      expect.stringContaining("Wpisz słowo lub frazę."),
+      "error",
+      "[term_empty] no letters",
+    );
     expect(screen.getByLabelText("Słowo lub fraza")).toHaveValue("Parakeet");
     expect(screen.getByRole("button", { name: "Dodaj" })).toBeEnabled();
   });

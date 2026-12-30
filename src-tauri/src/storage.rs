@@ -10,21 +10,21 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use thiserror::Error;
 
-pub const INTERRUPTED_ERROR: &str = "Previous dictation was interrupted before completion.";
+pub const INTERRUPTED_ERROR: &str = "[interrupted] Previous dictation was interrupted before completion.";
 pub const INTERRUPTED_BEFORE_FINALIZE_ERROR: &str =
-    "Previous dictation was interrupted before audio finalization.";
+    "[interrupted_before_save] Previous dictation was interrupted before audio finalization.";
 
 #[derive(Debug, Error)]
 pub enum StorageError {
-    #[error("database failed: {0}")]
+    #[error("[storage_failed] database failed: {0}")]
     Database(#[from] rusqlite::Error),
-    #[error("JSON failed: {0}")]
+    #[error("[storage_failed] JSON failed: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("filesystem failed: {0}")]
+    #[error("[storage_failed] filesystem failed: {0}")]
     Io(#[from] std::io::Error),
-    #[error("invalid status: {0}")]
+    #[error("[storage_failed] invalid status: {0}")]
     InvalidStatus(String),
-    #[error("storage lock poisoned")]
+    #[error("[storage_failed] storage lock poisoned")]
     Poisoned,
 }
 

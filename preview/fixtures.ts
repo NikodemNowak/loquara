@@ -100,7 +100,7 @@ export const audiolessNote = () =>
     status: "failed",
     audioPath: null,
     peaks: null,
-    error: "recording not found",
+    error: "[audio_missing] recording has no finalized audio",
   });
 
 export const longText = (lang: I18nLanguage) =>

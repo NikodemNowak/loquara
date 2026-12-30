@@ -5,6 +5,8 @@ import { useI18n } from "../lib/i18n";
 
 export type ToastKind = "error" | "success" | "info";
 
+export type ShowToast = (message: string, kind: ToastKind, detail?: string) => void;
+
 export interface ToastMessage {
   id: number;
   text: string;

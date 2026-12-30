@@ -162,15 +162,15 @@ pub struct DownloadProgress {
 
 #[derive(Debug, thiserror::Error)]
 pub enum DownloadError {
-    #[error("unknown model: {0}")]
+    #[error("[model_unknown model=\"{0}\"] unknown model")]
     UnknownModel(String),
-    #[error("could not reach the model host: {0}")]
+    #[error("{}", crate::errors::coded("download_network", format_args!("could not reach the model host: {}", .0)))]
     Network(String),
-    #[error("could not write the model to disk: {0}")]
+    #[error("{}", crate::errors::coded("download_disk", format_args!("could not write the model to disk: {}", .0)))]
     Disk(String),
-    #[error("download cancelled")]
+    #[error("[download_cancelled] download cancelled")]
     Cancelled,
-    #[error("{0} did not match its published checksum")]
+    #[error("[download_corrupted] {0} did not match its published checksum")]
     Checksum(String),
 }
 

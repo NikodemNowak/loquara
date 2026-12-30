@@ -3,7 +3,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { Copy, Mic, Square, X, ArrowRight, RotateCcw } from "../../components/Icons";
 import { LevelMeter } from "../../components/LevelMeter";
 import { AudioPlayer } from "../../components/AudioPlayer";
-import { ErrorNote, type ToastKind } from "../../components/Toast";
+import { ErrorNote, type ShowToast } from "../../components/Toast";
 import type { AppAdapter } from "../../lib/tauri";
 import type {
   AppSnapshot,
@@ -15,6 +15,7 @@ import type {
 import { HardwareChip, ModelTraits, recommendationReason } from "../../components/ModelFit";
 import { matchingLiveTranscript } from "../../lib/types";
 import { useTranscriptFollow } from "../../lib/useTranscriptFollow";
+import { copyText } from "../../lib/clipboard";
 import { errorDetail, normalizeError } from "../../lib/errors";
 import { dateLocale, useI18n, type TranslationKey } from "../../lib/i18n";
 import { formatBytes } from "../../lib/bytes";
@@ -237,7 +238,7 @@ export function DictatePage({
   modelReady?: boolean;
   onSnapshot: (snapshot: AppSnapshot) => void;
   onHistory: (selectedId?: string) => void;
-  onToast: (message: string, kind: ToastKind) => void;
+  onToast: ShowToast;
 }) {
   const { t, lang } = useI18n();
   const [busy, setBusy] = useState(false);
@@ -334,11 +335,14 @@ export function DictatePage({
               : "studio.afterStop";
   const copyTranscript = async (text: string) => {
     try {
-      if (!navigator.clipboard?.writeText) throw new Error(t("history.error.clipboard"));
-      await navigator.clipboard.writeText(text);
+      await copyText(text);
       onToast(t("studio.clipboardReady"), "success");
     } catch (error) {
-      onToast(t("common.error.action", { error: normalizeError(error) }), "error");
+      onToast(
+        t("common.error.action", { error: normalizeError(error) }),
+        "error",
+        errorDetail(error),
+      );
     }
   };
   const cancel = async () => {
@@ -347,7 +351,11 @@ export function DictatePage({
     try {
       onSnapshot(await adapter.cancelRecording());
     } catch (error) {
-      onToast(t("common.error.action", { error: normalizeError(error) }), "error");
+      onToast(
+        t("common.error.action", { error: normalizeError(error) }),
+        "error",
+        errorDetail(error),
+      );
     } finally {
       setBusy(false);
     }
@@ -367,7 +375,11 @@ export function DictatePage({
               : await adapter.startRecording();
       onSnapshot(next);
     } catch (error) {
-      onToast(t("common.error.action", { error: normalizeError(error) }), "error");
+      onToast(
+        t("common.error.action", { error: normalizeError(error) }),
+        "error",
+        errorDetail(error),
+      );
     } finally {
       setBusy(false);
     }

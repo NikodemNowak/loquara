@@ -1,5 +1,6 @@
 import { createBrowserAdapter, type DemoSeed } from "../src/lib/browserAdapter";
 import { DEMO_MODELS } from "../src/lib/browserAdapter";
+import { normalizeError } from "../src/lib/errors";
 import { translate, type I18nLanguage } from "../src/lib/i18n";
 import type { AppAdapter } from "../src/lib/tauri";
 import type { AppSnapshot, HardwareInfo, LiveTranscript } from "../src/lib/types";
@@ -33,9 +34,12 @@ export interface Scene {
 
 const LEVEL = 0.5;
 const [accurateModel, fastModel] = DEMO_MODELS;
-const deliveryError = "clipboard: target unavailable; final text is in the clipboard";
+const deliveryError =
+  "[delivery_target_unavailable] target unavailable; final text is in the clipboard";
+const databaseLocked = "[storage_failed] database is locked";
+const modelFailed = "[model_load_failed] could not load the model: not enough memory";
 const never = () => new Promise<never>(() => undefined);
-const fails = (message: string) => () => Promise.reject(new Error(message));
+const fails = (message: string) => () => Promise.reject(message);
 
 const processor: HardwareInfo = { gpu: null, cpuThreads: 8, recommendedModel: fastModel.key };
 
@@ -90,7 +94,7 @@ const openSettings = async (tab: "dictation" | "text" | "models" | "app") => {
 
 const mainScenes: Omit<Scene, "window">[] = [
   { id: "startup", adapter: () => ({ getAppSnapshot: never }) },
-  { id: "startup-error", adapter: () => ({ getAppSnapshot: fails("database is locked") }) },
+  { id: "startup-error", adapter: () => ({ getAppSnapshot: fails(databaseLocked) }) },
   { id: "crash", adapter: () => ({ listHistory: async () => null as never }) },
 
   { id: "home-empty", seed: () => ({ history: [] }) },
@@ -107,7 +111,9 @@ const mainScenes: Omit<Scene, "window">[] = [
     id: "home-shortcut-taken",
     seed: (lang) => ({
       ...withNotes(lang),
-      snapshot: { startupWarning: "The shortcut Ctrl+Space could not be registered." },
+      snapshot: {
+        startupWarning: '[shortcut_not_registered shortcut="Ctrl+Space"] HotKey already registered',
+      },
     }),
   },
 
@@ -129,7 +135,7 @@ const mainScenes: Omit<Scene, "window">[] = [
   {
     id: "setup-download-failed",
     seed: () => ({ history: [], models: missingModels(DEMO_MODELS) }),
-    adapter: () => ({ downloadModel: fails("connection reset by peer") }),
+    adapter: () => ({ downloadModel: fails("[download_network] connection reset by peer") }),
     steps: () => ui.click("dictate.action.getModel"),
   },
 
@@ -198,7 +204,7 @@ const mainScenes: Omit<Scene, "window">[] = [
         dictation: {
           status: "failed",
           recovery: take,
-          error: "could not load the model: not enough memory",
+          error: modelFailed,
         },
       },
     }),
@@ -213,7 +219,7 @@ const mainScenes: Omit<Scene, "window">[] = [
   {
     id: "toast-error",
     seed: withNotes,
-    adapter: () => ({ startRecording: fails("Microphone unavailable.") }),
+    adapter: () => ({ startRecording: fails("[microphone_unavailable] the microphone is gone") }),
     steps: () => ui.click("dictate.action.start"),
   },
 
@@ -258,8 +264,7 @@ const mainScenes: Omit<Scene, "window">[] = [
   {
     id: "history-load-error",
     adapter: () => ({
-      listHistory: (query) =>
-        query.status ? Promise.resolve([]) : Promise.reject(new Error("database is locked")),
+      listHistory: (query) => (query.status ? Promise.resolve([]) : Promise.reject(databaseLocked)),
     }),
     steps: openHistory,
   },
@@ -284,7 +289,7 @@ const mainScenes: Omit<Scene, "window">[] = [
   {
     id: "history-save-failed",
     seed: withNotes,
-    adapter: () => ({ saveTranscript: fails("database is locked") }),
+    adapter: () => ({ saveTranscript: fails(databaseLocked) }),
     steps: async (lang) => {
       await openHistory();
       await ui.type("history.transcript.title", `${notes(lang)[0].text} Loquara.`);
@@ -337,7 +342,7 @@ const mainScenes: Omit<Scene, "window">[] = [
   },
   {
     id: "vocabulary-error",
-    adapter: () => ({ listVocabulary: fails("database is locked") }),
+    adapter: () => ({ listVocabulary: fails(databaseLocked) }),
     steps: () => ui.click("vocab.title"),
   },
 
@@ -388,7 +393,7 @@ const mainScenes: Omit<Scene, "window">[] = [
   {
     id: "settings-microphone-error",
     height: 1000,
-    adapter: () => ({ listInputDevices: fails("audio service is not running") }),
+    adapter: () => ({ listInputDevices: fails("[system_failed] audio service is not running") }),
     steps: () => openSettings("dictation"),
   },
   { id: "settings-text-empty", height: 1000, steps: () => openSettings("text") },
@@ -430,7 +435,7 @@ const mainScenes: Omit<Scene, "window">[] = [
   {
     id: "settings-models-error",
     adapter: () => ({
-      listModels: fails("Could not inspect the local model cache: access denied"),
+      listModels: fails("[storage_failed] access denied"),
     }),
     steps: () => openSettings("models"),
   },
@@ -451,11 +456,11 @@ const mainScenes: Omit<Scene, "window">[] = [
   {
     id: "settings-save-failed",
     height: 1000,
-    adapter: () => ({ updateSettings: fails("database is locked") }),
+    adapter: () => ({ updateSettings: fails(databaseLocked) }),
     steps: async () => {
       await openSettings("dictation");
       await ui.click("settings.autoPaste.label");
-      await ui.see(translate("settings.saveError", { error: "database is locked" }));
+      await ui.see(translate("settings.saveError", { error: normalizeError(databaseLocked) }));
     },
   },
 ];
@@ -466,7 +471,7 @@ const overlayNotice = (...args: Parameters<typeof notice>) => ({
 
 const overlayScenes: Omit<Scene, "window">[] = [
   { id: "boot", adapter: () => ({ getAppSnapshot: never }) },
-  { id: "init-error", adapter: () => ({ getAppSnapshot: fails("database is locked") }) },
+  { id: "init-error", adapter: () => ({ getAppSnapshot: fails(databaseLocked) }) },
   { id: "recording", seed: () => ({ snapshot: recording() }), adapter: () => level },
   {
     id: "recording-actions",
@@ -498,7 +503,7 @@ const overlayScenes: Omit<Scene, "window">[] = [
         dictation: {
           status: "failed",
           recovery: take,
-          error: "could not load the model: not enough memory",
+          error: modelFailed,
         },
       },
     }),
@@ -514,7 +519,10 @@ const overlayScenes: Omit<Scene, "window">[] = [
     ...overlayNotice("deliveryFailed", { detail: deliveryError }),
     steps: () => ui.focus("overlay.openDetails"),
   },
-  { id: "start-failed", ...overlayNotice("startFailed", { detail: "Microphone unavailable." }) },
+  {
+    id: "start-failed",
+    ...overlayNotice("startFailed", { detail: "[microphone_unavailable] the microphone is gone" }),
+  },
 ];
 
 export const scenes: Scene[] = [

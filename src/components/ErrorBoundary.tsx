@@ -1,12 +1,17 @@
 import { Component, type ReactNode } from "react";
 
+import { errorDetail } from "../lib/errors";
 import { translate } from "../lib/i18n/lang";
+import { NoticeDetails } from "./Toast";
 
-export class ErrorBoundary extends Component<{ children: ReactNode }, { message: string }> {
-  override state = { message: "" };
+export class ErrorBoundary extends Component<
+  { children: ReactNode },
+  { failure?: { detail?: string } }
+> {
+  override state: { failure?: { detail?: string } } = {};
 
   static getDerivedStateFromError(error: unknown) {
-    return { message: error instanceof Error ? error.message : String(error) };
+    return { failure: { detail: errorDetail(error) } };
   }
 
   override componentDidCatch(error: unknown) {
@@ -14,11 +19,12 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { message:
   }
 
   override render() {
-    if (this.state.message) {
+    if (this.state.failure) {
       return (
         <main className="error-boundary">
           <strong>{translate("errors.boundary.title")}</strong>
-          <p>{this.state.message}</p>
+          <p>{translate("errors.unexpected")}</p>
+          <NoticeDetails detail={this.state.failure.detail} />
           <button className="primary-button" onClick={() => window.location.reload()}>
             {translate("errors.boundary.reload")}
           </button>

@@ -48,7 +48,7 @@ describe("choosing the microphone", () => {
 
   test("without a connected favourite the default is used only when allowed", () => {
     const chosen = preferences({ selection: "favorites", favorites: favorites("headset") });
-    expect(() => resolveMicrophone(chosen, devices)).toThrow("Microphone unavailable");
+    expect(() => resolveMicrophone(chosen, devices)).toThrow("[microphone_unavailable]");
     expect(resolveMicrophone({ ...chosen, allowSystemDefaultFallback: true }, devices)).toBe(
       laptop,
     );

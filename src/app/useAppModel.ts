@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppAdapter } from "../lib/tauri";
 import type { AppSettings, AppSnapshot, Recording } from "../lib/types";
-import { normalizeError } from "../lib/errors";
+import { errorDetail, normalizeError } from "../lib/errors";
 import { translate } from "../lib/i18n/lang";
 const fallbackSettings: AppSettings = {
   inputDevice: null,
@@ -26,7 +26,10 @@ const fallbackSettings: AppSettings = {
 /** The start page shows two notes; a few more make up for ones without speech. */
 const RECENT_QUERY = { status: "completed", limit: 10 } as const;
 
-export function useAppModel(adapter: AppAdapter, onError: (message: string) => void) {
+export function useAppModel(
+  adapter: AppAdapter,
+  onError: (message: string, detail?: string) => void,
+) {
   const [snapshot, setSnapshot] = useState<AppSnapshot>({
     dictation: { status: "idle" },
     settings: fallbackSettings,
@@ -54,7 +57,10 @@ export function useAppModel(adapter: AppAdapter, onError: (message: string) => v
       }
     } catch (error) {
       if (mounted.current) {
-        onError(translate("useAppModel.loadHistoryError", { error: normalizeError(error) }));
+        onError(
+          translate("useAppModel.loadHistoryError", { error: normalizeError(error) }),
+          errorDetail(error),
+        );
       }
     }
   }, [adapter, onError]);
@@ -74,14 +80,21 @@ export function useAppModel(adapter: AppAdapter, onError: (message: string) => v
           previousStatus.current = nextSnapshot.dictation.status;
           setSnapshot(nextSnapshot);
         }
-        if (nextSnapshot.startupWarning)
-          onError(translate("useAppModel.startupWarning", { error: nextSnapshot.startupWarning }));
+        for (const warning of nextSnapshot.startupWarning?.split("\n") ?? [])
+          onError(
+            translate("useAppModel.startupWarning", { error: normalizeError(warning) }),
+            errorDetail(warning),
+          );
         if (initHistorySeq === historySeq.current) {
           setRecent(nextRecent);
         }
       })
       .catch((error) => {
-        if (active) onError(translate("useAppModel.initError", { error: normalizeError(error) }));
+        if (active)
+          onError(
+            translate("useAppModel.initError", { error: normalizeError(error) }),
+            errorDetail(error),
+          );
       })
       .finally(() => active && setLoading(false));
     adapter
@@ -96,7 +109,9 @@ export function useAppModel(adapter: AppAdapter, onError: (message: string) => v
         if (wasTerminal) void refreshHistory();
       })
       .then(keepOrDispose);
-    adapter.onError(onError).then(keepOrDispose);
+    adapter
+      .onError((error) => onError(normalizeError(error), errorDetail(error)))
+      .then(keepOrDispose);
     return () => {
       active = false;
       unlisteners.forEach((unlisten) => unlisten());

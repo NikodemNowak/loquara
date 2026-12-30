@@ -175,7 +175,7 @@ describe("ustawienia", () => {
   });
 
   test("cofa tryb i jego pomoc po odrzuceniu zapisu", async () => {
-    let rejectSave!: (error: Error) => void;
+    let rejectSave!: (error: string) => void;
     const updateSettings = vi.fn(
       () =>
         new Promise<never>((_resolve, reject) => {
@@ -197,12 +197,16 @@ describe("ustawienia", () => {
     expect(screen.getByRole("combobox", { name: "Działanie skrótu" })).toHaveTextContent(
       "Przytrzymanie",
     );
-    await act(async () => rejectSave(new Error("Skrót niedostępny")));
+    await act(async () => rejectSave("[shortcut_unavailable] taken"));
     expect(screen.getByRole("combobox", { name: "Działanie skrótu" })).toHaveTextContent(
       "Przełączanie",
     );
     expect(screen.getByText("Naciśnij raz, aby nagrywać, drugi raz, aby zakończyć.")).toBeVisible();
-    expect(onToast).toHaveBeenCalledWith(expect.stringContaining("Skrót niedostępny"), "error");
+    expect(onToast).toHaveBeenCalledWith(
+      expect.stringContaining("Ten skrót prawdopodobnie zajmuje inny program"),
+      "error",
+      "[shortcut_unavailable] taken",
+    );
     expect(onSettingsChange).not.toHaveBeenCalled();
   });
 
@@ -224,7 +228,7 @@ describe("ustawienia", () => {
   test("cofa nieudaną zmianę i pokazuje komunikat", async () => {
     const onToast = vi.fn();
     const updateSettings = vi.fn(async () => {
-      throw new Error("Brak uprawnień");
+      throw "[storage_failed] access denied";
     });
     renderWithI18n(
       <SettingsPage
@@ -236,7 +240,11 @@ describe("ustawienia", () => {
     const toggle = screen.getByRole("checkbox", { name: "Wklejaj automatycznie" });
     await userEvent.click(toggle);
     expect(toggle).toBeChecked();
-    expect(onToast).toHaveBeenCalledWith(expect.stringContaining("Brak uprawnień"), "error");
+    expect(onToast).toHaveBeenCalledWith(
+      expect.stringContaining("Nie zapisano zmiany: Nie udało się odczytać"),
+      "error",
+      "[storage_failed] access denied",
+    );
   });
 
   test("start w zasobniku zapisuje się jak każdy inny przełącznik", async () => {
@@ -326,12 +334,7 @@ describe("ustawienia", () => {
             model: "nvidia/parakeet-tdt-0.6b-v3",
             revision: "revision",
             device: null,
-            message:
-              state === "error"
-                ? "Cache niedostępny"
-                : state === "not_installed"
-                  ? "Brakujące lub puste pliki: config.json."
-                  : null,
+            message: state === "not_installed" ? "[model_incomplete] config.json is missing" : null,
           }),
         })}
         initialSettings={settings}
@@ -342,7 +345,7 @@ describe("ustawienia", () => {
     expect(screen.getAllByText("Sprawdzam…").length).toBeGreaterThan(0);
     expect(await screen.findByText(label)).toBeVisible();
     if (state === "not_installed") {
-      expect(screen.getByText("Brakujące lub puste pliki: config.json.")).toBeVisible();
+      expect(screen.getByText(/^Plików modelu brakuje/)).toBeVisible();
     }
   });
 
@@ -673,7 +676,7 @@ test("active engine summary opens model management without changing saved engine
 test("microphone failure retries only devices and restores selection", async () => {
   const listInputDevices = vi
     .fn()
-    .mockRejectedValueOnce(new Error("Device permission"))
+    .mockRejectedValueOnce("[system_failed] permission")
     .mockResolvedValueOnce([
       { id: "usb", name: "USB microphone", isDefault: true, available: true },
     ]);
@@ -683,7 +686,7 @@ test("microphone failure retries only devices and restores selection", async () 
     <SettingsPage adapter={adapter} initialSettings={settings} onToast={() => undefined} />,
   );
   const error = await screen.findByRole("alert");
-  expect(error).toHaveTextContent("Device permission");
+  expect(error).toHaveTextContent("System nie pozwolił");
   expect(screen.getByRole("combobox", { name: "Mikrofon" })).toBeDisabled();
   await userEvent.click(within(error).getByRole("button", { name: "Ponów" }));
   await waitFor(() => expect(screen.getByRole("combobox", { name: "Mikrofon" })).toBeEnabled());
@@ -699,7 +702,7 @@ test("model list loading, failure and empty are distinct and recover locally", a
   let release!: (value: typeof models) => void;
   const listModels = vi
     .fn()
-    .mockRejectedValueOnce(new Error("Catalogue missing"))
+    .mockRejectedValueOnce("[storage_failed] catalogue")
     .mockImplementationOnce(
       () =>
         new Promise<typeof models>((resolve) => {
@@ -715,7 +718,7 @@ test("model list loading, failure and empty are distinct and recover locally", a
   );
   await userEvent.click(screen.getByRole("tab", { name: "Modele" }));
   const error = await screen.findByRole("alert");
-  expect(error).toHaveTextContent("Catalogue missing");
+  expect(error).toHaveTextContent("Nie udało się odczytać");
   expect(screen.queryByText("Sprawdzam…")).toBeNull();
   await userEvent.click(within(error).getByRole("button", { name: "Ponów" }));
   expect(await screen.findByText("Sprawdzam…")).toBeVisible();
@@ -734,14 +737,14 @@ test("local status retry refreshes readiness without refetching catalogues", asy
   const ready = await adapter.getModelStatus();
   const getModelStatus = vi
     .spyOn(adapter, "getModelStatus")
-    .mockRejectedValueOnce(new Error("Model check failed"))
+    .mockRejectedValueOnce("[model_incomplete] no files")
     .mockResolvedValueOnce(ready);
   const listModels = vi.spyOn(adapter, "listModels");
   renderWithI18n(
     <SettingsPage adapter={adapter} initialSettings={settings} onToast={() => undefined} />,
   );
   const error = await screen.findByRole("alert");
-  expect(error).toHaveTextContent("Model check failed");
+  expect(error).toHaveTextContent("Plików modelu brakuje");
   await userEvent.click(within(error).getByRole("button", { name: "Ponów" }));
   expect(await screen.findByText("Gotowy")).toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();

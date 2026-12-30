@@ -129,7 +129,8 @@ const demoHistory = (): Recording[] =>
     model: "Cohere Transcribe 2",
     audioPath: `C:\\Loquara\\recordings\\${id}.wav`,
     sourceApp: sourceApp as string | null,
-    error: status === "failed" ? "Nie udało się uruchomić modelu." : null,
+    error:
+      status === "failed" ? "[model_load_failed] could not load the model: out of memory" : null,
   }));
 
 const demoDevices: InputDeviceInfo[] = [
@@ -331,7 +332,7 @@ export function createBrowserAdapter(seed: DemoSeed = {}): AppAdapter {
     setShortcutSuspended: async () => undefined,
     retryTranscription: async (recordingId) => {
       const item = history.find((recording) => recording.id === recordingId);
-      if (!item?.audioPath) throw new Error(translate("errors.noAudio"));
+      if (!item?.audioPath) throw new Error("[audio_missing] this recording has no audio file");
       invalidate();
       snapshot = { ...snapshot, overlayNotice: null };
       return setState({ status: "processing", recordingId, audioPath: item.audioPath });
@@ -349,7 +350,7 @@ export function createBrowserAdapter(seed: DemoSeed = {}): AppAdapter {
     },
     exportTranscript: async (recordingId) => {
       const item = history.find((recording) => recording.id === recordingId);
-      if (!item?.text) throw new Error(translate("errors.noTranscript"));
+      if (!item?.text) throw new Error("[no_transcript] this recording has no transcript");
       return `${item.text}`;
     },
     clearFailedRecordings: async () => {

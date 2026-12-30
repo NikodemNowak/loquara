@@ -123,8 +123,7 @@ describe("główna nawigacja", () => {
   test("błąd wklejenia jest zlokalizowany i nie dubluje się w powiadomieniu", async () => {
     let emitError!: (message: string) => void;
     let emitState!: (value: AppSnapshot) => void;
-    const raw =
-      "could not restore target focus: target unavailable; final text is in the clipboard";
+    const raw = "[delivery_target_unavailable] target unavailable; final text is in the clipboard";
     renderApp(
       adapterStub({
         onError: async (listener) => {
@@ -139,9 +138,7 @@ describe("główna nawigacja", () => {
     );
     await screen.findByRole("button", { name: /Silnik: Cohere Transcribe 2/ });
     // The paste error event lands just before the state that raises the banner.
-    await act(async () =>
-      emitError("Nie udało się wkleić — okno docelowe jest niedostępne. Tekst jest w schowku."),
-    );
+    await act(async () => emitError(raw));
     await act(async () =>
       emitState({
         ...snapshot,
@@ -159,9 +156,7 @@ describe("główna nawigacja", () => {
     expect(alerts[0]).toHaveTextContent("Nie wklejono");
     expect(alerts[0]).toHaveTextContent("okno docelowe jest niedostępne");
     expect(within(alerts[0]).getByText(raw)).not.toBeVisible();
-    await act(async () =>
-      emitError("Nie udało się wkleić — okno docelowe jest niedostępne. Tekst jest w schowku."),
-    );
+    await act(async () => emitError(raw));
     expect(screen.getAllByRole("alert")).toHaveLength(1);
   });
 
@@ -170,15 +165,18 @@ describe("główna nawigacja", () => {
       adapterStub({
         getAppSnapshot: async () => ({
           ...snapshot,
-          startupWarning: "The shortcut Ctrl+Space could not be registered",
+          startupWarning: [
+            '[shortcut_not_registered shortcut="Ctrl+Space"] HotKey already registered',
+            "[autostart_failed] access denied",
+          ].join("\n"),
         }),
       }),
     );
     expect(
-      await screen.findByText(
-        /Problem przy uruchamianiu: The shortcut Ctrl\+Space could not be registered/,
-      ),
-    ).toBeInTheDocument();
+      await screen.findByText(/Problem przy uruchamianiu: Skrót Ctrl\+Space nie działa/),
+    ).toBeVisible();
+    expect(screen.getByText(/Nie udało się zmienić uruchamiania z systemem/)).toBeVisible();
+    expect(screen.getByText(/HotKey already registered/)).not.toBeVisible();
   });
 
   test("spóźnione zamknięcie powiadomienia nie nadpisuje nowego nagrania", async () => {

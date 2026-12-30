@@ -22,9 +22,9 @@ use thiserror::Error;
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum CoordinatorError {
-    #[error("the requested operation is invalid for the current state")]
+    #[error("[invalid_state] the requested operation is invalid for the current state")]
     InvalidState,
-    #[error("another lifecycle operation is in progress")]
+    #[error("[app_busy] another lifecycle operation is in progress")]
     Busy,
 }
 
@@ -35,15 +35,15 @@ fn lifecycle_guard(gate: &Mutex<()>) -> Result<std::sync::MutexGuard<'_, ()>, Co
 #[derive(Debug, Error, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "code", rename_all = "snake_case")]
 pub enum AppError {
-    #[error("recording is still active: {recording_id}")]
+    #[error("[recording_in_use] recording is still active: {recording_id}")]
     ActiveRecording { recording_id: String },
-    #[error("recording is busy: {recording_id}")]
+    #[error("[recording_in_use] recording is busy: {recording_id}")]
     Busy { recording_id: String },
     #[error("recording cannot be retried: {message}")]
     NotRetryable { message: String },
-    #[error("storage failed: {message}")]
+    #[error("{}", crate::errors::coded("storage_failed", format_args!("storage failed: {}", .message)))]
     Storage { message: String },
-    #[error("filesystem failed: {message}")]
+    #[error("{}", crate::errors::coded("file_failed", format_args!("filesystem failed: {}", .message)))]
     Io { message: String },
 }
 
@@ -1829,7 +1829,7 @@ fn start_recording_locked(app: &AppHandle, state: &AppState, hold: Option<Arc<Ho
         .map_err(|_| "settings lock poisoned")?
         .clone();
     if !state.engine.is_installed(&settings.model) {
-        return Err("Najpierw pobierz wybrany model.".into());
+        return Err("[model_missing] the selected model is not downloaded".into());
     }
     // Warm the model while the user talks, so transcription does not pay
     // the setup cost the moment they stop.
@@ -2141,7 +2141,7 @@ fn stop_recording_committed(state: &AppState) -> Result<CompletedRecording, Stri
         }
     }
     if let Some(message) = &completed.interrupted {
-        let message = format!("Microphone interrupted: {message}. Retained audio is available in History; retry manually.");
+        let message = format!("[microphone_lost] Microphone interrupted: {message}. Retained audio is available in History; retry manually.");
         let _ = state.storage.update_status(&completed.id, RecordingStatus::Failed, None, None, Some(completed.duration_ms), Some(&message));
         let _ = recover_terminal_state(&state.machine, state.storage.as_ref(), &recording_id, &audio_path_string, TerminalOutcome::Failed(message.clone()));
         return Err(message);
@@ -2719,7 +2719,7 @@ pub async fn retry_transcription(
                 .storage
                 .get_recording(&recording_id)
                 .map_err(|error| error.to_string())?
-                .ok_or_else(|| "recording not found".to_owned())?;
+                .ok_or_else(|| "[recording_not_found] recording not found".to_owned())?;
             let audio_path = retry_audio_path(&recording).map_err(|error| error.to_string())?;
             let settings = state
                 .settings
@@ -2727,10 +2727,7 @@ pub async fn retry_transcription(
                 .map_err(|_| "settings lock poisoned")?
                 .clone();
             if !state.engine.is_installed(&settings.model) {
-                return Err(format!(
-                    "The selected model is not ready. Download it before retrying: {}.",
-                    settings.model
-                ));
+                return Err(format!("[model_missing] the selected model is not downloaded: {}", settings.model));
             }
             match state.storage.mark_retrying(&recording_id) {
                 Ok(true) => {}
@@ -2771,7 +2768,7 @@ fn retry_audio_path(recording: &Recording) -> Result<PathBuf, AppError> {
     // recorded or processed is off limits.
     if matches!(recording.status, RecordingStatus::Recording | RecordingStatus::Processing) {
         return Err(AppError::NotRetryable {
-            message: "the recording is still in progress".into(),
+            message: "[recording_in_use] the recording is still in progress".into(),
         });
     }
     let audio_path =
@@ -2780,12 +2777,12 @@ fn retry_audio_path(recording: &Recording) -> Result<PathBuf, AppError> {
                 .audio_path
                 .as_deref()
                 .ok_or_else(|| AppError::NotRetryable {
-                    message: "recording has no finalized audio".into(),
+                    message: "[audio_missing] recording has no finalized audio".into(),
                 })?,
         );
     if !audio_path.is_file() {
         return Err(AppError::NotRetryable {
-            message: "recording audio is missing".into(),
+            message: "[audio_missing] recording audio is missing".into(),
         });
     }
     Ok(audio_path)
@@ -2809,10 +2806,10 @@ pub fn paste_transcript_inner(recording_id: Option<&str>, state: &AppState) -> R
         state.storage.latest_completed_recording()
     }
     .map_err(|error| error.to_string())?
-    .ok_or_else(|| "completed transcript not found".to_owned())?;
+    .ok_or_else(|| "[no_transcript] completed transcript not found".to_owned())?;
     let text = recording
         .text
-        .ok_or_else(|| "recording has no transcript".to_owned())?;
+        .ok_or_else(|| "[no_transcript] recording has no transcript".to_owned())?;
     let target = state.target_window.lock().ok().and_then(|target| *target);
     let paste_mode = state
         .settings
@@ -2902,8 +2899,8 @@ pub fn count_history(query: HistoryQuery, state: State<'_, AppState>) -> Result<
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn delete_history(recording_id: String, state: State<'_, AppState>) -> Result<bool, AppError> {
-    delete_history_safely(&state.machine, state.storage.as_ref(), &recording_id)
+pub fn delete_history(recording_id: String, state: State<'_, AppState>) -> Result<bool, String> {
+    delete_history_safely(&state.machine, state.storage.as_ref(), &recording_id).map_err(|error| error.to_string())
 }
 
 /// Writes a completed transcript to a `.txt` file in the user's Downloads
@@ -2918,16 +2915,16 @@ pub fn export_transcript(
         .storage
         .get_recording(&recording_id)
         .map_err(|error| error.to_string())?
-        .ok_or_else(|| "recording not found".to_owned())?;
+        .ok_or_else(|| "[recording_not_found] recording not found".to_owned())?;
     let text = recording
         .text
         .filter(|text| !text.trim().is_empty())
-        .ok_or_else(|| "This recording has no transcript to export.".to_owned())?;
+        .ok_or_else(|| "[no_transcript] this recording has no transcript to export".to_owned())?;
     let dir = app
         .path()
         .download_dir()
-        .map_err(|error| format!("Could not locate the Downloads folder: {error}"))?;
-    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+        .map_err(|error| format!("[downloads_unavailable] could not locate the Downloads folder: {error}"))?;
+    std::fs::create_dir_all(&dir).map_err(|error| format!("[file_failed] {error}"))?;
     let raw_stem = recording.id.trim_start_matches("recording-");
     let stem: String = raw_stem
         .chars()
@@ -2940,7 +2937,7 @@ pub fn export_transcript(
         path = dir.join(format!("{stem}-{suffix}.txt"));
         suffix += 1;
     }
-    std::fs::write(&path, text).map_err(|error| error.to_string())?;
+    std::fs::write(&path, text).map_err(|error| format!("[file_failed] {error}"))?;
     Ok(path.to_string_lossy().into_owned())
 }
 
@@ -2969,26 +2966,26 @@ fn resolve_managed_audio_path(storage: &Storage, recording_id: &str) -> Result<P
     let recording = storage
         .get_recording(recording_id)
         .map_err(|error| error.to_string())?
-        .ok_or_else(|| "recording not found".to_owned())?;
+        .ok_or_else(|| "[recording_not_found] recording not found".to_owned())?;
     let Some(audio_path) = recording.audio_path else {
-        return Err("nagranie nie ma zapisanego audio".into());
+        return Err("[audio_missing] recording has no finalized audio".into());
     };
     let path = PathBuf::from(&audio_path);
     if !path.is_file() {
-        return Err(format!("brak pliku audio: {}", path.display()));
+        return Err(format!("[audio_missing] no audio file at {}", path.display()));
     }
     if path.extension().and_then(|extension| extension.to_str()) != Some("wav") {
-        return Err("Only local WAV files are supported".into());
+        return Err("[audio_unreadable] only local WAV files are supported".into());
     }
     let managed_root = storage
         .recordings_dir()
         .canonicalize()
-        .map_err(|error| format!("nie udało się zweryfikować katalogu nagrań: {error}"))?;
+        .map_err(|error| format!("[file_failed] could not verify the recordings folder: {error}"))?;
     let canonical = path
         .canonicalize()
-        .map_err(|error| format!("brak pliku audio: {error}"))?;
+        .map_err(|error| format!("[audio_missing] {error}"))?;
     if !canonical.starts_with(&managed_root) {
-        return Err("recording audio path is outside the managed recordings directory".into());
+        return Err("[audio_unreadable] recording audio path is outside the managed recordings directory".into());
     }
     Ok(canonical)
 }
@@ -3012,7 +3009,7 @@ pub fn read_recording_audio(
     state: State<'_, AppState>,
 ) -> Result<Vec<u8>, String> {
     let path = resolve_managed_audio_path(state.storage.as_ref(), &recording_id)?;
-    std::fs::read(&path).map_err(|error| format!("nie udało się odczytać audio: {error}"))
+    std::fs::read(&path).map_err(|error| format!("[audio_unreadable] {error}"))
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -3032,7 +3029,7 @@ pub fn reveal_recordings_dir(state: State<'_, AppState>) -> Result<(), String> {
 #[tauri::command(rename_all = "camelCase")]
 pub fn reveal_model_dir(model: String, state: State<'_, AppState>) -> Result<(), String> {
     if crate::models::spec(&model).is_none() {
-        return Err(format!("Nieznany model: {model}."));
+        return Err(crate::models::DownloadError::UnknownModel(model.clone()).to_string());
     }
     let path = state.engine.model_dir(&model);
     platform::reveal_path(&path).map_err(|error| error.to_string())
@@ -3064,7 +3061,7 @@ fn keep_transcript(storage: &Storage, recording_id: &str, text: &str) -> Result<
     if storage.save_transcript(recording_id, text).map_err(|error| error.to_string())? {
         Ok(())
     } else {
-        Err("recording not found".to_owned())
+        Err("[recording_not_found] recording not found".to_owned())
     }
 }
 
@@ -3178,7 +3175,7 @@ pub fn add_vocabulary(
     state: State<'_, AppState>,
 ) -> Result<VocabularyEntry, String> {
     if term.trim().is_empty() {
-        return Err("The word or phrase is empty.".into());
+        return Err("[term_empty] the word or phrase is empty".into());
     }
     state
         .storage
@@ -3426,7 +3423,7 @@ pub async fn download_model(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    let spec = crate::models::spec(&model).ok_or_else(|| format!("Nieznany model: {model}."))?;
+    let spec = crate::models::spec(&model).ok_or_else(|| crate::models::DownloadError::UnknownModel(model.clone()).to_string())?;
     let total = spec.total_bytes();
     let cancel = Arc::new(AtomicBool::new(false));
 
@@ -3438,7 +3435,7 @@ pub async fn download_model(
         && free < room
     {
         return Err(format!(
-            "Za mało miejsca na dysku: model potrzebuje {} MB, wolne jest {} MB.",
+            "[disk_full needed=\"{}\" free=\"{}\"] not enough disk space, in MB",
             room / (1 << 20),
             free / (1 << 20)
         ));
@@ -3447,7 +3444,7 @@ pub async fn download_model(
     match claim_download(&state.download, &model, total, cancel.clone()) {
         Claim::Started => {}
         Claim::AlreadyRunning => return Ok(()),
-        Claim::Busy(other) => return Err(format!("Trwa już pobieranie modelu {other}.")),
+        Claim::Busy(other) => return Err(format!("[download_busy model=\"{other}\"] another model is downloading")),
     }
     emit_model_progress(&app, &model, "downloading", 0, Some(total));
     emit_state(&app, &state);
@@ -3508,19 +3505,19 @@ pub fn cancel_download(state: State<'_, AppState>) -> Result<(), String> {
 #[tauri::command]
 pub fn delete_model(model: String, state: State<'_, AppState>) -> Result<(), String> {
     if crate::models::spec(&model).is_none() {
-        return Err(format!("Nieznany model: {model}."));
+        return Err(crate::models::DownloadError::UnknownModel(model.clone()).to_string());
     }
     if let Ok(guard) = state.download.lock()
         && guard.as_ref().is_some_and(|active| active.model == model)
     {
-        return Err("Ten model właśnie się pobiera.".to_owned());
+        return Err("[model_downloading] this model is downloading".to_owned());
     }
     match state.snapshot()?.dictation {
         DictationState::Recording { .. }
         | DictationState::Processing { .. }
         | DictationState::Pasting { .. }
         | DictationState::Cancelling { .. } => {
-            return Err("Stop dictating before deleting a model.".into());
+            return Err("[dictation_active] Stop dictating before deleting a model.".into());
         }
         DictationState::Idle | DictationState::Failed { .. } => {}
     }
@@ -3531,13 +3528,13 @@ pub fn delete_model(model: String, state: State<'_, AppState>) -> Result<(), Str
         .model
         .clone();
     if active_model == model {
-        return Err("Select another model before deleting the active one.".into());
+        return Err("[model_in_use] Select another model before deleting the active one.".into());
     }
     let cache = state.model_home.join(&model);
     match std::fs::remove_dir_all(&cache) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(format!("Could not delete the model: {error}")),
+        Err(error) => Err(format!("[model_delete_failed] could not delete the model: {error}")),
     }
 }
 
@@ -3554,7 +3551,7 @@ pub fn get_model_status(state: State<'_, AppState>) -> ModelStatus {
             model: model.clone(),
             revision: String::new(),
             device: None,
-            message: Some(format!("Nieznany model: {model}.")),
+            message: Some(crate::models::DownloadError::UnknownModel(model.clone()).to_string()),
         };
     };
     let installed = state.engine.is_installed(&model);
@@ -3584,7 +3581,7 @@ pub fn update_settings(
 ) -> Result<SettingsUpdateResult, String> {
     let retention = retention_policy(settings.retention_days)?;
     if crate::models::spec(&settings.model).is_none() {
-        return Err(format!("Nieznany model: {}.", settings.model));
+        return Err(crate::models::DownloadError::UnknownModel(settings.model).to_string());
     }
     crate::textops::validate(&mut settings.snippets, &mut settings.app_profiles)?;
     settle_speech_language(&mut settings);
@@ -4031,7 +4028,7 @@ mod tests {
 
         assert!(matches!(
             retry_audio_path(&row),
-            Err(AppError::NotRetryable { message }) if message == "recording audio is missing"
+            Err(AppError::NotRetryable { message }) if message.contains("[audio_missing]")
         ));
     }
 
@@ -5498,7 +5495,7 @@ mod buffered_delivery_tests {
 
     #[test]
     fn start_errors_from_keyboard_or_tray_are_shown_unless_another_press_won() {
-        assert!(start_failure_is_reportable("Najpierw pobierz wybrany model."));
+        assert!(start_failure_is_reportable("[model_missing] the selected model is not downloaded"));
         assert!(start_failure_is_reportable("no input device available"));
         assert!(!start_failure_is_reportable(&CoordinatorError::Busy.to_string()));
         assert!(!start_failure_is_reportable(&CoordinatorError::InvalidState.to_string()));

@@ -63,16 +63,16 @@ fn decode_threads() -> usize {
 
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
-    #[error("the model files for {model} are missing or incomplete")]
+    #[error("[model_incomplete] the model files for {model} are missing or incomplete")]
     ModelIncomplete { model: String },
-    #[error("could not load the model: {0}")]
+    #[error("{}", crate::errors::coded("model_load_failed", format_args!("could not load the model: {}", .0)))]
     Load(String),
-    #[error("could not read the recording: {0}")]
+    #[error("{}", crate::errors::coded("audio_unreadable", format_args!("could not read the recording: {}", .0)))]
     Audio(String),
-    #[error("transcription failed: {0}")]
+    #[error("{}", crate::errors::coded("transcription_failed", format_args!("transcription failed: {}", .0)))]
     Decode(String),
     /// The engine process died or hung (see [`crate::worker`]).
-    #[error("the speech engine stopped: {0}")]
+    #[error("{}", crate::errors::coded("engine_stopped", format_args!("the speech engine stopped: {}", .0)))]
     Crashed(String),
 }
 

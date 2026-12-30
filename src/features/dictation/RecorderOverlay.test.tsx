@@ -141,7 +141,7 @@ describe("fixed compact pill", () => {
       generation: 3,
       recordingId: "",
       kind: "startFailed",
-      detail: "No microphone found",
+      detail: "[no_microphone] no input device",
     };
     const dismissOverlayNotice = vi.fn(async () => snapshotFor({ status: "idle" }));
     renderWithI18n(
@@ -151,9 +151,9 @@ describe("fixed compact pill", () => {
     );
     expect(await screen.findByText(t("overlay.startFailed"))).toHaveAttribute(
       "title",
-      "No microphone found",
+      t("error.no_microphone"),
     );
-    expect(screen.getByRole("alert")).toHaveTextContent("No microphone found");
+    expect(screen.getByRole("alert")).toHaveTextContent(t("error.no_microphone"));
     fireEvent.click(screen.getByRole("button", { name: t("overlay.dismiss") }));
     expect(dismissOverlayNotice).toHaveBeenCalledWith("start", 3);
   });
@@ -162,9 +162,9 @@ describe("fixed compact pill", () => {
     await screen.findByLabelText(t("overlay.micLevel"));
     act(() => {
       view.emitLevel(0.7);
-      view.emitError("Clipboard temporarily busy");
+      view.emitError("[clipboard_failed] temporarily busy");
     });
-    expect(screen.getByRole("alert")).toHaveTextContent("Clipboard temporarily busy");
+    expect(screen.getByRole("alert")).toHaveTextContent(t("error.clipboard_failed"));
     expect(screen.getByLabelText(t("overlay.micLevel"))).toHaveAttribute("data-level", "0.70");
     expect(screen.getByRole("button", { name: t("overlay.stop") })).toBeEnabled();
   });
@@ -270,7 +270,7 @@ describe("initialization and event ownership", () => {
     "initialization %s failure remains retryable",
     async (failure) => {
       const fail = async () => {
-        throw new Error("Initialization unavailable");
+        throw "[storage_failed] database is locked";
       };
       const adapter = adapterStub({
         ...(failure === "snapshot" ? { getAppSnapshot: fail } : {}),
@@ -279,10 +279,7 @@ describe("initialization and event ownership", () => {
         ...(failure === "error" ? { onError: fail } : {}),
       });
       renderWithI18n(<RecorderOverlay adapter={adapter} />);
-      expect(await screen.findByRole("alert")).toHaveAttribute(
-        "title",
-        "Initialization unavailable",
-      );
+      expect(await screen.findByRole("alert")).toHaveAttribute("title", t("error.storage_failed"));
       expect(screen.getByRole("button", { name: t("overlay.initError.retryAria") })).toBeEnabled();
     },
   );

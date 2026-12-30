@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { ChevronDown, Plus, Search, Trash2 } from "../../components/Icons";
 import { EmptyState } from "../../components/EmptyState";
-import type { ToastKind } from "../../components/Toast";
+import type { ShowToast } from "../../components/Toast";
 import type { AppAdapter } from "../../lib/tauri";
 import type { VocabularyEntry, VocabularySuggestion } from "../../lib/types";
 import { normalizeError } from "../../lib/errors";
@@ -22,13 +22,7 @@ const countKey = (count: number) =>
       ? ("vocab.count.few" as const)
       : ("vocab.count.many" as const);
 
-export function VocabularyPage({
-  adapter,
-  onToast,
-}: {
-  adapter: AppAdapter;
-  onToast: (message: string, kind: ToastKind) => void;
-}) {
+export function VocabularyPage({ adapter, onToast }: { adapter: AppAdapter; onToast: ShowToast }) {
   const { t } = useI18n();
   const cache = useMemo(() => getViewCache(adapter), [adapter]);
   const [items, setItems] = useState<VocabularyEntry[]>(() => cache.vocabulary ?? []);

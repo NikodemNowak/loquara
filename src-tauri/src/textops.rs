@@ -100,10 +100,10 @@ pub fn validate(snippets: &mut Vec<Snippet>, profiles: &mut Vec<AppProfile>) -> 
         profile.app = app_key(&profile.app);
     }
     if snippets.len() > 200 || profiles.len() > 100 {
-        return Err("Too many snippets or app profiles.".into());
+        return Err("[snippets_too_many] Too many snippets or app profiles.".into());
     }
     if snippets.iter().any(|snippet| snippet.trigger.chars().count() > 80 || snippet.text.chars().count() > 5000) {
-        return Err("A snippet is too long.".into());
+        return Err("[snippet_too_long] A snippet is too long.".into());
     }
     Ok(())
 }

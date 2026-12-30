@@ -550,12 +550,16 @@ describe("ekran Dyktuj", () => {
 
   test("pokazuje błąd komendy i przywraca przycisk", async () => {
     const startRecording = vi.fn(async () => {
-      throw new Error("Mikrofon zajęty");
+      throw "[microphone_unavailable] device busy";
     });
     const { onToast } = renderState({ status: "idle" }, { startRecording });
     await userEvent.click(screen.getByRole("button", { name: "Zacznij nagrywać" }));
     await waitFor(() =>
-      expect(onToast).toHaveBeenCalledWith(expect.stringContaining("Mikrofon zajęty"), "error"),
+      expect(onToast).toHaveBeenCalledWith(
+        expect.stringContaining("Mikrofon jest niedostępny"),
+        "error",
+        "[microphone_unavailable] device busy",
+      ),
     );
     expect(screen.getByRole("button", { name: "Zacznij nagrywać" })).toBeEnabled();
   });
