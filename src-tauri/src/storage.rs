@@ -93,6 +93,48 @@ pub struct HistoryQuery {
     pub offset: Option<usize>,
 }
 
+/// The parameters `?1..?3` of a history query: status, the text as typed for
+/// a match inside words, and its words for the full-text index, which also
+/// finds them apart, in any order and without diacritics.
+struct HistoryFilter {
+    status: Option<&'static str>,
+    pattern: Option<String>,
+    words: Option<String>,
+}
+
+impl HistoryFilter {
+    fn of(query: &HistoryQuery) -> Self {
+        let search = query.search.as_deref().map(str::trim).unwrap_or_default();
+        let words: Vec<String> = search
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .map(|word| format!("\"{word}\"*"))
+            .collect();
+        let escaped = search.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+        Self {
+            status: query.status.map(RecordingStatus::as_str),
+            pattern: (!search.is_empty()).then(|| format!("%{escaped}%")),
+            words: (!words.is_empty()).then(|| words.join(" ")),
+        }
+    }
+
+    /// Every variant names all three parameters, so they bind the same way.
+    fn condition(&self) -> &'static str {
+        match (&self.pattern, &self.words) {
+            (None, _) => "(?1 IS NULL OR status=?1) AND ?2 IS NULL AND ?3 IS NULL",
+            (Some(_), None) => {
+                "(?1 IS NULL OR status=?1) AND ?3 IS NULL
+                 AND (text LIKE ?2 ESCAPE '\\' OR error LIKE ?2 ESCAPE '\\' OR source_app LIKE ?2 ESCAPE '\\')"
+            }
+            (Some(_), Some(_)) => {
+                "(?1 IS NULL OR status=?1)
+                 AND (rowid IN (SELECT rowid FROM history_fts WHERE history_fts MATCH ?3)
+                      OR text LIKE ?2 ESCAPE '\\' OR error LIKE ?2 ESCAPE '\\' OR source_app LIKE ?2 ESCAPE '\\')"
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VocabularyEntry {
@@ -435,84 +477,40 @@ impl Storage {
     }
 
     pub fn list_history(&self, query: &HistoryQuery) -> Result<Vec<Recording>, StorageError> {
-        let search = query
-            .search
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(|value| format!("%{value}%"));
-        let status = query.status.map(RecordingStatus::as_str);
+        let filter = HistoryFilter::of(query);
         let limit = query.limit.map(|n| n as i64).unwrap_or(-1);
         let offset = query.offset.map(|n| n as i64).unwrap_or(0);
         let connection = self.connection()?;
-        let raw = if let Some(pattern) = search {
-            // Use FTS5 for fast word/prefix search when the query contains
-            // alphanumeric tokens; fall back to LIKE for punctuation-only queries.
-            let fts_query: String = query
-                .search
-                .as_deref()
-                .unwrap_or_default()
-                .split(|c: char| !c.is_alphanumeric())
-                .filter(|token| !token.is_empty())
-                .map(|token| format!("\"{}\"*", token.replace('"', "\"\"")))
-                .collect::<Vec<_>>()
-                .join(" ");
-            if !fts_query.is_empty() {
-                let mut statement = connection.prepare_cached(
-                    "SELECT h.id, h.created_at, h.duration_ms, h.status, h.text, h.model, h.audio_path, h.source_app, h.error, h.peaks
-                     FROM history h
-                     JOIN history_fts f ON f.rowid = h.rowid
-                     WHERE (?1 IS NULL OR h.status=?1)
-                       AND history_fts MATCH ?2
-                     ORDER BY h.created_at DESC, h.id DESC
-                     LIMIT ?3 OFFSET ?4",
-                )?;
-                let matched = statement
-                    .query_map(params![status, fts_query, limit, offset], raw_recording)?
-                    .collect::<Result<Vec<_>, _>>()?;
-                if !matched.is_empty() {
-                    matched
-                } else {
-                    // Fall back to substring LIKE when FTS5 prefix tokens miss
-                    // a middle-of-word query (e.g. "kodow" in "dekodowanie").
-                    let mut like_stmt = connection.prepare_cached(
-                        "SELECT id, created_at, duration_ms, status, text, model, audio_path, source_app, error, peaks
-                         FROM history
-                         WHERE (?1 IS NULL OR status=?1)
-                           AND (COALESCE(text,'') LIKE ?2 OR COALESCE(error,'') LIKE ?2 OR COALESCE(source_app,'') LIKE ?2)
-                         ORDER BY created_at DESC, id DESC
-                         LIMIT ?3 OFFSET ?4",
-                    )?;
-                    like_stmt
-                        .query_map(params![status, pattern, limit, offset], raw_recording)?
-                        .collect::<Result<Vec<_>, _>>()?
-                }
-            } else {
-                let mut statement = connection.prepare_cached(
-                    "SELECT id, created_at, duration_ms, status, text, model, audio_path, source_app, error, peaks
-                     FROM history
-                     WHERE (?1 IS NULL OR status=?1)
-                       AND (COALESCE(text,'') LIKE ?2 OR COALESCE(error,'') LIKE ?2 OR COALESCE(source_app,'') LIKE ?2)
-                     ORDER BY created_at DESC, id DESC
-                     LIMIT ?3 OFFSET ?4",
-                )?;
-                statement
-                    .query_map(params![status, pattern, limit, offset], raw_recording)?
-                    .collect::<Result<Vec<_>, _>>()?
-            }
-        } else {
-            let mut statement = connection.prepare_cached(
-                "SELECT id, created_at, duration_ms, status, text, model, audio_path, source_app, error, peaks
-                 FROM history
-                 WHERE (?1 IS NULL OR status=?1)
-                 ORDER BY created_at DESC, id DESC
-                 LIMIT ?2 OFFSET ?3",
-            )?;
-            statement
-                .query_map(params![status, limit, offset], raw_recording)?
-                .collect::<Result<Vec<_>, _>>()?
-        };
+        let mut statement = connection.prepare_cached(&format!(
+            "SELECT id, created_at, duration_ms, status, text, model, audio_path, source_app, error, peaks
+             FROM history
+             WHERE {}
+             ORDER BY created_at DESC, id DESC
+             LIMIT ?4 OFFSET ?5",
+            filter.condition()
+        ))?;
+        let raw = statement
+            .query_map(params![filter.status, filter.pattern, filter.words, limit, offset], raw_recording)?
+            .collect::<Result<Vec<_>, _>>()?;
         raw.into_iter().map(TryInto::try_into).collect()
+    }
+
+    /// How many recordings a query matches in all, whatever its page.
+    pub fn count_history(&self, query: &HistoryQuery) -> Result<usize, StorageError> {
+        let filter = HistoryFilter::of(query);
+        let connection = self.connection()?;
+        let mut statement = connection
+            .prepare_cached(&format!("SELECT COUNT(*) FROM history WHERE {}", filter.condition()))?;
+        Ok(statement.query_row(params![filter.status, filter.pattern, filter.words], |row| row.get(0))?)
+    }
+
+    /// Stores the user's wording of a finished transcript. Anything else is
+    /// refused: a take that is being transcribed again owns its text.
+    pub fn save_transcript(&self, id: &str, text: &str) -> Result<bool, StorageError> {
+        Ok(self
+            .connection()?
+            .execute("UPDATE history SET text=?2 WHERE id=?1 AND status='completed'", params![id, text])?
+            > 0)
     }
 
     pub fn delete_recording(&self, id: &str) -> Result<bool, StorageError> {
@@ -1496,6 +1494,59 @@ mod tests {
         );
         storage.delete_recording("a").unwrap();
         assert!(storage.get_recording("a").unwrap().is_none());
+    }
+
+    fn found(storage: &Storage, search: &str, limit: usize, offset: usize) -> Vec<String> {
+        let query = HistoryQuery { search: Some(search.into()), limit: Some(limit), offset: Some(offset), ..Default::default() };
+        storage.list_history(&query).unwrap().into_iter().map(|item| item.id).collect()
+    }
+
+    #[test]
+    fn search_pages_agree_with_each_other_and_with_the_count() {
+        let (_temp, storage) = storage();
+        for (index, text) in ["kod źródłowy", "dekodowanie", "Kod pocztowy", "nic", "zakodowane"].into_iter().enumerate() {
+            let mut row = recording(&index.to_string(), RecordingStatus::Completed, Some(text));
+            row.created_at = index as i64;
+            storage.insert_recording(&row).unwrap();
+        }
+        // Whole words and parts of words in one list, newest first.
+        assert_eq!(found(&storage, "kod", 10, 0), ["4", "2", "1", "0"]);
+        assert_eq!(found(&storage, "kod", 3, 0), ["4", "2", "1"]);
+        assert_eq!(found(&storage, "kod", 3, 3), ["0"]);
+        assert!(found(&storage, "kod", 3, 6).is_empty());
+        let query = HistoryQuery { search: Some("kod".into()), limit: Some(1), ..Default::default() };
+        assert_eq!(storage.count_history(&query).unwrap(), 4);
+        assert_eq!(storage.count_history(&HistoryQuery::default()).unwrap(), 5);
+        let failed = HistoryQuery { status: Some(RecordingStatus::Failed), ..Default::default() };
+        assert_eq!(storage.count_history(&failed).unwrap(), 0);
+    }
+
+    #[test]
+    fn search_forgives_diacritics_and_word_order_and_takes_symbols_literally() {
+        let (_temp, storage) = storage();
+        for (id, text) in [("a", "Zażółć gęślą jaźń"), ("b", "rabat 50% od jutra"), ("c", "rabat 500 od jutra"), ("d", "plik_nowy"), ("e", "plik nowy")] {
+            storage.insert_recording(&recording(id, RecordingStatus::Completed, Some(text))).unwrap();
+        }
+        assert_eq!(found(&storage, "jazn gesla", 10, 0), ["a"]);
+        assert_eq!(found(&storage, "0% od", 10, 0), ["b"]);
+        assert_eq!(found(&storage, "k_n", 10, 0), ["d"]);
+        assert_eq!(found(&storage, "%", 10, 0), ["b"]);
+        assert!(found(&storage, "\"' OR 1=1", 10, 0).is_empty());
+    }
+
+    #[test]
+    fn saving_a_transcript_only_touches_finished_text() {
+        let (_temp, storage) = storage();
+        storage.insert_recording(&recording("done", RecordingStatus::Completed, Some("stary"))).unwrap();
+        storage.insert_recording(&recording("busy", RecordingStatus::Processing, Some("stary"))).unwrap();
+
+        assert!(storage.save_transcript("done", "nowy").unwrap());
+        assert!(!storage.save_transcript("busy", "nowy").unwrap());
+        assert!(!storage.save_transcript("missing", "nowy").unwrap());
+
+        assert_eq!(storage.get_recording("done").unwrap().unwrap().text.as_deref(), Some("nowy"));
+        assert_eq!(storage.get_recording("busy").unwrap().unwrap().text.as_deref(), Some("stary"));
+        assert_eq!(found(&storage, "nowy", 10, 0), ["done"]);
     }
 
     #[test]
