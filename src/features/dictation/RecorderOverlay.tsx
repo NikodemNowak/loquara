@@ -156,12 +156,12 @@ export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
     if (snapshot?.settings.language) applyPreference(snapshot.settings.language);
   }, [snapshot?.settings.language, applyPreference]);
 
-  const wanted = overlayWindowSize(status, "mini", Boolean(initError || actionError));
+  const { width, height } = overlayWindowSize(status, "mini", Boolean(initError || actionError));
   const applied = useRef({ width: 0, height: 0 });
   const resizeQueue = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
     if (!isTauri) return;
-    if (applied.current.width === wanted.width && applied.current.height === wanted.height) return;
+    if (applied.current.width === width && applied.current.height === height) return;
     let active = true;
     resizeQueue.current = resizeQueue.current.catch(() => {}).then(async () => {
       if (!active) return;
@@ -170,8 +170,8 @@ export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
       const monitor = await currentMonitor().catch(() => null);
       selfMoving.current = true;
       try {
-        await overlay.setSize(new LogicalSize(wanted.width, wanted.height));
-        applied.current = wanted;
+        await overlay.setSize(new LogicalSize(width, height));
+        applied.current = { width, height };
         const after = await overlay.innerSize();
         if (monitor) {
           const safe = clampOverlayPosition(position, after, monitor.workArea);
@@ -199,7 +199,7 @@ export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
         selfMoving.current = false;
       }
     };
-  }, [wanted.width, wanted.height]);
+  }, [width, height]);
 
   useEffect(() => {
     if (!isTauri) return;
@@ -326,7 +326,7 @@ export function RecorderOverlay({ adapter }: { adapter: AppAdapter }) {
   })();
 
   return <main ref={rootRef} className={`recorder-overlay recorder-overlay--${initError ? "init-error" : state?.status ?? "initializing"}`}
-    style={!isTauri ? { width: wanted.width, height: wanted.height } : undefined}
+    style={!isTauri ? { width, height } : undefined}
     aria-live="polite" title={actionError || undefined} data-tauri-drag-region onMouseDown={startDrag} onContextMenu={(event) => event.preventDefault()}>
     <div className={`overlay-pill${solo ? " overlay-pill--solo" : state?.status === "recording" && !initError ? " overlay-pill--recording" : ""}`}>{body}</div>
     {actionError ? <span className="overlay-sr-only" role="alert">{actionError}</span> : null}

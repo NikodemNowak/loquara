@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { Copy, Mic, Square, X, Check, ArrowRight, RotateCcw } from "../../components/Icons";
+import { Copy, Mic, Square, X, ArrowRight, RotateCcw } from "../../components/Icons";
 import { LevelMeter } from "../../components/LevelMeter";
 import { AudioPlayer } from "../../components/AudioPlayer";
 import { ErrorNote, type ToastKind } from "../../components/Toast";
