@@ -2872,6 +2872,13 @@ pub fn list_history(
         .map_err(|error| error.to_string())
 }
 
+/// How many recordings match in the whole history, so the interface can
+/// offer to clear failed ones it has not loaded.
+#[tauri::command(rename_all = "camelCase")]
+pub fn count_history(query: HistoryQuery, state: State<'_, AppState>) -> Result<usize, String> {
+    state.storage.count_history(&query).map_err(|error| error.to_string())
+}
+
 #[tauri::command(rename_all = "camelCase")]
 pub fn delete_history(recording_id: String, state: State<'_, AppState>) -> Result<bool, AppError> {
     delete_history_safely(&state.machine, state.storage.as_ref(), &recording_id)
@@ -3009,26 +3016,34 @@ pub fn reveal_model_dir(model: String, state: State<'_, AppState>) -> Result<(),
     platform::reveal_path(&path).map_err(|error| error.to_string())
 }
 
+/// Keeps a transcript as the user is typing it. Nothing is learnt from half
+/// a word; `correct_transcript` does that once the edit is over.
+#[tauri::command(rename_all = "camelCase")]
+pub fn save_transcript(recording_id: String, text: String, state: State<'_, AppState>) -> Result<(), String> {
+    keep_transcript(&state.storage, &recording_id, &text)
+}
+
+/// Ends an edit: stores the text and learns from what changed since
+/// `previous`, the wording the user started from.
 #[tauri::command(rename_all = "camelCase")]
 pub fn correct_transcript(
     recording_id: String,
+    previous: String,
     text: String,
     state: State<'_, AppState>,
 ) -> Result<usize, String> {
-    let recording = state
-        .storage
-        .get_recording(&recording_id)
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| "recording not found".to_owned())?;
-    let previous = recording.text.unwrap_or_default();
-    let learned = learn_vocabulary(&previous, &text, |term, aliases| {
+    keep_transcript(&state.storage, &recording_id, &text)?;
+    learn_vocabulary(&previous, &text, |term, aliases| {
         state.storage.add_vocabulary(term, aliases).map(|_| ()).map_err(|error| error.to_string())
-    })?;
-    state
-        .storage
-        .update_status(&recording_id, recording.status, Some(&text), None, None, None)
-        .map_err(|error| error.to_string())?;
-    Ok(learned)
+    })
+}
+
+fn keep_transcript(storage: &Storage, recording_id: &str, text: &str) -> Result<(), String> {
+    if storage.save_transcript(recording_id, text).map_err(|error| error.to_string())? {
+        Ok(())
+    } else {
+        Err("recording not found".to_owned())
+    }
 }
 
 /// Stores each misrecognition the user fixed by hand as a term, with what

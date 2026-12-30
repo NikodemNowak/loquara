@@ -257,7 +257,7 @@ const mainScenes: Omit<Scene, "window">[] = [
     steps: async (lang) => {
       await openHistory();
       await ui.type("history.transcript.title", `${notes(lang)[0].text} Loquara.`);
-      await ui.see(translate("history.action.saveFix"));
+      await ui.see(translate("history.transcript.saved"));
     },
   },
   {

@@ -23,13 +23,17 @@ const fallbackSettings: AppSettings = {
   snippets: [],
   appProfiles: [],
 };
+/** The start page shows two notes; a few more make up for ones without speech. */
+const RECENT_QUERY = { status: "completed", limit: 10 } as const;
+
 export function useAppModel(adapter: AppAdapter, onError: (message: string) => void) {
   const [snapshot, setSnapshot] = useState<AppSnapshot>({
     dictation: { status: "idle" },
     settings: fallbackSettings,
     modelLoading: false,
   });
-  const [history, setHistory] = useState<Recording[]>([]);
+  const [recent, setRecent] = useState<Recording[]>([]);
+  const [historyRevision, setHistoryRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const previousStatus = useRef(snapshot.dictation.status);
   const mounted = useRef(true);
@@ -42,10 +46,11 @@ export function useAppModel(adapter: AppAdapter, onError: (message: string) => v
   }, []);
   const refreshHistory = useCallback(async () => {
     const seq = ++historySeq.current;
+    setHistoryRevision((revision) => revision + 1);
     try {
-      const next = await adapter.listHistory({ limit: 250 });
+      const next = await adapter.listHistory(RECENT_QUERY);
       if (mounted.current && seq === historySeq.current) {
-        setHistory(next);
+        setRecent(next);
       }
     } catch (error) {
       if (mounted.current) {
@@ -62,8 +67,8 @@ export function useAppModel(adapter: AppAdapter, onError: (message: string) => v
       else unlisten();
     };
     const initHistorySeq = ++historySeq.current;
-    Promise.all([adapter.getAppSnapshot(), adapter.listHistory({ limit: 250 })])
-      .then(([nextSnapshot, nextHistory]) => {
+    Promise.all([adapter.getAppSnapshot(), adapter.listHistory(RECENT_QUERY)])
+      .then(([nextSnapshot, nextRecent]) => {
         if (!active) return;
         if (!stateEventSeen) {
           previousStatus.current = nextSnapshot.dictation.status;
@@ -72,7 +77,7 @@ export function useAppModel(adapter: AppAdapter, onError: (message: string) => v
         if (nextSnapshot.startupWarning)
           onError(translate("useAppModel.startupWarning", { error: nextSnapshot.startupWarning }));
         if (initHistorySeq === historySeq.current) {
-          setHistory(nextHistory);
+          setRecent(nextRecent);
         }
       })
       .catch((error) => {
@@ -97,5 +102,5 @@ export function useAppModel(adapter: AppAdapter, onError: (message: string) => v
       unlisteners.forEach((unlisten) => unlisten());
     };
   }, [adapter, onError, refreshHistory]);
-  return { snapshot, setSnapshot, history, refreshHistory, loading };
+  return { snapshot, setSnapshot, recent, historyRevision, refreshHistory, loading };
 }

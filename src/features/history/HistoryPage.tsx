@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Copy, FolderOpen, RotateCcw, Search, Trash2 } from "../../components/Icons";
 import { EmptyState } from "../../components/EmptyState";
@@ -12,35 +12,46 @@ import { ErrorNote, type ToastKind } from "../../components/Toast";
 import { useAsyncAction } from "../../lib/useAsyncAction";
 import { dateLocale, useI18n } from "../../lib/i18n";
 import { errorDetail, normalizeError } from "../../lib/errors";
+import { dayLabel, groupByDay } from "./days";
+import { transcriptDrafts, useTranscriptDraft } from "./transcriptDrafts";
+import { useHistory } from "./useHistory";
+
+const SEARCH_DELAY_MS = 120;
 
 const formatDuration = (ms: number) =>
   `${String(Math.floor(ms / 60_000)).padStart(2, "0")}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
 
 export function HistoryPage({
   adapter,
-  recordings,
+  revision,
   initialSelectedId,
-  onRefresh,
+  onChanged,
   onToast,
 }: {
   adapter: AppAdapter;
-  recordings: Recording[];
+  /** Grows whenever recordings change, which reloads the list. */
+  revision: number;
   initialSelectedId?: string;
-  onRefresh: () => Promise<void>;
+  onChanged: () => Promise<void>;
   onToast: (message: string, kind: ToastKind) => void;
 }) {
   const { t, lang } = useI18n();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<RecordingStatus | "all">("all");
-  const [selectedId, setSelectedId] = useState(initialSelectedId ?? recordings[0]?.id);
-  const [draft, setDraft] = useState(() => {
-    const initial = recordings.find((item) => item.id === (initialSelectedId ?? recordings[0]?.id));
-    return initial?.text ?? "";
-  });
+  const [query, setQuery] = useState("");
+  const { items, phase, error, hasMore, loadingMore, failedCount, reload, loadMore } = useHistory(
+    adapter,
+    query,
+    filter === "all" ? undefined : filter,
+    revision,
+  );
+  const [selectedId, setSelectedId] = useState(initialSelectedId);
   const [pendingClear, setPendingClear] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<string>();
   const [inspectorReady, setInspectorReady] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
   const selectedRowRef = useRef<HTMLButtonElement>(null);
+  const olderRef = useRef<HTMLButtonElement>(null);
   const { busy, pendingKey, run } = useAsyncAction(onToast);
 
   const labels: Record<RecordingStatus, string> = {
@@ -57,11 +68,12 @@ export function HistoryPage({
     item.status === "failed" || item.status === "cancelled" || missingTranscript(item);
   const inProgress = (item: Recording) =>
     item.status === "recording" || item.status === "processing";
-  const rowLabel = (item: Recording) =>
-    item.text?.trim()
-      ? item.text
-      : (item.error ??
-        (item.status === "completed" ? t("history.transcript.missing") : labels[item.status]));
+  const rowLabel = (item: Recording) => {
+    const text = drafts.get(item.id)?.text ?? item.text;
+    if (text?.trim()) return text;
+    if (item.error) return normalizeError(item.error);
+    return item.status === "completed" ? t("history.transcript.missing") : labels[item.status];
+  };
   const locale = dateLocale(lang);
   const timeFormatter = useMemo(
     () => new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }),
@@ -69,35 +81,32 @@ export function HistoryPage({
   );
   const formatTime = (timestamp: number) => timeFormatter.format(timestamp);
 
-  const deferredSearch = useDeferredValue(search);
-  const normalized = deferredSearch.toLocaleLowerCase(locale);
-  const filtered = useMemo(
-    () =>
-      recordings.filter((item) => {
-        const matchesStatus = filter === "all" || item.status === filter;
-        if (!normalized) return matchesStatus;
-        const haystack =
-          `${item.text ?? ""} ${item.error ?? ""} ${item.sourceApp ?? ""}`.toLocaleLowerCase(
-            locale,
-          );
-        return matchesStatus && haystack.includes(normalized);
-      }),
-    [filter, locale, normalized, recordings],
-  );
-  const selected = filtered.find((item) => item.id === selectedId) ?? filtered[0];
-  const failedCount = useMemo(
-    () => recordings.filter((item) => item.status === "failed").length,
-    [recordings],
-  );
-  const edited = Boolean(selected) && draft.trim() !== (selected?.text ?? "");
+  const days = useMemo(() => groupByDay(items), [items]);
+  const selected = items.find((item) => item.id === selectedId) ?? items[0];
+
+  const drafts = transcriptDrafts(adapter);
+  const draft = useTranscriptDraft(drafts, selected?.id);
+  const text = draft?.text ?? selected?.text ?? "";
 
   useEffect(() => {
-    if (!selectedId && recordings[0]) setSelectedId(recordings[0].id);
-  }, [recordings, selectedId]);
+    const timer = window.setTimeout(() => setQuery(search.trim()), SEARCH_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
-    setDraft(selected?.text ?? "");
-  }, [selected?.id, selected?.text]);
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, [query, filter]);
+
+  useEffect(() => {
+    if (!selectedId && items[0]) setSelectedId(items[0].id);
+  }, [items, selectedId]);
+
+  useEffect(() => {
+    const id = selected?.id;
+    return () => {
+      if (id) void drafts.finish(id);
+    };
+  }, [drafts, selected?.id]);
 
   useEffect(() => {
     setInspectorReady(false);
@@ -109,12 +118,29 @@ export function HistoryPage({
     selectedRowRef.current?.scrollIntoView({ block: "nearest" });
   }, [selectedId]);
 
+  const showOlder = useCallback(
+    () => void run("older", loadMore, "useAppModel.loadHistoryError"),
+    [loadMore, run],
+  );
+  useEffect(() => {
+    if (!olderRef.current || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) showOlder();
+      },
+      { root: listRef.current, rootMargin: "400px" },
+    );
+    observer.observe(olderRef.current);
+    return () => observer.disconnect();
+  }, [showOlder]);
+
   const action = (key: string, fn: () => Promise<unknown>) =>
     run(key, async () => {
+      if (selected) await drafts.finish(selected.id);
       await fn();
-      await onRefresh();
+      await onChanged();
     });
-  const copy = (text: string) =>
+  const copy = () =>
     run(
       "copy",
       async () => {
@@ -179,60 +205,93 @@ export function HistoryPage({
 
       <div className="history-workspace">
         <div
+          ref={listRef}
           className="history-list"
+          aria-busy={phase === "loading"}
           aria-label={t("history.list.label")}
           onKeyDown={(event) => {
             if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-            if (!filtered.length) return;
+            if (!items.length) return;
             event.preventDefault();
-            const currentIndex = filtered.findIndex((item) => item.id === selected?.id);
+            const currentIndex = items.findIndex((item) => item.id === selected?.id);
             const nextIndex =
               event.key === "ArrowDown"
-                ? Math.min(filtered.length - 1, currentIndex + 1)
+                ? Math.min(items.length - 1, currentIndex + 1)
                 : Math.max(0, currentIndex - 1);
-            const next = filtered[nextIndex];
+            const next = items[nextIndex];
             if (next && next.id !== selected?.id) {
               setInspectorReady(false);
               setSelectedId(next.id);
             }
           }}
         >
-          {filtered.map((item) => (
-            <button
-              key={item.id}
-              ref={item.id === selected?.id ? selectedRowRef : undefined}
-              className={`history-row ${selected?.id === item.id ? "history-row--selected" : ""}`}
-              onClick={() => {
-                setInspectorReady(false);
-                setSelectedId(item.id);
-              }}
-              aria-current={selected?.id === item.id ? "true" : undefined}
-              aria-label={rowLabel(item)}
-            >
-              <span className="history-row__copy">
-                <span
-                  className={`history-row__text ${item.text?.trim() ? "" : "history-row__text--empty"}`}
+          {days.map((day) => (
+            <Fragment key={day[0].id}>
+              <h2 className="history-day">{dayLabel(day[0].createdAt, Date.now(), lang)}</h2>
+              {day.map((item) => (
+                <button
+                  key={item.id}
+                  ref={item.id === selected?.id ? selectedRowRef : undefined}
+                  className={`history-row ${selected?.id === item.id ? "history-row--selected" : ""}`}
+                  onClick={() => {
+                    setInspectorReady(false);
+                    setSelectedId(item.id);
+                  }}
+                  aria-current={selected?.id === item.id ? "true" : undefined}
+                  aria-label={rowLabel(item)}
                 >
-                  {rowLabel(item)}
-                </span>
-                <span className="history-row__meta">
-                  {item.status !== "completed" && (
+                  <span className="history-row__copy">
                     <span
-                      className={`record-status record-status--${item.status}`}
-                      title={labels[item.status]}
-                    />
-                  )}
-                  <time dateTime={new Date(item.createdAt).toISOString()}>
-                    {formatTime(item.createdAt)}
-                  </time>
-                  <span>{formatDuration(item.durationMs)}</span>
-                  {item.sourceApp && <span>{item.sourceApp}</span>}
-                </span>
-              </span>
-              <Waveform peaks={item.peaks} />
-            </button>
+                      className={`history-row__text ${item.text?.trim() ? "" : "history-row__text--empty"}`}
+                    >
+                      {rowLabel(item)}
+                    </span>
+                    <span className="history-row__meta">
+                      {item.status !== "completed" && (
+                        <span
+                          className={`record-status record-status--${item.status}`}
+                          title={labels[item.status]}
+                        />
+                      )}
+                      <time dateTime={new Date(item.createdAt).toISOString()}>
+                        {formatTime(item.createdAt)}
+                      </time>
+                      <span>{formatDuration(item.durationMs)}</span>
+                      {item.sourceApp && <span>{item.sourceApp}</span>}
+                    </span>
+                  </span>
+                  <Waveform peaks={item.peaks} />
+                </button>
+              ))}
+            </Fragment>
           ))}
-          {!filtered.length && (
+          {hasMore && (
+            <button
+              ref={olderRef}
+              className="text-button history-older"
+              disabled={loadingMore}
+              onClick={showOlder}
+            >
+              {t(loadingMore ? "history.loadingMore" : "history.loadMore")}
+            </button>
+          )}
+          {phase === "loading" && (
+            <div className="panel-loading" role="status">
+              {t("history.loading")}
+            </div>
+          )}
+          {phase === "failed" && (
+            <EmptyState
+              title={t("history.loadError.title")}
+              description={normalizeError(error)}
+              action={
+                <button className="primary-button" onClick={() => void reload()}>
+                  {t("common.retryAction")}
+                </button>
+              }
+            />
+          )}
+          {phase === "ready" && !items.length && (
             <EmptyState
               icon={<Search size={18} />}
               title={t("history.empty.title")}
@@ -248,37 +307,44 @@ export function HistoryPage({
                 <div className="inspector-transcript">
                   <div className="inspector-transcript__head">
                     <span>{t("history.transcript.title")}</span>
-                    {edited && (
-                      <button
-                        className="primary-button"
-                        disabled={busy || !draft.trim()}
-                        onClick={() =>
-                          void action("learn", async () => {
-                            const learned = await adapter.correctTranscript(
-                              selected.id,
-                              draft.trim(),
-                            );
-                            if (learned > 0) {
-                              onToast(
-                                learned === 1
-                                  ? t("history.transcript.savedOne")
-                                  : t("history.transcript.savedMany", { count: learned }),
-                                "success",
-                              );
-                            }
-                          })
-                        }
-                      >
-                        {t("history.action.saveFix")}
-                      </button>
-                    )}
+                    <span className="inspector-transcript__status" role="status">
+                      {draft?.status === "saving" && t("history.transcript.saving")}
+                      {draft?.status === "saved" && t("history.transcript.saved")}
+                    </span>
                   </div>
                   <textarea
                     className="transcript-edit"
-                    value={draft}
+                    value={text}
                     aria-label={t("history.transcript.title")}
-                    onChange={(event) => setDraft(event.target.value)}
+                    onChange={(event) =>
+                      drafts.edit(selected.id, selected.text ?? "", event.target.value)
+                    }
+                    onBlur={() => {
+                      // Leaving the app in the middle of a word is not the end of the edit.
+                      if (document.hasFocus()) void drafts.finish(selected.id);
+                      else void drafts.save(selected.id);
+                    }}
                   />
+                  {draft && !text.trim() && draft.saved.trim() && (
+                    <p className="inspector-hint">{t("history.transcript.blank")}</p>
+                  )}
+                  {draft?.status === "failed" && (
+                    <div className="inspector-save-error">
+                      <ErrorNote
+                        live
+                        message={t("history.transcript.saveFailed", {
+                          error: normalizeError(draft.error),
+                        })}
+                        detail={errorDetail(draft.error)}
+                      />
+                      <button
+                        className="text-button"
+                        onClick={() => void drafts.finish(selected.id)}
+                      >
+                        {t("common.retry")}
+                      </button>
+                    </div>
+                  )}
                   {missingTranscript(selected) && (
                     <p className="inspector-hint">{t("history.transcript.emptyHint")}</p>
                   )}
@@ -326,20 +392,20 @@ export function HistoryPage({
               <div className="inspector-actions">
                 <button
                   className="text-button"
-                  disabled={!selected.text || busy}
-                  onClick={() => void copy(selected.text ?? "")}
+                  disabled={!text.trim() || busy}
+                  onClick={() => void copy()}
                 >
                   <Copy size={14} />
                   {pendingKey === "copy" ? t("history.action.copying") : t("history.action.copy")}
                 </button>
                 <button
                   className="text-button"
-                  disabled={!selected.text || busy}
+                  disabled={!text.trim() || busy}
                   onClick={() => void action("paste", () => adapter.pasteTranscript(selected.id))}
                 >
                   {pendingKey === "paste" ? t("common.pasting") : t("history.action.paste")}
                 </button>
-                {selected.text && (
+                {text.trim() && (
                   <button
                     className="text-button"
                     disabled={busy}
@@ -376,7 +442,10 @@ export function HistoryPage({
                     className="text-button"
                     disabled={busy}
                     onClick={() =>
-                      void action("retry", () => adapter.retryTranscription(selected.id))
+                      void action("retry", async () => {
+                        await adapter.retryTranscription(selected.id);
+                        drafts.discard(selected.id);
+                      })
                     }
                   >
                     <RotateCcw size={14} />
@@ -421,7 +490,11 @@ export function HistoryPage({
         onConfirm={() => {
           const id = pendingDelete;
           setPendingDelete(undefined);
-          if (id) void action("delete", () => adapter.deleteHistory(id));
+          if (id)
+            void action("delete", async () => {
+              await adapter.deleteHistory(id);
+              drafts.discard(id);
+            });
         }}
       />
       <ConfirmDialog

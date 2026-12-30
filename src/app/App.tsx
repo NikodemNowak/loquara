@@ -16,9 +16,10 @@ import { HistoryPage } from "../features/history/HistoryPage";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { VocabularyPage } from "../features/vocabulary/VocabularyPage";
 import { clearModelCache, preloadViewData } from "../lib/viewCache";
-import { getAdapter, type AppAdapter } from "../lib/tauri";
+import { getAdapter, isTauriWindow, type AppAdapter } from "../lib/tauri";
 import { useI18n, type TranslationKey } from "../lib/i18n";
 import { useAppModel } from "./useAppModel";
+import { useTranscriptSaving } from "./useTranscriptSaving";
 import { errorDetail, normalizeError } from "../lib/errors";
 
 type PageId = "dictate" | "history" | "vocabulary" | "settings";
@@ -31,10 +32,6 @@ const navLabels: Record<PageId, TranslationKey> = {
   vocabulary: "vocab.title",
   settings: "nav.settings",
 };
-
-function isTauriWindow(): boolean {
-  return "__TAURI_INTERNALS__" in window;
-}
 
 export function App({ adapter: adapterProp }: { adapter?: AppAdapter }) {
   const adapter = useMemo(() => adapterProp ?? getAdapter(), [adapterProp]);
@@ -60,7 +57,10 @@ export function App({ adapter: adapterProp }: { adapter?: AppAdapter }) {
     (id: number) => setToasts((items) => items.filter((item) => item.id !== id)),
     [],
   );
-  const { snapshot, setSnapshot, history, refreshHistory, loading } = useAppModel(adapter, toast);
+  const { snapshot, setSnapshot, recent, historyRevision, refreshHistory, loading } = useAppModel(
+    adapter,
+    toast,
+  );
   // Name, maker and readiness all ride on the snapshot, which is broadcast on
   // every state change. Asking for them separately meant a query that missed
   // once — before the window was ready — left the panel insisting there was
@@ -146,6 +146,7 @@ export function App({ adapter: adapterProp }: { adapter?: AppAdapter }) {
     applyPreference(snapshot.settings.language);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snapshot.settings.language]);
+  useTranscriptSaving(adapter, refreshHistory, toast);
   const minimize = useCallback(() => {
     if (isTauriWindow()) void getCurrentWindow().minimize();
   }, []);
@@ -173,7 +174,7 @@ export function App({ adapter: adapterProp }: { adapter?: AppAdapter }) {
       <DictatePage
         adapter={adapter}
         snapshot={snapshot}
-        recordings={history}
+        recordings={recent}
         modelReady={installed === "ready"}
         onSnapshot={setSnapshot}
         onHistory={openHistory}
@@ -184,9 +185,9 @@ export function App({ adapter: adapterProp }: { adapter?: AppAdapter }) {
     content = (
       <HistoryPage
         adapter={adapter}
-        recordings={history}
+        revision={historyRevision}
         initialSelectedId={historySelectedId}
-        onRefresh={refreshHistory}
+        onChanged={refreshHistory}
         onToast={toast}
       />
     );

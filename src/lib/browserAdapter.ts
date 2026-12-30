@@ -5,6 +5,7 @@ import type {
   InputDevicesChanged,
   ModelDescriptor,
   HardwareInfo,
+  HistoryQuery,
   Recording,
   VocabularyEntry,
   VocabularySuggestion,
@@ -184,6 +185,19 @@ export function createBrowserAdapter(seed: DemoSeed = {}): AppAdapter {
   };
   let history = seed.history ?? demoHistory();
   let vocabulary = seed.vocabulary ?? demoVocabulary;
+  const matching = (query: HistoryQuery) => {
+    const term = query.search?.trim().toLocaleLowerCase("pl") ?? "";
+    return history.filter(
+      (item) =>
+        (!query.status || item.status === query.status) &&
+        `${item.text ?? ""} ${item.error ?? ""} ${item.sourceApp ?? ""}`
+          .toLocaleLowerCase("pl")
+          .includes(term),
+    );
+  };
+  const saveText = (recordingId: string, text: string) => {
+    history = history.map((item) => (item.id === recordingId ? { ...item, text } : item));
+  };
   const stateListeners = new Set<Listener<AppSnapshot>>();
   const levelListeners = new Set<Listener<number>>();
   const emit = () => stateListeners.forEach((listener) => listener(snapshot));
@@ -321,20 +335,10 @@ export function createBrowserAdapter(seed: DemoSeed = {}): AppAdapter {
     },
     pasteTranscript: async () => undefined,
     listHistory: async (query) => {
-      const term = query.search?.toLocaleLowerCase("pl") ?? "";
-      const matched = history.filter(
-        (item) =>
-          (!query.status || item.status === query.status) &&
-          (!term ||
-            `${item.text ?? ""} ${item.error ?? ""} ${item.sourceApp ?? ""}`
-              .toLocaleLowerCase("pl")
-              .includes(term)),
-      );
       const offset = query.offset ?? 0;
-      return query.limit !== undefined
-        ? matched.slice(offset, offset + query.limit)
-        : matched.slice(offset);
+      return matching(query).slice(offset, offset + (query.limit ?? Infinity));
     },
+    countHistory: async (query) => matching(query).length,
     deleteHistory: async (recordingId) => {
       const before = history.length;
       history = history.filter((item) => item.id !== recordingId);
@@ -355,7 +359,11 @@ export function createBrowserAdapter(seed: DemoSeed = {}): AppAdapter {
     revealRecording: async () => undefined,
     openRecordingsFolder: async () => undefined,
     openModelFolder: async () => undefined,
-    correctTranscript: async () => 0,
+    saveTranscript: async (recordingId, text) => saveText(recordingId, text),
+    correctTranscript: async (recordingId, _previous, text) => {
+      saveText(recordingId, text);
+      return 0;
+    },
     listVocabulary: async () => [...vocabulary],
     addVocabulary: async (term, aliases) => {
       const existing = vocabulary.find(

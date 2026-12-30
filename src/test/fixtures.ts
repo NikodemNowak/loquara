@@ -1,5 +1,11 @@
 import type { AppAdapter } from "../lib/tauri";
-import type { AppSettings, AppSnapshot, Recording, VocabularyEntry } from "../lib/types";
+import type {
+  AppSettings,
+  AppSnapshot,
+  HistoryQuery,
+  Recording,
+  VocabularyEntry,
+} from "../lib/types";
 export const recordings: Recording[] = [
   {
     id: "failed-1",
@@ -73,6 +79,15 @@ export const snapshot: AppSnapshot = {
   },
   modelLoading: false,
 };
+/** What the backend answers to a history query, for a list held in a test. */
+export function historyPage(items: Recording[], query: HistoryQuery): Recording[] {
+  const term = query.search?.toLowerCase() ?? "";
+  const offset = query.offset ?? 0;
+  return items
+    .filter((item) => !query.status || item.status === query.status)
+    .filter((item) => `${item.text ?? ""} ${item.error ?? ""}`.toLowerCase().includes(term))
+    .slice(offset, offset + (query.limit ?? Infinity));
+}
 export function adapterStub(overrides: Partial<AppAdapter> = {}): AppAdapter {
   const vocabulary: VocabularyEntry[] = [];
   let currentSettings = { ...settings };
@@ -92,7 +107,8 @@ export function adapterStub(overrides: Partial<AppAdapter> = {}): AppAdapter {
     setShortcutSuspended: async () => undefined,
     retryTranscription: async () => snapshot,
     pasteTranscript: async () => undefined,
-    listHistory: async () => recordings,
+    listHistory: async (query) => historyPage(recordings, query),
+    countHistory: async (query) => historyPage(recordings, query).length,
     deleteHistory: async () => true,
     exportTranscript: async () => "exported.txt",
     clearFailedRecordings: async () => 0,
@@ -101,6 +117,7 @@ export function adapterStub(overrides: Partial<AppAdapter> = {}): AppAdapter {
     revealRecording: async () => undefined,
     openRecordingsFolder: async () => undefined,
     openModelFolder: async () => undefined,
+    saveTranscript: async () => undefined,
     correctTranscript: async () => 0,
     listVocabulary: async () => vocabulary,
     addVocabulary: async (term, aliases) => {

@@ -4,11 +4,17 @@ import type {
   InputDeviceInfo,
   ModelDescriptor,
   ModelStatus,
+  Recording,
   VocabularyEntry,
   VocabularySuggestion,
 } from "./types";
 
+/** How many recordings the history loads at a time. */
+export const HISTORY_PAGE = 50;
+
 export interface ViewCacheEntry {
+  /** The newest page of the unfiltered history. */
+  history?: Recording[];
   vocabulary?: VocabularyEntry[];
   vocabularySuggestions?: VocabularySuggestion[];
   devices?: InputDeviceInfo[];
@@ -45,6 +51,12 @@ export function preloadViewData(adapter: AppAdapter, activeModel?: string): void
   const entry = getViewCache(adapter);
   if (entry.preloaded) return;
   entry.preloaded = true;
+
+  void Promise.resolve(adapter.listHistory?.({ limit: HISTORY_PAGE, offset: 0 }))
+    .then((items) => {
+      if (Array.isArray(items)) entry.history ??= items;
+    })
+    .catch(() => undefined);
 
   void Promise.resolve(adapter.listVocabulary?.())
     .then((items) => {

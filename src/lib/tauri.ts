@@ -38,6 +38,8 @@ export interface AppAdapter {
   retryTranscription(recordingId: string): Promise<AppSnapshot>;
   pasteTranscript(recordingId?: string): Promise<void>;
   listHistory(query: HistoryQuery): Promise<Recording[]>;
+  /** How many recordings match in the whole history, whatever the page. */
+  countHistory(query: HistoryQuery): Promise<number>;
   deleteHistory(recordingId: string): Promise<boolean>;
   exportTranscript(recordingId: string): Promise<string>;
   clearFailedRecordings(): Promise<number>;
@@ -46,7 +48,10 @@ export interface AppAdapter {
   revealRecording(recordingId: string): Promise<void>;
   openRecordingsFolder(): Promise<void>;
   openModelFolder(modelKey: string): Promise<void>;
-  correctTranscript(recordingId: string, text: string): Promise<number>;
+  /** Keeps the text of an edit that is still going on. */
+  saveTranscript(recordingId: string, text: string): Promise<void>;
+  /** Ends an edit and returns how many words the vocabulary learnt from it. */
+  correctTranscript(recordingId: string, previous: string, text: string): Promise<number>;
   listVocabulary(): Promise<VocabularyEntry[]>;
   /** Adding a term that already exists merges the aliases into it. */
   addVocabulary(term: string, aliases: string[]): Promise<VocabularyEntry>;
@@ -107,6 +112,7 @@ const realAdapter: AppAdapter = {
   retryTranscription: (recordingId) => invoke("retry_transcription", { recordingId }),
   pasteTranscript: (recordingId) => invoke("paste_transcript", { recordingId }),
   listHistory: (query) => invokeAfterStateReady("list_history", { query }),
+  countHistory: (query) => invoke("count_history", { query }),
   deleteHistory: (recordingId) => invoke("delete_history", { recordingId }),
   exportTranscript: (recordingId) => invoke("export_transcript", { recordingId }),
   clearFailedRecordings: () => invoke("clear_failed_recordings"),
@@ -115,7 +121,9 @@ const realAdapter: AppAdapter = {
   revealRecording: (recordingId) => invoke("reveal_recording", { recordingId }),
   openRecordingsFolder: () => invoke("reveal_recordings_dir"),
   openModelFolder: (modelKey) => invoke("reveal_model_dir", { model: modelKey }),
-  correctTranscript: (recordingId, text) => invoke("correct_transcript", { recordingId, text }),
+  saveTranscript: (recordingId, text) => invoke("save_transcript", { recordingId, text }),
+  correctTranscript: (recordingId, previous, text) =>
+    invoke("correct_transcript", { recordingId, previous, text }),
   listVocabulary: () => invoke("list_vocabulary"),
   addVocabulary: (term, aliases) => invoke("add_vocabulary", { term, aliases }),
   deleteVocabulary: (id) => invoke("delete_vocabulary", { id }),
@@ -149,10 +157,13 @@ const realAdapter: AppAdapter = {
   },
 };
 
+export function isTauriWindow(): boolean {
+  return "__TAURI_INTERNALS__" in window;
+}
+
 let browserAdapter: AppAdapter | undefined;
 export function getAdapter(): AppAdapter {
-  const isTauri = "__TAURI_INTERNALS__" in window;
-  if (isTauri || import.meta.env?.PROD) return realAdapter;
+  if (isTauriWindow() || import.meta.env?.PROD) return realAdapter;
   browserAdapter ??= createBrowserAdapter();
   return browserAdapter;
 }
