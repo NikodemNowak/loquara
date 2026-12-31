@@ -7,8 +7,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::Music;
 use crate::place::Place;
+use crate::{Music, Step};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -25,6 +25,8 @@ pub struct Settings {
     pub overlay_place: Place,
     /// The one somebody writes on, unless they chose another.
     pub overlay_screen: Option<String>,
+    /// Where the first start goes on. None when it is over, also for whoever had Loquara before there was one.
+    pub welcome: Option<Step>,
 }
 
 impl Default for Settings {
@@ -37,6 +39,7 @@ impl Default for Settings {
             overlay_is_small: false,
             overlay_place: Place::default(),
             overlay_screen: None,
+            welcome: None,
         }
     }
 }
@@ -85,6 +88,11 @@ impl Store {
 
     pub fn models(&self) -> PathBuf {
         self.folder.join("models")
+    }
+
+    /// Nobody has used Loquara here yet.
+    pub fn is_new(&self) -> bool {
+        !self.folder.join("settings.json").exists() && !self.notes_file().exists()
     }
 
     pub fn settings(&self) -> Settings {
@@ -179,6 +187,7 @@ mod tests {
     fn settings_survive_and_broken_ones_are_replaced() {
         let store = store("settings");
         assert_eq!(store.settings(), Settings::default());
+        assert!(store.is_new());
         let settings = Settings {
             shortcut: "F9".to_owned(),
             languages: vec!["pl".to_owned()],
@@ -187,10 +196,12 @@ mod tests {
             overlay_is_small: true,
             overlay_place: serde_json::from_str(r#"{"x":0.25,"y":0.1}"#).unwrap(),
             overlay_screen: Some("HDMI-1".to_owned()),
+            welcome: Some(Step::Shortcut),
         };
         store.save_settings(&settings).unwrap();
+        assert!(!store.is_new());
         assert_eq!(store.settings(), settings);
-        // From before the overlay and the music had any.
+        // From before the overlay and the music had any. Nobody there needs an introduction.
         fs::write(store.folder.join("settings.json"), r#"{"shortcut":"F9","languages":["pl"],"microphone":"a:b"}"#)
             .unwrap();
         let old = Settings {
@@ -198,6 +209,7 @@ mod tests {
             overlay_is_small: false,
             overlay_place: Place::default(),
             overlay_screen: None,
+            welcome: None,
             ..settings
         };
         assert_eq!(store.settings(), old);

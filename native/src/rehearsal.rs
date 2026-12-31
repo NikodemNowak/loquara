@@ -1,10 +1,20 @@
 //! Plays a recording instead of listening, to try the whole app without a voice: 16-bit mono 16 kHz WAV files
 //! named in `LOQUARA_SOUND`. With `LOQUARA_QUIT` the program ends that many seconds after it began to listen.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread::{sleep, spawn};
 use std::time::Duration;
+
+/// Tells a test what the window of the first start shows, whenever that changes.
+pub fn report(shown: String) {
+    static LAST: Mutex<String> = Mutex::new(String::new());
+    let mut last = LAST.lock().unwrap();
+    if *last != shown {
+        eprintln!("welcome: {shown}");
+        *last = shown;
+    }
+}
 
 pub struct Microphone {
     is_closed: Arc<AtomicBool>,

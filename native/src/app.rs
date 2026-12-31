@@ -1,7 +1,6 @@
 //! Ties the windows, the shortcut and the dictation together. All of it runs on the main thread.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::error::Error;
 use std::sync::mpsc::Sender;
 use std::thread;
@@ -17,6 +16,8 @@ use slint::winit_030::winit::window::{WindowAttributes, WindowLevel};
 use slint::winit_030::{WinitWindowAccessor, winit};
 use slint::{CloseRequestResponse, ComponentHandle, Image, LogicalSize, ModelRc, Timer, TimerMode, VecModel};
 
+use self::downloads::Downloads;
+use self::welcome::Welcome;
 use crate::music::Music;
 use crate::place::Place;
 use crate::platform::Screen;
@@ -24,8 +25,12 @@ use crate::store::{Note, Settings, Store};
 use crate::wave::Wave;
 use crate::worker::{self, Command, Event};
 use crate::{
-    App, LanguageRow, MicrophoneRow, NoteRow, Notice, Overlay, Phase, ScreenRow, Tray, audio, discard, platform,
+    App, Device, LanguageRow, MicrophoneRow, NoteRow, Notice, Overlay, Phase, ScreenRow, Step, Tray, Trial, audio,
+    discard, platform, steps,
 };
+
+mod downloads;
+mod welcome;
 
 #[cfg(not(target_os = "macos"))]
 const SHORTCUTS: [&str; 4] = ["Ctrl+Space", "Ctrl+Shift+Space", "Ctrl+Alt+Space", "F9"];
@@ -81,8 +86,11 @@ struct Main {
     words: String,
     wave: Wave,
     drawn: Instant,
-    /// Per cent for every pack that is on its way.
-    downloads: HashMap<&'static str, i32>,
+    downloads: Downloads,
+    /// Only during the first start.
+    welcome: Option<Welcome>,
+    /// Nobody chose anything yet.
+    is_new: bool,
     /// Code, pack and name of every language on offer.
     languages: Vec<(&'static str, &'static str, String)>,
     notice_timer: Timer,
@@ -204,6 +212,7 @@ impl Main {
         app.on_choose_size(|is_small| later(move |main| main.choose_size(is_small)));
         app.on_choose_screen(|id| later(move |main| main.choose_screen(&id)));
         app.on_put_back(|| later(Main::put_back));
+        app.on_show_welcome(|| later(Main::welcome_again));
         overlay.on_finished(|| {
             later(|main| {
                 if main.phase == Phase::Listening {
@@ -251,6 +260,7 @@ impl Main {
             app,
             overlay,
             tray,
+            is_new: store.is_new(),
             settings: store.settings(),
             notes: store.notes(),
             music: Music::new(store.folder()),
@@ -271,7 +281,8 @@ impl Main {
             words: String::new(),
             wave: Wave::default(),
             drawn: Instant::now(),
-            downloads: HashMap::new(),
+            downloads: Downloads::default(),
+            welcome: None,
             languages,
             notice_timer: Timer::default(),
             frames: Timer::default(),
@@ -285,13 +296,11 @@ impl Main {
     fn begin(&mut self) {
         let shortcuts: Vec<slint::SharedString> = SHORTCUTS.iter().map(|&keys| keys.into()).collect();
         self.app.set_shortcuts(ModelRc::new(VecModel::from(shortcuts)));
-        if self.settings.languages.is_empty() {
-            let locale = platform::locale();
-            let own = locale.split('-').next().unwrap_or_default();
-            let is_offered = |code: &&str| self.languages.iter().any(|(known, ..)| known == code);
-            let mut chosen: Vec<String> = [own, "en"].into_iter().filter(is_offered).map(str::to_owned).collect();
-            chosen.dedup();
-            self.settings.languages = chosen;
+        if self.is_new {
+            self.settings.welcome = Some(Step::Hello);
+            self.save_settings();
+        } else if self.settings.languages.is_empty() && self.settings.welcome.is_none() {
+            self.settings.languages = steps::likely(&platform::preferred_languages(), &catalogue::languages());
             self.save_settings();
         }
         self.overlay.set_is_small(self.settings.overlay_is_small);
@@ -306,6 +315,9 @@ impl Main {
     }
 
     fn open(&mut self) {
+        if self.open_welcome() {
+            return;
+        }
         _ = self.app.show();
         self.app.window().with_winit_window(|window| {
             platform::round(window);
@@ -345,7 +357,9 @@ impl Main {
                 self.discard(platform::target());
             }
         } else if self.shortcut.is_some_and(|keys| keys.id() == event.id) {
-            if is_pressed {
+            if self.try_shortcut(is_pressed) {
+                self.held_since = None;
+            } else if is_pressed {
                 let was_idle = self.phase == Phase::Idle;
                 self.toggle();
                 self.held_since = was_idle.then(Instant::now);
@@ -387,6 +401,7 @@ impl Main {
         self.overlay.set_words("".into());
         self.overlay.set_notice(Notice::None);
         self.app.set_notice(Notice::None);
+        self.set_trial(Trial::Idle);
         self.set_phase(Phase::Listening);
         // It may be another screen than for the one before.
         self.screen = None;
@@ -450,7 +465,12 @@ impl Main {
             } else {
                 self.hotkeys.unregister(self.escape)
             };
-            if phase == Phase::Listening { self.music.begin(self.settings.music) } else { self.music.end() }
+            if phase != Phase::Listening {
+                self.music.end();
+            } else if !(cfg!(target_os = "macos") && self.is_trial()) {
+                // There macOS would ask for one more permission just now.
+                self.music.begin(self.settings.music);
+            }
         }
         self.phase = phase;
         self.level = 0.0;
@@ -460,6 +480,7 @@ impl Main {
         self.overlay.set_is_listening(phase == Phase::Listening);
         self.overlay.set_is_writing(phase == Phase::Writing);
         self.tray.set_is_listening(phase == Phase::Listening);
+        self.show_welcome();
     }
 
     fn on_event(&mut self, number: u32, event: Event) {
@@ -487,9 +508,12 @@ impl Main {
             Event::Finished(transcript, seconds) => {
                 self.set_phase(Phase::Idle);
                 if transcript.text.is_empty() {
+                    self.set_trial(Trial::NothingHeard);
                     return self.tell(Notice::NoSpeech);
                 }
-                insert(transcript.text.clone(), self.target.take());
+                if !self.land(&transcript.text) {
+                    insert(transcript.text.clone(), self.target.take());
+                }
                 if let Err(reason) = self.store.add(&mut self.notes, transcript.text, transcript.language, seconds) {
                     eprintln!("the note was not saved: {reason}");
                 }
@@ -505,6 +529,12 @@ impl Main {
         self.set_phase(Phase::Idle);
         self.tell(notice);
         self.open();
+        if notice == Notice::NoMicrophone {
+            self.set_trial(Trial::NoMicrophone);
+        } else {
+            self.set_trial(Trial::Failed);
+            self.check_models();
+        }
     }
 
     // Light
@@ -706,7 +736,7 @@ impl Main {
         look_for_microphones();
     }
 
-    fn show_microphones(&self, found: Vec<(String, String)>) {
+    fn show_microphones(&mut self, found: Vec<(String, String)>) {
         let chosen = self.settings.microphone.as_deref().filter(|id| found.iter().any(|(known, _)| known == id));
         let system = MicrophoneRow { is_chosen: chosen.is_none(), ..Default::default() };
         let others = found.iter().map(|(id, name)| MicrophoneRow {
@@ -715,7 +745,11 @@ impl Main {
             is_chosen: chosen == Some(id),
         });
         let rows: Vec<_> = [system].into_iter().chain(others).collect();
+        let device =
+            |row: &MicrophoneRow| Device { id: row.id.clone(), name: row.name.clone(), is_chosen: row.is_chosen };
+        let devices = rows.iter().map(device).collect();
         self.app.set_microphones(ModelRc::new(VecModel::from(rows)));
+        self.show_devices(devices);
     }
 
     fn choose_size(&mut self, is_small: bool) {
@@ -795,8 +829,7 @@ impl Main {
 
     fn choose_language(&mut self, code: &str) {
         let is_ready = packs::installed(&self.store.models()).iter().any(|pack| pack.languages.contains(&code));
-        let is_coming =
-            self.languages.iter().any(|(known, pack, _)| *known == code && self.downloads.contains_key(pack));
+        let is_coming = self.languages.iter().any(|(known, pack, _)| *known == code && self.downloads.has(pack));
         let chosen = &mut self.settings.languages;
         match chosen.iter().position(|known| known == code) {
             // A chosen one that is missing is tried again.
@@ -805,67 +838,31 @@ impl Main {
             None => chosen.push(code.to_owned()),
         }
         self.save_settings();
-        self.fetch_missing();
-    }
-
-    /// One pack at a time, as they share files. The next one follows when it is done.
-    fn fetch_missing(&mut self) {
-        let models = self.store.models();
-        let installed = packs::installed(&models);
-        let missing = self.settings.languages.iter().find_map(|code| {
-            let is_installed = installed.iter().any(|pack| pack.languages.contains(&code.as_str()));
-            let (_, pack, _) = self.languages.iter().find(|(known, ..)| known == code)?;
-            (!is_installed).then_some(*pack)
-        });
-        if let Some(pack) = missing.filter(|_| self.downloads.is_empty()) {
-            self.downloads.insert(pack, 0);
-            thread::spawn(move || {
-                let mut last = 0;
-                let result = packs::download(&models, pack, |done, total| {
-                    let percent = (done * 100 / total.max(1)) as i32;
-                    if percent != last {
-                        last = percent;
-                        later(move |main| {
-                            main.downloads.insert(pack, percent);
-                            main.show_languages();
-                        });
-                    }
-                    true
-                });
-                later(move |main| {
-                    main.downloads.remove(pack);
-                    match result {
-                        Ok(()) => main.fetch_missing(),
-                        Err(reason) => {
-                            eprintln!("download of {pack} failed: {reason}");
-                            main.tell(Notice::DownloadFailed);
-                            main.show_languages();
-                        }
-                    }
-                });
-            });
-        }
-        self.show_languages();
+        self.try_download_again();
     }
 
     fn show_languages(&self) {
+        let percent = self.downloads.percent();
+        let installed = packs::installed(&self.store.models());
         let mut rows: Vec<LanguageRow> = self
             .languages
             .iter()
-            .map(|(code, pack, name)| {
+            .map(|(code, _, name)| {
+                let is_ready = installed.iter().any(|pack| pack.languages.contains(code));
                 let is_chosen = self.settings.languages.iter().any(|known| known == code);
                 LanguageRow {
                     code: (*code).into(),
                     name: name.as_str().into(),
                     is_chosen,
-                    download: self.downloads.get(pack).copied().filter(|_| is_chosen).unwrap_or(-1),
+                    download: if is_chosen && !is_ready { percent } else { -1 },
                 }
             })
             .collect();
         rows.sort_by_key(|row| !row.is_chosen);
         self.app.set_languages(ModelRc::new(VecModel::from(rows)));
-        self.app.set_download(self.downloads.values().copied().next().unwrap_or(-1));
+        self.app.set_download(percent);
         self.app.set_has_language(!self.settings.languages.is_empty());
+        self.show_welcome();
     }
 
     fn save_settings(&self) {

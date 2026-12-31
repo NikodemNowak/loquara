@@ -2,7 +2,8 @@ import { ListView, ScrollView, Palette } from "std-widgets.slint";
 import { Theme, Label, TextButton } from "theme.slint";
 import { TitleBar } from "titlebar.slint";
 import { Overlay, Notice } from "overlay.slint";
-export { Overlay, Notice, Palette }
+import { WelcomeWindow, Step, Hearing, Fetching, Trial, Keys, Tongue, Device, Letters } from "welcome.slint";
+export { Overlay, Notice, Palette, WelcomeWindow, Step, Hearing, Fetching, Trial, Keys, Tongue, Device, Letters }
 
 export enum Phase { idle, listening, writing }
 
@@ -338,6 +339,7 @@ export component App inherits Window {
     callback choose-size(bool);
     callback choose-screen(string);
     callback put-back;
+    callback show-welcome;
     // Microphones and screens come and go, so they are looked up every time.
     callback look-for-microphones;
     callback show-overlay-settings;
@@ -598,6 +600,14 @@ export component App inherits Window {
                         font-size: 13px;
                         wrap: word-wrap;
                     }
+                }
+            }
+            HorizontalLayout {
+                alignment: start;
+                TextButton {
+                    text: @tr("Show the introduction");
+                    is-quiet: true;
+                    clicked => { root.show-welcome(); }
                 }
             }
         }
