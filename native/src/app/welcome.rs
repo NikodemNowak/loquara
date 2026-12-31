@@ -467,8 +467,7 @@ impl Main {
                 later(move |main| main.on_preview(number, news));
             }));
             welcome.drawn = Instant::now();
-            let frame = if tries("slow") { FRAME * 3 } else { FRAME };
-            welcome.frames.start(TimerMode::Repeated, frame, || {
+            welcome.frames.start(TimerMode::Repeated, FRAME, || {
                 with_main(|main| {
                     if let Some(welcome) = &mut main.welcome {
                         welcome.paint();
@@ -653,13 +652,6 @@ impl Welcome {
     fn paint(&mut self) {
         let passed = self.drawn.elapsed().as_secs_f32();
         self.drawn = Instant::now();
-        eprintln!("paint after {passed}");
-        if tries("nopaint") {
-            return;
-        }
-        if tries("kick") {
-            self.window.window().with_winit_window(Window::request_redraw);
-        }
         self.wave.advance(passed, self.level, true);
         let scale = self.window.window().scale_factor();
         let (width, height) = (self.window.get_wave_width() * scale, self.window.get_wave_height() * scale);
@@ -667,20 +659,10 @@ impl Welcome {
     }
 }
 
-fn tries(what: &str) -> bool {
-    std::env::var("LOQUARA_TRY").is_ok_and(|all| all.contains(what))
-}
-
 fn show(window: &WelcomeWindow) {
-    if !(tries("guard") && window.window().is_visible()) && !tries("focusonly") || !window.window().is_visible() {
-        _ = window.show();
-    }
+    _ = window.show();
     window.window().with_winit_window(|window| {
-        eprintln!("show: focus {} visible {:?}", window.has_focus(), window.is_visible());
         platform::round(window);
-        if tries("showonly") || tries("guard") && window.has_focus() {
-            return;
-        }
         window.set_minimized(false);
         window.focus_window();
     });

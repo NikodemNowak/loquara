@@ -395,37 +395,6 @@ async function real() {
 try {
   if (system === "linux") spawn("openbox", { stdio: "ignore" }).unref();
   await sleep(1000);
-  for (const what of ["showonly", "focusonly", "guard", "guard-away", "none-away", "guard-away-kick"]) {
-    console.log("VARIANT " + what);
-    process.env.LOQUARA_TRY = what;
-    mood = "down";
-    const person = new Person("try-" + what, "en");
-    person.start();
-    for (const step of ["Hello", "Languages"]) {
-      await person.sees({ step });
-      await sleep(700);
-      await hands("return");
-    }
-    await person.sees({ step: "Microphone", hearing: "Unasked" });
-    await sleep(500);
-    person.allow("no-microphone");
-    await person.sees({ hearing: "Refused" });
-    await picture(what, "refused");
-    if (what.includes("away")) execFileSync("open", ["-a", "TextEdit"]);
-    if (what.includes("away")) await sleep(3000);
-    person.allow("microphone");
-    await sleep(300);
-    await picture(what, "listening");
-    await person.sees({ hearing: "Heard" });
-    await picture(what, "heard");
-    await hands("return");
-    await person.sees({ step: "Typing" });
-    await picture(what, "typing");
-    await sleep(3000);
-    await picture(what, "typing-later");
-    await person.kill();
-  }
-  process.exit(0);
   const person = await wholeWay("en");
   await damaged(person);
   await wholeWay("pl");
