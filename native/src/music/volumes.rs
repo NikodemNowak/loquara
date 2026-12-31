@@ -161,9 +161,11 @@ impl Volumes {
         for knob in knobs {
             let Some(now) = knob.read() else { continue };
             let key = knob.key();
-            let is_its = |change: &Change| change.key == key && change.step(&now).is_some();
-            if let Some(index) = self.waiting.iter().position(is_its) {
-                self.lowered.push((knob, self.waiting.remove(index)));
+            // An app may have several, and some systems give each new one the last volume. One that is not lowered
+            // must not use up what another one needs.
+            let is_its = |change: &&Change| change.key == key && change.step(&now).is_some_and(|step| step > 0);
+            if let Some(change) = self.waiting.iter().find(is_its) {
+                self.lowered.push((knob, change.clone()));
             }
             seen.push(key);
         }
@@ -307,6 +309,21 @@ mod tests {
         let again = Rc::new(RefCell::new(last));
         Volumes::open(&file).recover(knobs(&[("a", &again)]));
         assert_eq!(*again.borrow(), Some(vec![0.8]));
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn every_lowered_sound_of_an_app_comes_back() {
+        let (file, player, (_dictation, stop)) = (file("several"), app(&[1.0]), stop());
+        let mut crashed = Volumes::open(&file);
+        crashed.lower(knobs(&[("browser", &player)]), 0.22, Duration::ZERO, &stop);
+        drop(crashed);
+        let (untouched, new, changed) = (app(&[1.0]), app(&[0.22]), app(&[0.6]));
+        let all = [("browser", &untouched), ("browser", &player), ("browser", &new), ("browser", &changed)];
+        Volumes::open(&file).recover(knobs(&all));
+        for (volume, expected) in [(&untouched, 1.0), (&player, 1.0), (&new, 1.0), (&changed, 0.6)] {
+            assert_eq!(*volume.borrow(), Some(vec![expected]));
+        }
         assert!(!file.exists());
     }
 
