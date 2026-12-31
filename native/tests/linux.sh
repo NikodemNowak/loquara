@@ -43,6 +43,12 @@ drag_to() {
 keeps_focus() {
     [ "$(xdotool getwindowfocus)" = "$field" ] || fail "the focus went to $(xdotool getwindowfocus getwindowname)"
 }
+# "Settings" is at this place from the left and from the bottom of the main window.
+open_settings() {
+    window=$(xdotool search --onlyvisible --name '^Loquara$' | tail -1)
+    eval "$(xdotool getwindowgeometry --shell "$window")"
+    xdotool mousemove --window "$window" "$1" $((HEIGHT - $2)) click 1
+}
 begin() {
     "$loquara" --hidden &
     app=$!
@@ -177,8 +183,7 @@ sleep 1
 "$loquara" # Asks the running one to show itself.
 sleep 2
 picture notes
-eval "$(xdotool getwindowgeometry --shell "$(xdotool search --onlyvisible --name '^Loquara$' | tail -1)")"
-xdotool mousemove $((X + 60)) $((Y + HEIGHT - 48)) click 1
+open_settings 60 48
 sleep 2
 picture settings
 cat inserted.txt
@@ -226,8 +231,7 @@ xrandr --output DUMMY1 --mode 1280x800 --right-of DUMMY0
 sleep 1
 "$loquara"
 sleep 2
-eval "$(xdotool getwindowgeometry --shell "$(xdotool search --onlyvisible --name '^Loquara$' | tail -1)")"
-xdotool mousemove $((X + 120)) $((Y + HEIGHT - 96)) click 1
+open_settings 120 96
 sleep 2
 picture settings-screens
 end
