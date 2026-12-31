@@ -134,6 +134,14 @@ fn sessions(flow: EDataFlow) -> Result<Vec<Session>> {
     Ok(found)
 }
 
+/// The device that everything plays on, unless somebody chose another. None when there is none.
+fn default_output() -> Option<String> {
+    unsafe {
+        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        Some(text(devices.GetDefaultAudioEndpoint(eRender, eConsole).ok()?.GetId()))
+    }
+}
+
 /// Where its program is. Empty when it is protected or gone.
 fn path(process: u32) -> String {
     let mut path = [0; 1024];
@@ -234,6 +242,8 @@ pub fn resume(mut paused: Vec<String>) {
 
 pub struct Muffled {
     tap: Tap,
+    /// Where it plays.
+    output: Option<String>,
     processes: Vec<u32>,
     /// Their sessions, as far as they are lowered.
     sessions: Vec<String>,
@@ -260,6 +270,7 @@ fn tappable(sounds: &[u32], others: &[u32], parents: &HashMap<u32, u32>) -> Vec<
 }
 
 pub fn muffle(rules: &Rules, volumes: &mut Volumes, stop: &Stop) -> Option<Muffled> {
+    let output = default_output();
     let sessions = sessions(eRender).ok()?;
     let is_ours = |session: &Session| session.is_on_default && is_allowed(session, rules);
     let (ours, others): (Vec<_>, Vec<_>) = sessions.into_iter().filter(Session::is_active).partition(is_ours);
@@ -278,7 +289,7 @@ pub fn muffle(rules: &Rules, volumes: &mut Volumes, stop: &Stop) -> Option<Muffl
     if stop.came() {
         return None;
     }
-    let mut muffled = Muffled { tap, processes, sessions: Vec::new() };
+    let mut muffled = Muffled { tap, output, processes, sessions: Vec::new() };
     muffled.take_over(ours, volumes, stop);
     sleep(SETTLED);
     muffled.tap.dial.is_audible.store(true, Relaxed);
@@ -295,8 +306,12 @@ impl Muffled {
         volumes.lower(boxed(sessions), tap::REST, Duration::ZERO, stop);
     }
 
-    /// An app may open another session, such as for another tab. False when nothing is played any more.
+    /// An app may open another session, such as for another tab. False when nothing is played any more, or the apps
+    /// went to another output: the muffled sound stays on the one where it began.
     pub fn look(&mut self, rules: &Rules, volumes: &mut Volumes, stop: &Stop) -> bool {
+        if default_output() != self.output {
+            return false;
+        }
         let mut new = sessions(eRender).unwrap_or_default();
         new.retain(|session| {
             session.is_on_default && !self.sessions.contains(&session.id()) && is_allowed(session, rules)
@@ -342,6 +357,7 @@ mod tests {
         if let Some(rules) = Rules::new(listeners()) {
             assert!(knobs(&rules, None).len() <= everything().len());
         }
+        assert!(default_output().is_none_or(|output| !output.is_empty()));
         assert!(path(std::process::id()).ends_with(".exe"));
         assert!(parents().contains_key(&std::process::id()));
     }
