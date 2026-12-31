@@ -114,7 +114,11 @@ impl Downsampler {
 
     /// What the resampler still holds back.
     pub fn finish(mut self) -> Vec<f32> {
-        let silence = vec![0.0; 2 * CHUNK];
+        if self.resampler.is_none() {
+            return Vec::new();
+        }
+        // It takes almost two chunks at some rates, and gives everything half a chunk later.
+        let silence = vec![0.0; 3 * CHUNK];
         self.push(&silence)
     }
 }
@@ -153,6 +157,21 @@ mod tests {
         let host = cpal::default_host();
         for (id, name) in microphones() {
             assert!(host.device_by_id(&id.parse().unwrap()).is_some(), "{name}");
+        }
+    }
+
+    #[test]
+    fn nothing_is_lost_at_the_end() {
+        for rate in [8_000, 11_025, 16_000, 22_050, 44_100, 48_000, 88_200, 96_000, 192_000] {
+            for count in (0..2_000).step_by(50) {
+                let mut down = Downsampler::new(rate).unwrap();
+                let mut out = down.push(&vec![0.0; count]);
+                out.extend(down.push(&[1.0; 64]));
+                out.extend(down.finish());
+                // What goes in comes out, apart from the ripples of the filter.
+                let sum = out.iter().sum::<f32>() * rate as f32 / RATE as f32;
+                assert!((sum - 64.0).abs() < 1.0, "{rate}, {count}: {sum}");
+            }
         }
     }
 
