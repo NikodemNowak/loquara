@@ -250,7 +250,9 @@ mod tests {
         let (quieter, louder, muted, ours) = (app(&[1.0]), app(&[1.0]), app(&[0.9]), app(&[0.5]));
         let mut volumes = Volumes::open(&file);
         volumes.lower(knobs(&[("a", &quieter), ("b", &louder), ("d", &ours)]), 0.22, Duration::ZERO, &stop);
-        volumes.lower(knobs(&[("c", &muted)]), 0.01, Duration::ZERO, &stop);
+        // Only Windows needs so little, and only there are volumes that exact.
+        let gain = if cfg!(windows) { 0.01 } else { 0.22 };
+        volumes.lower(knobs(&[("c", &muted)]), gain, Duration::ZERO, &stop);
         *quieter.borrow_mut() = Some(vec![0.05]);
         *louder.borrow_mut() = Some(vec![0.6]);
         *muted.borrow_mut() = Some(vec![0.0]);
