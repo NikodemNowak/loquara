@@ -40,13 +40,6 @@ jobs:
           sudo apt-get install -y libasound2-dev libxkbcommon-dev libxkbcommon-x11-0 libfontconfig1-dev \
             xvfb imagemagick dbus-x11 openbox zenity xdotool
 
-      - name: Probe
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get install -y ffmpeg pulseaudio pulseaudio-utils > /dev/null
-          bash -x tests/probe.sh
-          exit 1
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
