@@ -1,5 +1,6 @@
 import { ListView } from "std-widgets.slint";
 import { Theme, Label, TextButton } from "theme.slint";
+import { TitleBar } from "titlebar.slint";
 import { Overlay } from "overlay.slint";
 export { Overlay }
 
@@ -31,12 +32,15 @@ component NoteItem inherits Rectangle {
     callback delete;
 
     VerticalLayout {
-        if root.note.date != "": Text {
-            height: 46px;
-            vertical-alignment: center;
-            text: root.note.days == 0 ? @tr("Today") : root.note.days == 1 ? @tr("Yesterday") : root.note.date;
-            color: Theme.quiet;
-            font-size: 14px;
+        if root.note.date != "": HorizontalLayout {
+            padding-left: 14px;
+            Text {
+                height: 46px;
+                vertical-alignment: center;
+                text: root.note.days == 0 ? @tr("Today") : root.note.days == 1 ? @tr("Yesterday") : root.note.date;
+                color: Theme.quiet;
+                font-size: 14px;
+            }
         }
         Rectangle {
             border-radius: 12px;
@@ -130,10 +134,17 @@ export component App inherits Window {
     out property <bool> is-dark: Theme.is-dark;
     out property <length> wave-width: self.width;
     in-out property <bool> in-settings;
+    // Windows shows our own bar; elsewhere the system draws one.
+    in property <bool> has-title-bar;
+    property <length> top: has-title-bar ? 40px : 0px;
+    // Lines do not get longer in a wide window. Rows reach 14px further than their text.
+    property <length> side: max(Theme.margin, (root.width - 720px) / 2);
     // Outlives the field, which goes away while somebody speaks.
     property <string> query;
 
     callback toggle;
+    callback drag-window;
+    callback close-window;
     callback discard;
     callback copy(string);
     callback delete(string);
@@ -147,14 +158,25 @@ export component App inherits Window {
     preferred-height: 640px;
     min-width: 520px;
     min-height: 440px;
+    no-frame: root.has-title-bar;
+    resize-border-width: root.has-title-bar ? 6px : 0px;
     background: Theme.page;
     default-font-family: "Onest";
 
+    if root.has-title-bar: TitleBar {
+        y: 0;
+        is-maximized: root.maximized;
+        drag => { root.drag-window(); }
+        minimize => { root.minimized = true; }
+        maximize => { root.maximized = !root.maximized; }
+        close => { root.close-window(); }
+    }
+
     // The notes.
     if root.phase == Phase.idle && !root.in-settings: VerticalLayout {
-        padding-left: Theme.margin - 14px;
-        padding-right: Theme.margin - 14px;
-        padding-top: 20px;
+        padding-left: root.side - 14px;
+        padding-right: root.side - 14px;
+        padding-top: root.top + (root.has-title-bar ? 8px : 20px);
         padding-bottom: 100px;
         spacing: 8px;
         if root.notes.length > 0 || root.query != "": Rectangle {
@@ -218,10 +240,10 @@ export component App inherits Window {
     // The words while somebody speaks.
     if root.phase != Phase.idle: Rectangle {
         clip: true;
-        y: 40px;
-        x: Theme.margin;
-        width: root.width - 2 * Theme.margin;
-        height: root.height - 320px;
+        y: root.top + 28px;
+        x: root.side;
+        width: root.width - 2 * root.side;
+        height: root.height - root.top - 308px;
         Text {
             y: min(0px, parent.height - self.height);
             width: 100%;
@@ -242,9 +264,9 @@ export component App inherits Window {
     }
 
     if root.in-settings && root.phase == Phase.idle: VerticalLayout {
-        padding-left: Theme.margin - 14px;
-        padding-right: Theme.margin - 14px;
-        padding-top: 24px;
+        padding-left: root.side - 14px;
+        padding-right: root.side - 14px;
+        padding-top: root.top + (root.has-title-bar ? 12px : 24px);
         padding-bottom: 100px;
         spacing: 10px;
         HorizontalLayout {
@@ -302,8 +324,8 @@ export component App inherits Window {
         y: root.height - 96px;
         height: 96px;
         HorizontalLayout {
-            padding-left: Theme.margin - 14px;
-            padding-right: Theme.margin;
+            padding-left: root.side - 14px;
+            padding-right: root.side;
             spacing: 12px;
             VerticalLayout {
                 alignment: center;

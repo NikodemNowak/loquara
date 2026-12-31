@@ -90,3 +90,15 @@ msgstr "Otwórz Loquarę"
 
 msgid "Quit"
 msgstr "Zakończ"
+
+msgid "Minimize"
+msgstr "Minimalizuj"
+
+msgid "Maximize"
+msgstr "Maksymalizuj"
+
+msgid "Restore"
+msgstr "Przywróć"
+
+msgid "Close"
+msgstr "Zamknij"

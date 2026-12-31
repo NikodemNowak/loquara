@@ -60,7 +60,9 @@ mod windows {
     /// False when Loquara already runs; that one is asked to show itself. Otherwise calls `on_asked` whenever
     /// another start asks for the same.
     pub fn is_first(on_asked: impl Fn() + Send + 'static) -> bool {
-        let name = wide("Local\\io.loquara.native.show");
+        // A rehearsal does not get in the way of the real one.
+        let kind = if cfg!(feature = "rehearsal") { "rehearsal" } else { "show" };
+        let name = wide(&format!("Local\\io.loquara.native.{kind}"));
         // Never closed: it has to last as long as the program.
         let event = unsafe { CreateEventW(null(), 0, 0, name.as_ptr()) };
         if event.is_null() {
@@ -104,21 +106,34 @@ mod windows {
         fn GetDpiForMonitor(monitor: *mut c_void, kind: i32, x: *mut u32, y: *mut u32) -> i32;
     }
 
-    /// Keeps the window from taking the focus, and rounds its corners.
-    pub fn float(window: &impl HasWindowHandle) {
-        let Ok(handle) = window.window_handle() else { return };
-        let RawWindowHandle::Win32(handle) = handle.as_raw() else { return };
-        let window = handle.hwnd.get() as HWND;
+    fn handle(window: &impl HasWindowHandle) -> Option<HWND> {
+        match window.window_handle().ok()?.as_raw() {
+            RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as HWND),
+            _ => None,
+        }
+    }
+
+    /// Gives a window without a frame the corners that Windows gives the others.
+    pub fn round(window: &impl HasWindowHandle) {
+        let Some(window) = handle(window) else { return };
         let round = 2i32;
         unsafe {
-            let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
-            SetWindowLongPtrW(window, GWL_EXSTYLE, style | (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW) as isize);
             DwmSetWindowAttribute(
                 window,
                 DWMWA_WINDOW_CORNER_PREFERENCE as u32,
                 (&raw const round).cast(),
                 size_of::<i32>() as u32,
             );
+        }
+    }
+
+    /// Keeps the window from taking the focus, and rounds its corners.
+    pub fn float(window: &impl HasWindowHandle) {
+        round(window);
+        let Some(window) = handle(window) else { return };
+        unsafe {
+            let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+            SetWindowLongPtrW(window, GWL_EXSTYLE, style | (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW) as isize);
         }
     }
 
@@ -216,6 +231,8 @@ mod other {
     pub fn target() -> Option<Target> {
         None
     }
+
+    pub fn round(_: &impl HasWindowHandle) {}
 
     pub fn float(_: &impl HasWindowHandle) {}
 

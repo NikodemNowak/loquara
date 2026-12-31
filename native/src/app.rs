@@ -87,7 +87,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         .backend_name("winit".into())
         .renderer_name("software".into())
         .with_winit_window_attributes_hook(|attributes| {
-            if attributes.title == "Loquara overlay" { floating(attributes) } else { attributes }
+            if attributes.title == "Loquara overlay" { floating(attributes) } else { shadowed(attributes) }
         })
         .select()?;
     let main = Main::new(Store::open(Store::default_folder().ok_or("no folder for the notes")?)?)?;
@@ -106,6 +106,13 @@ fn floating(attributes: WindowAttributes) -> WindowAttributes {
     attributes
 }
 
+/// Without the frame of the system the shadow has to be asked for.
+fn shadowed(attributes: WindowAttributes) -> WindowAttributes {
+    #[cfg(windows)]
+    let attributes = winit::platform::windows::WindowAttributesExtWindows::with_undecorated_shadow(attributes, true);
+    attributes
+}
+
 impl Main {
     fn new(store: Store) -> Result<Self, Box<dyn Error>> {
         let (app, overlay, tray) = (App::new()?, Overlay::new()?, Tray::new()?);
@@ -117,6 +124,11 @@ impl Main {
 
         app.on_toggle(|| later(Main::toggle));
         app.on_discard(|| later(Main::discard));
+        app.on_drag_window(|| {
+            later(|main| _ = main.app.window().with_winit_window(winit::window::Window::drag_window));
+        });
+        app.on_close_window(|| later(|main| _ = main.app.hide()));
+        app.set_has_title_bar(cfg!(windows));
         app.on_copy(|at| later(move |main| main.copy(&at)));
         app.on_delete(|at| later(move |main| main.delete(&at)));
         app.on_search(|query| {
@@ -195,6 +207,7 @@ impl Main {
     fn open(&mut self) {
         _ = self.app.show();
         self.app.window().with_winit_window(|window| {
+            platform::round(window);
             window.set_minimized(false);
             window.focus_window();
         });
