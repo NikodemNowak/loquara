@@ -290,7 +290,9 @@ pub fn muffle(rules: &Rules, volumes: &mut Volumes, stop: &Stop) -> Option<Muffl
         return None;
     }
     let mut muffled = Muffled { tap, output, processes, sessions: Vec::new() };
-    muffled.take_over(ours, volumes, stop);
+    if !muffled.take_over(ours, volumes, stop) {
+        return None;
+    }
     sleep(SETTLED);
     muffled.tap.dial.is_audible.store(true, Relaxed);
     muffled.tap.dial.is_muffled.store(true, Relaxed);
@@ -298,12 +300,14 @@ pub fn muffle(rules: &Rules, volumes: &mut Volumes, stop: &Stop) -> Option<Muffl
 }
 
 impl Muffled {
-    /// Lowers what is heard through the tap from now on.
-    fn take_over(&mut self, mut sessions: Vec<Session>, volumes: &mut Volumes, stop: &Stop) {
+    /// Lowers what is heard through the tap from now on. False when the dictation ended on the way: what is not
+    /// lowered to the end would come out of the tap far too loud.
+    fn take_over(&mut self, mut sessions: Vec<Session>, volumes: &mut Volumes, stop: &Stop) -> bool {
         let parents = parents();
         sessions.retain(|session| line(session.process, &parents).iter().any(|above| self.processes.contains(above)));
         self.sessions.extend(sessions.iter().map(Session::id));
         volumes.lower(boxed(sessions), tap::REST, Duration::ZERO, stop);
+        !stop.came()
     }
 
     /// An app may open another session, such as for another tab. False when nothing is played any more, or the apps
@@ -318,7 +322,9 @@ impl Muffled {
         });
         if !new.is_empty() {
             let ids: Vec<String> = new.iter().map(Session::id).collect();
-            self.take_over(new, volumes, stop);
+            if !self.take_over(new, volumes, stop) {
+                return false;
+            }
             // Also those of other apps, so that nobody asks for them again.
             self.sessions.extend(ids);
         }
