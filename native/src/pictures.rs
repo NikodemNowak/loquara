@@ -12,7 +12,7 @@ use slint::platform::{Platform, PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, Global, LogicalPosition, ModelRc, PhysicalSize, VecModel};
 
 use crate::wave::Wave;
-use crate::{App, LanguageRow, MicrophoneRow, Notice, Overlay, Palette, ScreenRow};
+use crate::{App, LanguageRow, MicrophoneRow, Notice, Overlay, Palette, Phase, ScreenRow};
 
 thread_local! {
     static WINDOWS: RefCell<Vec<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(Vec::new()) };
@@ -137,7 +137,7 @@ fn pictures() {
                 fit(&overlay, for_overlay, scale);
                 save(for_overlay, folder, &name(&format!("overlay-{size}-{what}")));
             };
-            overlay.set_is_listening(true);
+            overlay.set_phase(Phase::Listening);
             take("listening");
             for (what, at) in [("hover", (width / 2.0, 12.0)), ("hover-discard", left), ("hover-finish", right)] {
                 point(for_overlay, Some(at));
@@ -158,10 +158,9 @@ fn pictures() {
             for_overlay.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
             assert_eq!(clicks.get(), [1, 1, 0, 2]);
             point(for_overlay, None);
-            overlay.set_is_listening(false);
-            overlay.set_is_writing(true);
+            overlay.set_phase(Phase::Writing);
             take("writing");
-            overlay.set_is_writing(false);
+            overlay.set_phase(Phase::Idle);
             overlay.set_can_restore(true);
             take("discarded");
             press(for_overlay, (overlay.get_box_width() - if is_small { 30.0 } else { 80.0 }, height / 2.0));

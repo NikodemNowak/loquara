@@ -458,8 +458,7 @@ impl Main {
         self.app.set_phase(phase);
         self.app.set_clock("0:00".into());
         self.overlay.set_clock("0:00".into());
-        self.overlay.set_is_listening(phase == Phase::Listening);
-        self.overlay.set_is_writing(phase == Phase::Writing);
+        self.overlay.set_phase(phase);
         self.tray.set_is_listening(phase == Phase::Listening);
     }
 

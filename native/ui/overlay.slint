@@ -1,5 +1,7 @@
 import { Theme, Label, TextButton } from "theme.slint";
 
+export enum Phase { idle, listening, writing }
+
 export enum Notice { none, copied, clipboard, shortcut-taken, no-microphone, no-speech, failed, download-failed }
 
 component RoundButton inherits Rectangle {
@@ -42,8 +44,7 @@ export component Overlay inherits Window {
     in property <string> clock;
     // Only the wave.
     in property <bool> is-small;
-    in property <bool> is-listening;
-    in property <bool> is-writing;
+    in property <Phase> phase;
     // A discarded dictation can still be taken back.
     in property <bool> can-restore;
     // Told here when nobody sees the main window.
@@ -61,7 +62,7 @@ export component Overlay inherits Window {
     animate wave-inset { duration: 120ms; }
 
     property <bool> shows-wave: notice == Notice.none && !can-restore;
-    property <bool> is-over: is-listening && (body.has-hover || discard.has-hover || finish.has-hover);
+    property <bool> is-over: phase == Phase.listening && (body.has-hover || discard.has-hover || finish.has-hover);
     property <string> hint: !is-over ? "" : discard.has-hover ? discard.label : finish.has-hover ? finish.label : "";
 
     callback finished;
@@ -100,7 +101,7 @@ export component Overlay inherits Window {
         y: root.is-small ? 0px : 1px;
         width: 100%;
         height: root.wave-height;
-        opacity: root.is-writing ? 0.35 : root.is-small && root.hint != "" ? 0 : 1;
+        opacity: root.phase == Phase.writing ? 0.35 : root.is-small && root.hint != "" ? 0 : 1;
         animate opacity { duration: 120ms; }
     }
 
@@ -117,8 +118,8 @@ export component Overlay inherits Window {
             height: 100%;
             vertical-alignment: center;
             wrap: no-wrap;
-            text: root.is-writing ? @tr("Writing") : root.words == "" ? @tr("Listening") : root.words;
-            color: root.words == "" || root.is-writing ? Theme.quiet : Theme.ink;
+            text: root.phase == Phase.writing ? @tr("Writing") : root.words == "" ? @tr("Listening") : root.words;
+            color: root.words == "" || root.phase == Phase.writing ? Theme.quiet : Theme.ink;
             font-size: 13px;
             font-weight: 500;
         }

@@ -1,10 +1,8 @@
 import { ListView, ScrollView, Palette } from "std-widgets.slint";
 import { Theme, Label, TextButton } from "theme.slint";
 import { TitleBar } from "titlebar.slint";
-import { Overlay, Notice } from "overlay.slint";
-export { Overlay, Notice, Palette }
-
-export enum Phase { idle, listening, writing }
+import { Overlay, Notice, Phase } from "overlay.slint";
+export { Overlay, Notice, Phase, Palette }
 
 // What happens to it while somebody dictates.
 @rust-attr(derive(serde::Serialize, serde::Deserialize))
