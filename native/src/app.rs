@@ -510,9 +510,12 @@ impl Main {
     // Light
 
     fn show_overlay(&mut self) {
-        // The window itself shows everything already.
+        // The window itself shows everything already. An overlay that is there anyway may need another size.
         let window = self.app.window();
-        if window.is_visible() && window.with_winit_window(winit::window::Window::has_focus).unwrap_or(false) {
+        if !self.overlay.window().is_visible()
+            && window.is_visible()
+            && window.with_winit_window(winit::window::Window::has_focus).unwrap_or(false)
+        {
             return;
         }
         self.place_overlay();
