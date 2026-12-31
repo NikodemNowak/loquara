@@ -395,7 +395,7 @@ async function real() {
 try {
   if (system === "linux") spawn("openbox", { stdio: "ignore" }).unref();
   await sleep(1000);
-  for (const what of ["none", "noshow", "slow", "nopaint", "kick"]) {
+  for (const what of ["showonly", "focusonly", "guard", "guard-away", "none-away", "guard-away-kick"]) {
     console.log("VARIANT " + what);
     process.env.LOQUARA_TRY = what;
     mood = "down";
@@ -411,6 +411,8 @@ try {
     person.allow("no-microphone");
     await person.sees({ hearing: "Refused" });
     await picture(what, "refused");
+    if (what.includes("away")) execFileSync("open", ["-a", "TextEdit"]);
+    if (what.includes("away")) await sleep(3000);
     person.allow("microphone");
     await sleep(300);
     await picture(what, "listening");

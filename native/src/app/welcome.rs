@@ -672,12 +672,15 @@ fn tries(what: &str) -> bool {
 }
 
 fn show(window: &WelcomeWindow) {
-    if tries("noshow") && window.window().is_visible() {
-        return;
+    if !(tries("guard") && window.window().is_visible()) && !tries("focusonly") || !window.window().is_visible() {
+        _ = window.show();
     }
-    _ = window.show();
     window.window().with_winit_window(|window| {
+        eprintln!("show: focus {} visible {:?}", window.has_focus(), window.is_visible());
         platform::round(window);
+        if tries("showonly") || tries("guard") && window.has_focus() {
+            return;
+        }
         window.set_minimized(false);
         window.focus_window();
     });
