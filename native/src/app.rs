@@ -202,7 +202,7 @@ impl Main {
         });
         overlay.on_discarded_it(|| later(|main| main.discard(platform::target())));
         overlay.on_restored(|| later(Main::restore));
-        overlay.on_grabbed(|| later(Main::grab));
+        overlay.on_grabbed(|x, y| later(move |main| main.grab(x, y)));
         overlay.on_dragged(|| later(|main| main.drag(false)));
         overlay.on_dropped(|| later(Main::drop));
         tray.on_open(|| later(Main::open));
@@ -551,11 +551,11 @@ impl Main {
         window.with_winit_window(platform::float);
     }
 
-    fn grab(&mut self) {
-        let Some(from) = platform::pointer() else { return };
+    /// At a point of the overlay. The pointer may be elsewhere already.
+    fn grab(&mut self, x: f32, y: f32) {
         let scale = self.scale();
-        let part = |at: i32, corner: i32, size: f32| ((at - corner) as f32 / (size * scale)).clamp(0.0, 1.0);
-        let grip = (part(from.0, self.corner.0, self.size.0), part(from.1, self.corner.1, self.size.1));
+        let from = (self.corner.0 + (x * scale) as i32, self.corner.1 + (y * scale) as i32);
+        let grip = (x / self.size.0, y / self.size.1);
         self.drag = Some(Drag { from, grip, is_moving: false, at: Instant::now() });
     }
 

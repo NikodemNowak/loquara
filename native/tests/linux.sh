@@ -15,7 +15,10 @@ fail() {
 overlay() { xdotool search --onlyvisible --name '^Loquara overlay$' 2>/dev/null; }
 is_shown() { overlay > /dev/null || fail "no overlay: $*"; }
 is_gone() { ! overlay > /dev/null || fail "still an overlay: $*"; }
-geometry() { eval "$(xdotool getwindowgeometry --shell "$(overlay)")"; } # X, Y, WIDTH, HEIGHT
+geometry() {
+    is_shown "to look at"
+    eval "$(xdotool getwindowgeometry --shell "$(overlay)")" # X, Y, WIDTH, HEIGHT
+}
 is_at() {
     geometry
     [ "$X $Y $WIDTH $HEIGHT" = "$1" ] || fail "the overlay is at $X $Y $WIDTH $HEIGHT instead of $1"
@@ -43,6 +46,11 @@ keeps_focus() {
 begin() {
     "$loquara" --hidden &
     app=$!
+}
+
+end() {
+    kill $app
+    wait $app || true
 }
 
 openbox &
@@ -138,7 +146,7 @@ has_notes 3
 keeps_focus
 
 echo "- another start knows the place, and the size"
-kill $app
+end
 sed -i 's/"overlay_is_small": false/"overlay_is_small": true/' "$settings"
 begin
 sleep 3
@@ -174,7 +182,7 @@ picture settings
 cat inserted.txt
 [ "$(grep -o "orekty" inserted.txt | wc -l)" = 3 ] || fail "not all three texts were inserted"
 grep -q "najpierw do biura" inserted.txt # Without letters that the terminal may lack.
-kill $app
+end
 
 xrandr | grep -q DUMMY1 || exit 0
 echo "- two screens, twice the pixels"
@@ -220,4 +228,4 @@ eval "$(xdotool getwindowgeometry --shell "$(xdotool search --onlyvisible --name
 xdotool mousemove $((X + 120)) $((Y + HEIGHT - 96)) click 1
 sleep 2
 picture settings-screens
-kill $app
+end

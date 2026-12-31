@@ -86,8 +86,12 @@ click 150 10
 sleep 1.5
 is_shown "after a click on the body"
 keeps_focus
+hands escape
+sleep 9 # It may have been a long one, as pictures take their time here.
+is_gone "after 9 seconds"
+hands shortcut
+sleep 1
 point 28 30
-picture hover-discard
 click 28 30
 sleep 1.5
 is_gone "after the button that discards"

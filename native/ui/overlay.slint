@@ -67,8 +67,8 @@ export component Overlay inherits Window {
     callback finished;
     callback discarded-it;
     callback restored;
-    // The pointer went down, moved and went up on the body.
-    callback grabbed;
+    // The pointer went down on the body at this point, moved and went up.
+    callback grabbed(length, length);
     callback dragged;
     callback dropped;
 
@@ -83,7 +83,7 @@ export component Overlay inherits Window {
     body := TouchArea {
         pointer-event(event) => {
             if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
-                root.grabbed();
+                root.grabbed(self.mouse-x, self.mouse-y);
             }
             if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
                 root.dropped();
