@@ -43,7 +43,11 @@ struct Main {
     /// Belongs to Loquara only while somebody speaks.
     escape: HotKey,
     phase: Phase,
+    /// Number of the newest dictation; events of older ones come too late.
+    number: u32,
     started: Instant,
+    /// Where the text goes: the window in front when the dictation was finished.
+    target: Option<platform::Target>,
     /// The shortcut went down at this moment to start a dictation.
     held_since: Option<Instant>,
     level: f32,
@@ -86,7 +90,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             if attributes.title == "Loquara overlay" { floating(attributes) } else { attributes }
         })
         .select()?;
-    let main = Main::new(Store::open(Store::default_folder())?)?;
+    let main = Main::new(Store::open(Store::default_folder().ok_or("no folder for the notes")?)?)?;
     MAIN.set(Some(main));
     later(Main::begin);
     slint::run_event_loop_until_quit()?;
@@ -105,7 +109,7 @@ fn floating(attributes: WindowAttributes) -> WindowAttributes {
 impl Main {
     fn new(store: Store) -> Result<Self, Box<dyn Error>> {
         let (app, overlay, tray) = (App::new()?, Overlay::new()?, Tray::new()?);
-        let commands = worker::spawn(store.models(), |event| later(|main| main.on_event(event)));
+        let commands = worker::spawn(store.models(), |number, event| later(move |main| main.on_event(number, event)));
         let hotkeys = GlobalHotKeyManager::new()?;
         GlobalHotKeyEvent::set_event_handler(Some(|event: GlobalHotKeyEvent| {
             later(move |main| main.on_key(event));
@@ -126,7 +130,10 @@ impl Main {
         app.window().on_close_requested(|| CloseRequestResponse::HideWindow);
         overlay.on_clicked(|| later(Main::toggle));
         tray.on_open(|| later(Main::open));
-        tray.on_toggle(|| later(Main::toggle));
+        // The taskbar is in front then, not the window somebody writes in.
+        tray.on_toggle(|| {
+            later(|main| if main.phase == Phase::Listening { main.finish(None) } else { main.toggle() });
+        });
         tray.on_quit(|| _ = slint::quit_event_loop());
 
         let mut languages: Vec<_> = catalogue::languages()
@@ -150,7 +157,9 @@ impl Main {
             shortcut: None,
             escape: "Escape".parse()?,
             phase: Phase::Idle,
+            number: 0,
             started: Instant::now(),
+            target: None,
             held_since: None,
             level: 0.0,
             words: String::new(),
@@ -236,10 +245,7 @@ impl Main {
     fn toggle(&mut self) {
         match self.phase {
             Phase::Idle => self.start(),
-            Phase::Listening => {
-                self.set_phase(Phase::Writing);
-                _ = self.commands.send(Command::Finish);
-            }
+            Phase::Listening => self.finish(platform::target()),
             Phase::Writing => {}
         }
     }
@@ -251,7 +257,8 @@ impl Main {
         if ready.is_empty() {
             return self.open();
         }
-        _ = self.commands.send(Command::Start(ready));
+        self.number += 1;
+        _ = self.commands.send(Command::Start(self.number, ready));
         self.started = Instant::now();
         self.words.clear();
         self.app.set_words("".into());
@@ -263,9 +270,15 @@ impl Main {
         self.animate();
     }
 
+    fn finish(&mut self, target: Option<platform::Target>) {
+        self.target = target;
+        self.set_phase(Phase::Writing);
+        _ = self.commands.send(Command::Finish(self.number));
+    }
+
     fn discard(&mut self) {
         if self.phase == Phase::Listening {
-            _ = self.commands.send(Command::Discard);
+            _ = self.commands.send(Command::Discard(self.number));
             self.set_phase(Phase::Idle);
         }
     }
@@ -287,7 +300,11 @@ impl Main {
         self.tray.set_is_listening(phase == Phase::Listening);
     }
 
-    fn on_event(&mut self, event: Event) {
+    fn on_event(&mut self, number: u32, event: Event) {
+        // Also those of a discarded one.
+        if number != self.number || self.phase == Phase::Idle {
+            return;
+        }
         match event {
             Event::Heard(update) if self.phase == Phase::Listening => {
                 self.level = update.level;
@@ -302,13 +319,15 @@ impl Main {
                 let all = format!("{} {}", self.words, update.tentative);
                 self.overlay.set_words(tail(all.trim(), 90).into());
             }
-            Event::Heard(_) => {}
+            // Nobody asked for the text just now, so it does not go into whatever is in front.
+            Event::Lost if self.phase == Phase::Listening => self.finish(None),
+            Event::Heard(_) | Event::Lost => {}
             Event::Finished(transcript, seconds) => {
                 self.set_phase(Phase::Idle);
                 if transcript.text.is_empty() {
                     return self.tell(Notice::NoSpeech);
                 }
-                insert(transcript.text.clone());
+                insert(transcript.text.clone(), self.target.take());
                 if let Err(reason) = self.store.add(&mut self.notes, transcript.text, transcript.language, seconds) {
                     eprintln!("the note was not saved: {reason}");
                 }
@@ -342,7 +361,7 @@ impl Main {
             overlay.set_position(PhysicalPosition::new(x, y));
         }
         _ = self.overlay.show();
-        overlay.with_winit_window(|window| platform::float(window));
+        overlay.with_winit_window(platform::float);
     }
 
     /// Paints only while there is something to see.
@@ -517,9 +536,9 @@ impl Main {
 }
 
 /// On a thread, because it waits for the keys and for the other app.
-fn insert(text: String) {
+fn insert(text: String, target: Option<platform::Target>) {
     thread::spawn(move || {
-        let was_inserted = platform::insert(&text);
+        let was_inserted = platform::insert(&text, target);
         later(move |main| match was_inserted {
             Ok(true) => {}
             Ok(false) => main.tell(Notice::Clipboard),

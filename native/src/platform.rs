@@ -6,6 +6,14 @@ pub use windows::*;
 #[cfg(not(windows))]
 pub use other::*;
 
+/// A window that can get text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub struct Target {
+    window: usize,
+    process: u32,
+}
+
 /// Where on the screen somebody works, in pixels, and its scale.
 #[derive(Debug, Clone, Copy)]
 pub struct WorkArea {
@@ -43,7 +51,7 @@ mod windows {
         WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     };
 
-    use super::WorkArea;
+    use super::{Target, WorkArea};
 
     fn wide(text: &str) -> Vec<u16> {
         text.encode_utf16().chain([0]).collect()
@@ -114,13 +122,13 @@ mod windows {
         }
     }
 
-    /// Puts the text where somebody is typing and gives them their clipboard back. False when the text only
+    /// Puts the text into the window, if it is still in front, and gives them their clipboard back. False when the text only
     /// waits in the clipboard.
-    pub fn insert(text: &str) -> Result<bool, String> {
+    pub fn insert(text: &str, target: Option<Target>) -> Result<bool, String> {
         let mut clipboard = Clipboard::new().map_err(|e| e.to_string())?;
         let before = clipboard.get_text().ok();
         clipboard.set().exclude_from_history().exclude_from_cloud().text(text).map_err(|e| e.to_string())?;
-        if is_own_window() || !keys_released() || !press_paste() {
+        if target.is_none() || !keys_released() || self::target() != target || !press_paste() {
             return Ok(false);
         }
         if let Some(before) = before {
@@ -128,17 +136,22 @@ mod windows {
             sleep(Duration::from_millis(400));
             // Somebody may have copied something else meanwhile.
             if clipboard.get_text().is_ok_and(|now| now == text) {
-                _ = clipboard.set_text(before);
+                // It may be a password that was kept out of the history. Otherwise it is there already.
+                _ = clipboard.set().exclude_from_history().exclude_from_cloud().text(before);
             }
         }
         Ok(true)
     }
 
-    fn is_own_window() -> bool {
+    /// The window in front, unless it is one of ours.
+    pub fn target() -> Option<Target> {
         let mut process = 0;
         unsafe {
             let window = GetForegroundWindow();
-            window.is_null() || GetWindowThreadProcessId(window, &mut process) == 0 || process == GetCurrentProcessId()
+            if window.is_null() || GetWindowThreadProcessId(window, &mut process) == 0 {
+                return None;
+            }
+            (process != GetCurrentProcessId()).then_some(Target { window: window as usize, process })
         }
     }
 
@@ -190,7 +203,7 @@ mod other {
     use arboard::Clipboard;
     use raw_window_handle::HasWindowHandle;
 
-    use super::WorkArea;
+    use super::{Target, WorkArea};
 
     pub fn is_first(_: impl Fn() + Send + 'static) -> bool {
         true
@@ -200,9 +213,13 @@ mod other {
         None
     }
 
+    pub fn target() -> Option<Target> {
+        None
+    }
+
     pub fn float(_: &impl HasWindowHandle) {}
 
-    pub fn insert(text: &str) -> Result<bool, String> {
+    pub fn insert(text: &str, _: Option<Target>) -> Result<bool, String> {
         let mut clipboard = Clipboard::new().map_err(|e| e.to_string())?;
         clipboard.set_text(text).map_err(|e| e.to_string())?;
         Ok(false)

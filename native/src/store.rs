@@ -37,11 +37,17 @@ pub struct Store {
 impl Store {
     pub fn open(folder: PathBuf) -> io::Result<Self> {
         fs::create_dir_all(&folder)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            // Nobody else on this computer may read the notes.
+            fs::set_permissions(&folder, fs::Permissions::from_mode(0o700))?;
+        }
         Ok(Self { folder })
     }
 
     /// Its own folder, apart from the other Loquara on this computer.
-    pub fn default_folder() -> PathBuf {
+    pub fn default_folder() -> Option<PathBuf> {
         let from = |name| std::env::var_os(name).map(PathBuf::from);
         let base = if cfg!(windows) {
             from("LOCALAPPDATA")
@@ -50,7 +56,7 @@ impl Store {
         } else {
             from("XDG_DATA_HOME").or_else(|| from("HOME").map(|home| home.join(".local/share")))
         };
-        base.unwrap_or_else(std::env::temp_dir).join("io.loquara.native")
+        Some(base?.join("io.loquara.native"))
     }
 
     pub fn models(&self) -> PathBuf {
@@ -84,7 +90,7 @@ impl Store {
         let mut line = serde_json::to_vec(&note)?;
         line.push(b'\n');
         notes.insert(0, note);
-        fs::OpenOptions::new().create(true).append(true).open(self.notes_file())?.write_all(&line)
+        private().append(true).open(self.notes_file())?.write_all(&line)
     }
 
     pub fn delete(&self, notes: &mut Vec<Note>, at: u64) -> io::Result<()> {
@@ -102,10 +108,19 @@ impl Store {
     }
 }
 
+/// Opens files that only their owner may read.
+fn private() -> fs::OpenOptions {
+    let mut options = fs::OpenOptions::new();
+    options.create(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options
+}
+
 /// Leaves the old file whole if this is interrupted.
 fn replace(path: &Path, content: &[u8]) -> io::Result<()> {
     let new = path.with_extension("new");
-    let mut file = fs::File::create(&new)?;
+    let mut file = private().write(true).truncate(true).open(&new)?;
     file.write_all(content)?;
     file.sync_all()?;
     fs::rename(new, path)

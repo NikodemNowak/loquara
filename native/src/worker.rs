@@ -19,9 +19,10 @@ use crate::rehearsal::Microphone;
 const UNLOAD_AFTER: Duration = Duration::from_secs(120);
 
 pub enum Command {
-    Start(Vec<String>),
-    Finish,
-    Discard,
+    /// Every dictation has a number, which also comes with its events.
+    Start(u32, Vec<String>),
+    Finish(u32),
+    Discard(u32),
     /// Sound from the microphone with this number.
     Sound(u32, Vec<f32>),
     Lost(u32, String),
@@ -29,6 +30,8 @@ pub enum Command {
 
 pub enum Event {
     Heard(Update),
+    /// The microphone is gone. What was said until then waits for `Command::Finish`.
+    Lost,
     /// The text and the seconds it took to say.
     Finished(Transcript, u32),
     NoMicrophone(String),
@@ -45,14 +48,14 @@ struct Session {
 struct Worker {
     recognizer: Arc<Mutex<Recognizer>>,
     commands: Sender<Command>,
-    on_event: Box<dyn Fn(Event) + Send>,
+    on_event: Box<dyn Fn(u32, Event) + Send>,
     session: Option<Session>,
-    /// Tells the sound of this session from what is left of the one before.
+    /// Of the newest dictation. Whatever belongs to an older one is ignored.
     number: u32,
 }
 
 /// Starts the thread. It ends with the program.
-pub fn spawn(models: PathBuf, on_event: impl Fn(Event) + Send + 'static) -> Sender<Command> {
+pub fn spawn(models: PathBuf, on_event: impl Fn(u32, Event) + Send + 'static) -> Sender<Command> {
     let (commands, queue) = channel();
     let mut worker = Worker {
         recognizer: Arc::new(Mutex::new(Recognizer::new(models, 0))),
@@ -86,30 +89,32 @@ impl Worker {
             };
             let Some(command) = command else { return };
             match command {
-                Command::Start(languages) if self.session.is_none() => {
+                Command::Start(number, languages) => {
                     is_loaded = true;
+                    self.session = None;
+                    self.number = number;
                     match self.start(&languages) {
                         Ok(session) => self.session = Some(session),
-                        Err(event) => (self.on_event)(event),
+                        Err(event) => self.tell(event),
                     }
                 }
-                Command::Start(_) => {}
                 Command::Sound(number, samples) if number == self.number => self.push(&samples),
-                Command::Sound(..) => {}
-                Command::Finish => self.finish(queue),
-                Command::Discard => self.session = None,
+                Command::Finish(number) if number == self.number => self.finish(queue),
+                Command::Discard(number) if number == self.number => self.session = None,
                 Command::Lost(number, reason) if number == self.number => {
-                    // What was said until then is worth keeping.
                     eprintln!("microphone lost: {reason}");
-                    self.finish(queue);
+                    self.tell(Event::Lost);
                 }
-                Command::Lost(..) => {}
+                Command::Sound(..) | Command::Finish(_) | Command::Discard(_) | Command::Lost(..) => {}
             }
         }
     }
 
+    fn tell(&self, event: Event) {
+        (self.on_event)(self.number, event);
+    }
+
     fn start(&mut self, languages: &[String]) -> Result<Session, Event> {
-        self.number += 1;
         let number = self.number;
         let (sound, lost) = (self.commands.clone(), self.commands.clone());
         // First, so that no word is missed. The sound waits in the queue.
@@ -131,10 +136,10 @@ impl Worker {
         let Some(session) = &mut self.session else { return };
         let samples = session.downsampler.push(samples);
         match session.stream.push(&samples) {
-            Ok(update) => (self.on_event)(Event::Heard(update)),
+            Ok(update) => self.tell(Event::Heard(update)),
             Err(reason) => {
                 self.session = None;
-                (self.on_event)(Event::Failed(reason));
+                self.tell(Event::Failed(reason));
             }
         }
     }
@@ -154,7 +159,7 @@ impl Worker {
         rest.extend(downsampler.finish());
         let seconds = since.elapsed().as_secs() as u32;
         let result = stream.push(&rest).and_then(|_| stream.finish());
-        (self.on_event)(match result {
+        self.tell(match result {
             Ok(transcript) => Event::Finished(transcript, seconds),
             Err(reason) => Event::Failed(reason),
         });
