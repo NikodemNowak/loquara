@@ -43,7 +43,8 @@ pulseaudio | pipewire)
     pactl info
     press() { xdotool key "$1"; }
     play() { paplay "$work/tones.wav" & }
-    record() { timeout 1.5 parec --device=speakers.monitor --file-format=wav "$work/heard.wav" || true; }
+    output=speakers
+    record() { timeout 1.5 parec --device=$output.monitor --file-format=wav "$work/heard.wav" || true; }
     ;;
 macos)
     system_profiler SPAudioDataType
@@ -191,6 +192,23 @@ dictate
 is_muffled
 press Escape
 is_as_before
+
+if [ $system = pulseaudio ] || [ $system = pipewire ]; then
+    echo "- muffle, and change the output"
+    headphones=$(pactl load-module module-null-sink sink_name=headphones)
+    dictate
+    is_muffled
+    pactl set-default-sink headphones
+    output=headphones
+    sleep 2
+    is_lowered
+    press ctrl+space
+    is_as_before
+    pactl set-default-sink speakers
+    pactl unload-module "$headphones"
+    output=speakers
+    sleep 1
+fi
 
 echo "- muffle, and end badly"
 dictate
