@@ -87,7 +87,7 @@ pub fn screens(window: Option<&Window>) -> Vec<Screen> {
                 primary = screens.len();
             }
             let id = String::from_utf8_lossy(&x.get_atom_name(monitor.name)?.reply()?.name).into_owned();
-            screens.push(Screen { id, area, is_front: false });
+            screens.push(Screen { id, bounds: whole, area, is_front: false });
         }
         // The one with the middle of the window in front. It may be gone by now.
         let middle = || -> Result<Option<(i32, i32)>, Box<dyn Error>> {

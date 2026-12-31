@@ -22,7 +22,7 @@ pub struct Target {
     process: u32,
 }
 
-/// The part of a screen between the bars of the system. In pixels, on macOS in points, as both systems count
+/// A screen or a part of it. In pixels, on macOS in points, as both systems count
 /// across all screens.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Area {
@@ -38,6 +38,9 @@ pub struct Area {
 pub struct Screen {
     /// Stays the same as long as the screen is connected.
     pub id: String,
+    /// All of it.
+    pub bounds: Area,
+    /// Between the bars of the system.
     pub area: Area,
     /// With the window that has the focus.
     pub is_front: bool,

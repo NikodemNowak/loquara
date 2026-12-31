@@ -24,6 +24,8 @@ export component TextButton inherits Rectangle {
     in property <string> text;
     in property <bool> is-strong;
     in property <bool> is-quiet;
+    // One of several, and strong when chosen.
+    in property <bool> is-choice;
     in property <length> font-size: 15px;
     callback clicked;
     height: 34px;
@@ -31,6 +33,8 @@ export component TextButton inherits Rectangle {
     horizontal-stretch: 0;
     background: is-strong ? Theme.ink : touch.pressed ? Theme.pressed : touch.has-hover ? Theme.fill : transparent;
     accessible-role: button;
+    accessible-checkable: is-choice;
+    accessible-checked: is-choice && is-strong;
     accessible-label: root.text;
     accessible-action-default => { root.clicked(); }
     HorizontalLayout {

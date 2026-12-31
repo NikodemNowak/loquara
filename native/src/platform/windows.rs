@@ -103,11 +103,12 @@ pub fn screens(_: Option<&Window>) -> Vec<Screen> {
         }
         let mut dpi = [96u32; 2];
         GetDpiForMonitor(monitor, 0, &mut dpi[0], &mut dpi[1]);
-        let RECT { left, top, right, bottom } = info.monitorInfo.rcWork;
+        let area = |RECT { left, top, right, bottom }| Area { left, top, right, bottom, scale: dpi[0] as f32 / 96.0 };
         let name = info.szDevice.split(|&letter| letter == 0).next().unwrap_or_default();
         Some(Screen {
             id: String::from_utf16_lossy(name),
-            area: Area { left, top, right, bottom, scale: dpi[0] as f32 / 96.0 },
+            bounds: area(info.monitorInfo.rcMonitor),
+            area: area(info.monitorInfo.rcWork),
             is_front: monitor == front,
         })
     });

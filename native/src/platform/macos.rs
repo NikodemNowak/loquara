@@ -57,20 +57,21 @@ pub fn screens(_: Option<&Window>) -> Vec<Screen> {
     let front = NSScreen::mainScreen(mtm);
     let mut screens: Vec<Screen> = Vec::new();
     for screen in NSScreen::screens(mtm) {
-        let free = screen.visibleFrame();
+        let area = |part: NSRect| Area {
+            left: part.origin.x as i32,
+            top: (height - part.origin.y - part.size.height) as i32,
+            right: (part.origin.x + part.size.width) as i32,
+            bottom: (height - part.origin.y) as i32,
+            scale: 1.0,
+        };
         let name = screen.localizedName().to_string();
         // Two of the same kind have the same name.
         let same =
             screens.iter().filter(|other| other.id == name || other.id.starts_with(&format!("{name} ("))).count();
         screens.push(Screen {
             id: if same == 0 { name } else { format!("{name} ({})", same + 1) },
-            area: Area {
-                left: free.origin.x as i32,
-                top: (height - free.origin.y - free.size.height) as i32,
-                right: (free.origin.x + free.size.width) as i32,
-                bottom: (height - free.origin.y) as i32,
-                scale: 1.0,
-            },
+            bounds: area(screen.frame()),
+            area: area(screen.visibleFrame()),
             is_front: front.as_deref() == Some(&*screen),
         });
     }

@@ -17,6 +17,7 @@ use slint::winit_030::winit::window::{WindowAttributes, WindowLevel};
 use slint::winit_030::{WinitWindowAccessor, winit};
 use slint::{CloseRequestResponse, ComponentHandle, Image, LogicalSize, ModelRc, Timer, TimerMode, VecModel};
 
+use crate::map::Map;
 use crate::music::Music;
 use crate::place::Place;
 use crate::platform::Screen;
@@ -24,7 +25,7 @@ use crate::store::{Note, Settings, Store};
 use crate::wave::Wave;
 use crate::worker::{self, Command, Event};
 use crate::{
-    App, LanguageRow, MicrophoneRow, NoteRow, Notice, Overlay, Phase, ScreenRow, Tray, audio, discard, platform,
+    App, LanguageRow, LightMove, MicrophoneRow, NoteRow, Notice, Overlay, Phase, Tray, audio, discard, platform,
 };
 
 #[cfg(not(target_os = "macos"))]
@@ -41,6 +42,9 @@ const NOTICE: Duration = Duration::from_secs(5);
 const STILL: f32 = 5.0;
 /// The overlay in the settings is this much smaller than the real one.
 const SAMPLE: f32 = 0.7;
+/// The same for the light on the map of the screens and for the one at the chosen microphone.
+const LIGHT: f32 = 0.45;
+const MARK: f32 = 0.3;
 
 /// Somebody holds the overlay with the pointer.
 struct Drag {
@@ -93,6 +97,9 @@ struct Main {
     corner: (i32, i32),
     size: (f32, f32),
     drag: Option<Drag>,
+    /// Those on the map in the settings, and which of them has the light.
+    screens_shown: Vec<Screen>,
+    light_on: usize,
 }
 
 thread_local! {
@@ -202,7 +209,12 @@ impl Main {
         app.window().on_close_requested(|| CloseRequestResponse::HideWindow);
         app.on_show_overlay_settings(|| later(|main| main.show_overlay_settings()));
         app.on_choose_size(|is_small| later(move |main| main.choose_size(is_small)));
-        app.on_choose_screen(|id| later(move |main| main.choose_screen(&id)));
+        app.on_choose_screen(|index| later(move |main| main.choose_screen(usize::try_from(index).ok())));
+        app.on_next_screen(|| later(Main::next_screen));
+        app.on_move_light(|to| later(move |main| main.move_light(to)));
+        app.on_drop_light(|| later(Main::changed_overlay));
+        app.on_step_light(|across, down| later(move |main| main.step_light(across, down)));
+        app.on_draw_light(|width, height| later(move |main| main.draw_light(width, height)));
         app.on_put_back(|| later(Main::put_back));
         overlay.on_finished(|| {
             later(|main| {
@@ -279,6 +291,8 @@ impl Main {
             corner: (0, 0),
             size: (0.0, 0.0),
             drag: None,
+            screens_shown: Vec::new(),
+            light_on: 0,
         })
     }
 
@@ -724,9 +738,39 @@ impl Main {
         self.changed_overlay();
     }
 
-    fn choose_screen(&mut self, id: &str) {
-        self.settings.overlay_screen = (!id.is_empty()).then(|| id.to_owned());
+    fn choose_screen(&mut self, screen: Option<usize>) {
+        let screen = screen.and_then(|index| self.screens_shown.get(index));
+        self.settings.overlay_screen = screen.map(|screen| screen.id.clone());
         self.screen = None;
+        self.changed_overlay();
+    }
+
+    /// Where somebody writes, then one screen after the other.
+    fn next_screen(&mut self) {
+        let count = self.screens_shown.len();
+        let next = self.chosen_screen().map_or(0, |index| index + 1);
+        self.choose_screen(Some(next).filter(|_| next < count && count > 1));
+    }
+
+    /// Among those in the settings.
+    fn chosen_screen(&self) -> Option<usize> {
+        let chosen = self.settings.overlay_screen.as_ref()?;
+        self.screens_shown.iter().position(|screen| screen.id == *chosen)
+    }
+
+    fn move_light(&mut self, to: LightMove) {
+        let Some((index, place)) = Map::of(&self.screens_shown).follow(to.into()) else { return };
+        self.settings.overlay_place = place;
+        // The same as when somebody drags the overlay itself.
+        if self.chosen_screen().is_some() {
+            self.settings.overlay_screen = Some(self.screens_shown[index].id.clone());
+        }
+        self.light_on = index;
+        self.show_light();
+    }
+
+    fn step_light(&mut self, across: i32, down: i32) {
+        self.settings.overlay_place = self.settings.overlay_place.step(across, down);
         self.changed_overlay();
     }
 
@@ -737,44 +781,52 @@ impl Main {
 
     fn changed_overlay(&mut self) {
         self.save_settings();
-        self.show_overlay_settings();
+        self.show_light();
         if self.overlay.window().is_visible() {
             self.place_overlay();
         }
     }
 
-    fn show_overlay_settings(&self) {
-        let app = &self.app;
+    /// Where the overlay appears, on the map in the settings.
+    fn show_light(&mut self) {
+        let chosen = self.chosen_screen();
+        self.light_on = chosen.unwrap_or(self.light_on);
+        let (app, place) = (&self.app, self.settings.overlay_place);
         app.set_overlay_is_small(self.settings.overlay_is_small);
-        app.set_overlay_was_moved(self.settings.overlay_place != Place::default());
+        app.set_overlay_was_moved(place != Place::default());
+        app.set_overlay_follows(chosen.is_none());
+        app.set_light_on(self.light_on as i32);
+        app.set_place_x(place.x.clamp(0.0, 1.0));
+        app.set_place_y(place.y.clamp(0.0, 1.0));
+    }
+
+    fn show_overlay_settings(&mut self) {
         // Only as long as somebody looks at them.
-        let is_open = app.get_in_settings();
-        let sample = |width: f32, height: f32| {
+        let is_open = self.app.get_in_settings();
+        self.screens_shown = if is_open { self.screens() } else { Vec::new() };
+        self.light_on = self.screens_shown.iter().position(|screen| screen.is_front).unwrap_or(0);
+        self.show_light();
+        let app = &self.app;
+        let sample = |width: f32, height: f32, size: f32| {
             if !is_open {
                 return Image::default();
             }
-            let scale = app.window().scale_factor() * SAMPLE;
+            let scale = app.window().scale_factor() * size;
             Wave::sample((width * scale) as u32, (height * scale) as u32, scale, app.get_is_dark())
         };
-        app.set_small_sample(sample(148.0, 40.0));
-        app.set_large_sample(sample(300.0, 38.0));
-        let screens = if is_open { self.screens() } else { Vec::new() };
-        let chosen = self.settings.overlay_screen.as_deref().filter(|id| screens.iter().any(|screen| screen.id == *id));
-        let mut rows = vec![ScreenRow { is_chosen: chosen.is_none(), ..Default::default() }];
-        rows.extend(screens.iter().map(|screen| {
-            // Windows has only names like this one, but shows the numbers in its settings.
-            let number = screen.id.strip_prefix(r"\\.\DISPLAY").and_then(|number| number.parse().ok());
-            ScreenRow {
-                id: screen.id.as_str().into(),
-                name: if number.is_some() { "".into() } else { screen.id.as_str().into() },
-                number: number.unwrap_or_default(),
-                is_chosen: chosen == Some(&screen.id),
-            }
-        }));
-        if screens.len() < 2 {
-            rows.clear();
+        app.set_small_sample(sample(148.0, 40.0, SAMPLE));
+        app.set_large_sample(sample(300.0, 38.0, SAMPLE));
+        app.set_mark(sample(148.0, 48.0, MARK));
+        Map::of(&self.screens_shown).show(&self.screens_shown, app);
+    }
+
+    /// As wide as the map has room for.
+    fn draw_light(&self, width: f32, height: f32) {
+        let scale = self.app.window().scale_factor() * LIGHT;
+        let (width, height) = ((width / LIGHT * scale).round() as u32, (height / LIGHT * scale).round() as u32);
+        if width > 0 && height > 0 {
+            self.app.set_light(Wave::sample(width, height, scale, self.app.get_is_dark()));
         }
-        app.set_screens(ModelRc::new(VecModel::from(rows)));
     }
 
     fn set_autostart(&mut self, is_on: bool) {

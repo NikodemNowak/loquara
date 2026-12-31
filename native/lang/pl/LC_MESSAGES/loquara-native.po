@@ -34,8 +34,8 @@ msgstr "Twój język się pobiera, {}%"
 msgid "Press {} and speak"
 msgstr "Naciśnij {} i mów"
 
-msgid "Works in any app. Press again and the text appears where you type. Or hold the keys while you speak. Esc discards."
-msgstr "Działa w każdej aplikacji. Naciśnij jeszcze raz, a tekst pojawi się tam, gdzie piszesz. Możesz też przytrzymać klawisze na czas mówienia. Esc odrzuca nagranie."
+msgid "Works in any app. Press again and the text appears where you type. Or hold the keys while you speak. Esc discards, and a longer recording can still be restored."
+msgstr "Działa w każdej aplikacji. Naciśnij jeszcze raz, a tekst pojawi się tam, gdzie piszesz. Możesz też przytrzymać klawisze na czas mówienia. Esc odrzuca nagranie, dłuższe można przywrócić."
 
 msgid "Shortcut"
 msgstr "Skrót"
@@ -161,13 +161,34 @@ msgid "Words appear as you speak"
 msgstr "Słowa pojawiają się, gdy mówisz"
 
 msgid "Put it back"
-msgstr "Przywróć domyślne miejsce"
-
-msgid "Screen"
-msgstr "Ekran"
+msgstr "Odłóż na miejsce"
 
 msgid "Where I write"
 msgstr "Tam, gdzie piszę"
 
 msgid "Screen {}"
 msgstr "Ekran {}"
+
+msgid "Place of the dictation window"
+msgstr "Miejsce okna dyktowania"
+
+msgid "The arrow keys move it, Space changes the screen, Home puts it back."
+msgstr "Strzałki przesuwają okno, spacja zmienia ekran, a Home przywraca domyślne miejsce."
+
+msgid "at the top"
+msgstr "u góry"
+
+msgid "at the bottom"
+msgstr "na dole"
+
+msgid "halfway up"
+msgstr "w połowie wysokości"
+
+msgid "on the left"
+msgstr "po lewej"
+
+msgid "on the right"
+msgstr "po prawej"
+
+msgid "in the centre"
+msgstr "na środku"

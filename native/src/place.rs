@@ -14,8 +14,8 @@ const PULL: f32 = 22.0;
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Place {
-    x: f32,
-    y: f32,
+    pub x: f32,
+    pub y: f32,
 }
 
 impl Default for Place {
@@ -28,17 +28,43 @@ impl Place {
     /// The place nearest to this corner, which may be anywhere. `size` is in points.
     pub fn near((x, y): (f32, f32), size: (f32, f32), area: &Area) -> Self {
         let ((left, width), (top, height)) = room(size, area);
-        let share = |at: f32, from: f32, room: f32| if room > 0.0 { ((at - from) / room).clamp(0.0, 1.0) } else { 0.5 };
-        let place = Self { x: share(x, left, width), y: share(y, top, height) };
+        let share = |at: f32, from: f32, room: f32| {
+            if room > 0.0 { ((at - from) / room, PULL * area.scale / room) } else { (0.5, 0.0) }
+        };
+        let ((x, near_x), (y, near_y)) = (share(x, left, width), share(y, top, height));
+        Self::settle((x, y), (near_x, near_y))
+    }
+
+    /// The nearest place that exists, or a natural one that is not farther than `near`. In shares of the room.
+    pub fn settle((x, y): (f32, f32), near: (f32, f32)) -> Self {
+        let place = Self { x: x.clamp(0.0, 1.0), y: y.clamp(0.0, 1.0) };
         // The corners and the middles of the sides.
         let natural = Self { x: (place.x * 2.0).round() / 2.0, y: (place.y * 2.0).round() / 2.0 };
-        let is_near = |a: f32, b: f32, room: f32| (a - b).abs() * room < PULL * area.scale;
         let is_middle = natural.x == 0.5 && natural.y == 0.5;
-        if !is_middle && is_near(place.x, natural.x, width) && is_near(place.y, natural.y, height) {
-            natural
-        } else {
-            place
-        }
+        let is_near = (place.x - natural.x).abs() <= near.0 && (place.y - natural.y).abs() <= near.1;
+        if is_near && !is_middle { natural } else { place }
+    }
+
+    /// One natural place further, for the keys.
+    pub fn step(self, across: i32, down: i32) -> Self {
+        let next = |at: f32, step: i32| match step.signum() {
+            1 => {
+                if at < 0.49 {
+                    0.5
+                } else {
+                    1.0
+                }
+            }
+            -1 => {
+                if at > 0.51 {
+                    0.5
+                } else {
+                    0.0
+                }
+            }
+            _ => at,
+        };
+        Self { x: next(self.x, across), y: next(self.y, down) }
     }
 
     /// The left upper corner of the overlay. `size` is in points.
@@ -102,6 +128,14 @@ mod tests {
         // Too far from the middle of the side, and nothing attracts in the middle of the screen.
         assert_ne!(Place::near((840.0, 964.0), LARGE, &AREA), Place::default());
         assert_eq!(Place::near((811.0, 491.0), LARGE, &AREA).corner(LARGE, &AREA), (811, 491));
+    }
+
+    #[test]
+    fn keys_go_from_one_natural_place_to_the_next() {
+        let place = Place { x: 0.3, y: 1.0 };
+        assert_eq!(place.step(1, 0), Place { x: 0.5, y: 1.0 });
+        assert_eq!(place.step(1, 0).step(1, 0).step(1, 0), Place { x: 1.0, y: 1.0 });
+        assert_eq!(place.step(-1, -1), Place { x: 0.0, y: 0.5 });
     }
 
     #[test]

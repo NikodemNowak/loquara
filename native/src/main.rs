@@ -5,6 +5,7 @@
 mod app;
 mod audio;
 mod discard;
+mod map;
 mod music;
 #[cfg(test)]
 mod pictures;

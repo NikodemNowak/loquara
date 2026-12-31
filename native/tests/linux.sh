@@ -49,6 +49,9 @@ open_settings() {
     eval "$(xdotool getwindowgeometry --shell "$window")"
     xdotool mousemove --window "$window" "$1" $((HEIGHT - $2)) click 1
 }
+saved() {
+    tr -d ' \n' < "$settings" | grep -q "$1" || fail "no $1 in $(cat "$settings")"
+}
 begin() {
     "$loquara" --hidden &
     app=$!
@@ -184,6 +187,19 @@ picture notes
 open_settings 60 48
 sleep 2
 picture settings
+echo "- the light on the map of the screens"
+on_map() { xdotool mousemove --window "$window" "$1" "$2"; sleep 0.1; }
+on_map 360 397
+xdotool mousedown 1
+for step in 1 2 3 4 5; do on_map $((360 - step * 17)) $((397 - step * 20)); done
+xdotool mouseup 1
+sleep 1
+picture settings-moved
+saved '"overlay_place":{"x":0.0,"y":0.0}'
+on_map 275 297
+xdotool click --repeat 2 --delay 80 1
+sleep 1
+saved '"overlay_place":{"x":0.5,"y":1.0}'
 cat inserted.txt
 [ "$(grep -o "orekty" inserted.txt | wc -l)" = 3 ] || fail "not all three texts were inserted"
 grep -q "najpierw do biura" inserted.txt # Without letters that the terminal may lack.
@@ -231,5 +247,12 @@ sleep 1
 sleep 2
 open_settings 120 96
 sleep 2
+saved '"overlay_screen":null'
+xdotool key Tab space Down
+sleep 1
+saved '"overlay_screen":"DUMMY0"'
+saved '"overlay_place":{"x":0.5,"y":0.5}'
+xdotool mousemove --window "$window" 700 300 click --repeat 4 5
+sleep 1
 picture settings-screens
 end

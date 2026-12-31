@@ -1,0 +1,192 @@
+import { Theme } from "theme.slint";
+
+/// A screen on the map, in shares of the map.
+export struct ScreenPart {
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    // Between the bars of the system.
+    free-x: float,
+    free-y: float,
+    free-width: float,
+    free-height: float,
+    // Where screens have no name of their own, they have a number.
+    name: string,
+    number: int,
+}
+
+/// In points: the left upper corner of the light, its size, the size of the map and the gap at the edges.
+export struct LightMove {
+    x: length,
+    y: length,
+    light-width: length,
+    light-height: length,
+    map-width: length,
+    map-height: length,
+    gap: length,
+}
+
+/// The screens as they stand, with the light where the overlay appears.
+export component ScreenMap inherits Rectangle {
+    in property <[ScreenPart]> screens;
+    // Width by height.
+    in property <float> aspect: 1.6;
+    // The overlay goes to the screen somebody writes on.
+    in property <bool> follows;
+    // The screen with the light. When it follows, the others have a faint one.
+    in property <int> main;
+    in property <float> place-x;
+    in property <float> place-y;
+    in property <image> light;
+    in property <bool> is-small;
+    // Of the light on every screen, so that it looks the same everywhere.
+    in property <float> narrowest: 1;
+
+    callback chosen(int);
+    callback moved(LightMove);
+    callback dropped;
+    callback put-back;
+    callback next-screen;
+    // One natural place further.
+    callback stepped(int, int);
+
+    out property <length> light-width: min((is-small ? 44px : 68px), narrowest * map.width * 0.7);
+    out property <length> light-height: 18px;
+    property <length> gap: 4px;
+    property <bool> is-dragging;
+    property <ScreenPart> now: screens[main];
+    // They change together, so the light glides.
+    property <float> free-x: now.free-x;
+    property <float> free-y: now.free-y;
+    property <float> free-width: now.free-width;
+    property <float> free-height: now.free-height;
+    property <float> share-x: place-x;
+    property <float> share-y: place-y;
+    animate free-x, free-y, free-width, free-height, share-x, share-y {
+        duration: root.is-dragging ? 0ms : 260ms;
+        easing: ease-in-out;
+    }
+
+    pure function across(from: float, size: float, share: float) -> length {
+        from * map.width + gap + share * max(0px, size * map.width - 2 * gap - light-width)
+    }
+    pure function down(from: float, size: float, share: float) -> length {
+        from * map.height + gap + share * max(0px, size * map.height - 2 * gap - light-height)
+    }
+
+    height: map.height + 16px;
+
+    keys := FocusScope {
+        focus-on-click: false;
+        accessible-role: groupbox;
+        accessible-label: @tr("Place of the dictation window");
+        accessible-description: @tr("The arrow keys move it, Space changes the screen, Home puts it back.");
+        accessible-value: (root.screens.length < 2 ? "" : (root.follows ? @tr("Where I write") : root.now.name != "" ? root.now.name : @tr("Screen {}", root.now.number)) + ", ")
+            + (root.place-y < 0.25 ? @tr("at the top") : root.place-y > 0.75 ? @tr("at the bottom") : @tr("halfway up")) + ", "
+            + (root.place-x < 0.25 ? @tr("on the left") : root.place-x > 0.75 ? @tr("on the right") : @tr("in the centre"));
+        key-pressed(event) => {
+            if event.text == Key.LeftArrow {
+                root.stepped(-1, 0);
+            } else if event.text == Key.RightArrow {
+                root.stepped(1, 0);
+            } else if event.text == Key.UpArrow {
+                root.stepped(0, -1);
+            } else if event.text == Key.DownArrow {
+                root.stepped(0, 1);
+            } else if event.text == Key.Space {
+                root.next-screen();
+            } else if event.text == Key.Home {
+                root.put-back();
+            } else {
+                return reject;
+            }
+            accept
+        }
+    }
+
+    if keys.has-focus: Rectangle {
+        width: map.width + 12px;
+        height: map.height + 12px;
+        border-radius: 12px;
+        border-width: 1.5px;
+        border-color: Theme.ink;
+    }
+
+    map := Rectangle {
+        width: min(min(460px, root.width - 28px), 128px * root.aspect);
+        height: self.width / root.aspect;
+
+        for screen[index] in root.screens: Rectangle {
+            property <bool> is-main: index == root.main;
+            // Neighbours do not touch.
+            x: screen.x * map.width + 2px;
+            y: screen.y * map.height + 2px;
+            width: screen.width * map.width - 4px;
+            height: screen.height * map.height - 4px;
+            border-radius: 7px;
+            border-width: 1px;
+            border-color: Theme.ink.with-alpha(root.screens.length == 1 || root.follows ? 45% : self.is-main ? 90% : 25%);
+            background: touch.has-hover && !root.is-dragging ? Theme.fill : transparent;
+            animate border-color, background { duration: 160ms; }
+            accessible-role: radio-button;
+            accessible-checkable: true;
+            accessible-checked: !root.follows && self.is-main;
+            accessible-label: screen.name != "" ? screen.name : @tr("Screen {}", screen.number);
+            accessible-action-default => { root.chosen(index); }
+            touch := TouchArea {
+                enabled: root.screens.length > 1;
+                mouse-cursor: pointer;
+                clicked => { root.chosen(index); }
+            }
+        }
+
+        // Where it would be on the other screens.
+        for screen[index] in root.screens: Image {
+            x: root.across(screen.free-x, screen.free-width, root.place-x);
+            y: root.down(screen.free-y, screen.free-height, root.place-y);
+            width: root.light-width;
+            height: root.light-height;
+            source: root.light;
+            opacity: root.follows && index != root.main ? 0.3 : 0;
+            animate opacity { duration: 260ms; }
+        }
+
+        Image {
+            x: root.across(root.free-x, root.free-width, root.share-x);
+            y: root.down(root.free-y, root.free-height, root.share-y);
+            width: root.light-width;
+            height: root.light-height;
+            source: root.light;
+            TouchArea {
+                // A little around it counts as well.
+                x: -4px;
+                y: -4px;
+                width: parent.width + 8px;
+                height: parent.height + 8px;
+                mouse-cursor: root.is-dragging ? grabbing : grab;
+                moved => {
+                    if root.is-dragging || abs(self.mouse-x - self.pressed-x) + abs(self.mouse-y - self.pressed-y) > 3px {
+                        root.is-dragging = true;
+                        root.moved({
+                            x: parent.x + self.mouse-x - self.pressed-x,
+                            y: parent.y + self.mouse-y - self.pressed-y,
+                            light-width: root.light-width,
+                            light-height: root.light-height,
+                            map-width: map.width,
+                            map-height: map.height,
+                            gap: root.gap,
+                        });
+                    }
+                }
+                changed pressed => {
+                    if !self.pressed && root.is-dragging {
+                        root.is-dragging = false;
+                        root.dropped();
+                    }
+                }
+                double-clicked => { root.put-back(); }
+            }
+        }
+    }
+}

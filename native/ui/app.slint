@@ -2,6 +2,7 @@ import { ListView, ScrollView, Palette } from "std-widgets.slint";
 import { Theme, Label, TextButton } from "theme.slint";
 import { TitleBar } from "titlebar.slint";
 import { Overlay, Notice } from "overlay.slint";
+import { ScreenMap, ScreenPart, LightMove } from "screens.slint";
 export { Overlay, Notice, Palette }
 
 export enum Phase { idle, listening, writing }
@@ -33,14 +34,6 @@ export struct MicrophoneRow {
     // Empty for whichever the system uses.
     id: string,
     name: string,
-    is-chosen: bool,
-}
-
-export struct ScreenRow {
-    id: string,
-    // Where screens have no name of their own, they have a number.
-    name: string,
-    number: int,
     is-chosen: bool,
 }
 
@@ -123,6 +116,8 @@ component Choice inherits Rectangle {
     in property <bool> is-chosen;
     // Per cent, or -1.
     in property <int> download: -1;
+    // The light of a voice instead of the tick.
+    in property <image> mark;
     callback clicked;
     height: 42px;
     border-radius: 10px;
@@ -148,7 +143,15 @@ component Choice inherits Rectangle {
             font-size: 14px;
             text: @tr("Downloading, {}%", root.download);
         }
-        if root.download < 0 && root.is-chosen: VerticalLayout {
+        if root.is-chosen && root.mark.width > 0: VerticalLayout {
+            alignment: center;
+            Image {
+                width: 44px;
+                height: 14px;
+                source: root.mark;
+            }
+        }
+        if root.download < 0 && root.is-chosen && root.mark.width == 0: VerticalLayout {
             alignment: center;
             Path {
                 width: 14px;
@@ -198,38 +201,26 @@ component SizeCard inherits Rectangle {
             width: 100%;
             height: root.words == "" ? parent.height : 27px;
             source: root.wave;
+            // The light is where the choice is.
+            opacity: root.is-chosen ? 1 : 0.3;
+            animate opacity { duration: 160ms; }
         }
         Text {
             y: 25px;
             width: 100%;
             horizontal-alignment: center;
             text: root.words;
-            color: Theme.ink;
+            color: root.is-chosen ? Theme.ink : Theme.quiet;
             font-size: 9.5px;
             font-weight: 500;
         }
     }
-    HorizontalLayout {
+    Label {
         y: 72px;
         height: 30px;
-        alignment: center;
-        spacing: 10px;
-        Label {
-            text: root.name;
-            vertical-alignment: center;
-        }
-        if root.is-chosen: VerticalLayout {
-            alignment: center;
-            Path {
-                width: 14px;
-                height: 10px;
-                viewbox-width: 14;
-                viewbox-height: 10;
-                stroke: Theme.ink;
-                stroke-width: 2px;
-                commands: "M 1 5 L 5 9 L 13 1";
-            }
-        }
+        text: root.name;
+        color: root.is-chosen ? Theme.ink : Theme.quiet;
+        vertical-alignment: center;
     }
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -290,8 +281,17 @@ export component App inherits Window {
     in property <[NoteRow]> notes;
     in property <[LanguageRow]> languages;
     in property <[MicrophoneRow]> microphones;
-    // Empty unless there are several.
-    in property <[ScreenRow]> screens;
+    // The map of the screens in the settings, only as long as they are open.
+    in property <[ScreenPart]> screens;
+    in property <float> map-aspect: 1.6;
+    in property <float> narrowest: 1;
+    in property <bool> overlay-follows;
+    in property <int> light-on;
+    in property <float> place-x: 0.5;
+    in property <float> place-y: 1;
+    in property <image> light;
+    // At the chosen microphone.
+    in property <image> mark;
     in property <bool> overlay-is-small;
     in property <bool> overlay-was-moved;
     // The overlay in the settings.
@@ -336,7 +336,13 @@ export component App inherits Window {
     callback choose-music(Music);
     callback set-autostart(bool);
     callback choose-size(bool);
-    callback choose-screen(string);
+    // -1 for whichever somebody writes on.
+    callback choose-screen(int);
+    callback next-screen;
+    callback move-light(LightMove);
+    callback drop-light;
+    callback step-light(int, int);
+    callback draw-light(length, length);
     callback put-back;
     // Microphones and screens come and go, so they are looked up every time.
     callback look-for-microphones;
@@ -435,7 +441,7 @@ export component App inherits Window {
                 alignment: center;
                 Text {
                     width: min(460px, root.width - 80px);
-                    text: @tr("Works in any app. Press again and the text appears where you type. Or hold the keys while you speak. Esc discards.");
+                    text: @tr("Works in any app. Press again and the text appears where you type. Or hold the keys while you speak. Esc discards, and a longer recording can still be restored.");
                     color: Theme.quiet;
                     font-size: 15px;
                     horizontal-alignment: center;
@@ -510,25 +516,53 @@ export component App inherits Window {
                     clicked => { root.choose-size(true); }
                 }
             }
-            if root.overlay-was-moved: HorizontalLayout {
-                alignment: start;
-                padding-top: 6px;
-                TextButton {
-                    text: @tr("Put it back");
-                    is-quiet: true;
-                    clicked => { root.put-back(); }
+            if root.screens.length > 0: VerticalLayout {
+                padding-top: 10px;
+                spacing: 4px;
+                ScreenMap {
+                    screens: root.screens;
+                    aspect: root.map-aspect;
+                    narrowest: root.narrowest;
+                    follows: root.overlay-follows;
+                    main: root.light-on;
+                    place-x: root.place-x;
+                    place-y: root.place-y;
+                    is-small: root.overlay-is-small;
+                    light: root.light;
+                    chosen(index) => { root.choose-screen(index); }
+                    moved(to) => { root.move-light(to); }
+                    dropped => { root.drop-light(); }
+                    stepped(across, down) => { root.step-light(across, down); }
+                    next-screen => { root.next-screen(); }
+                    put-back => { root.put-back(); }
+                    property <bool> is-dark: root.is-dark;
+                    init => { root.draw-light(self.light-width, self.light-height); }
+                    changed light-width => { root.draw-light(self.light-width, self.light-height); }
+                    changed is-dark => { root.draw-light(self.light-width, self.light-height); }
                 }
-            }
-            if root.screens.length > 0: Heading { text: @tr("Screen"); }
-            for screen in root.screens: Choice {
-                name: screen.id == "" ? @tr("Where I write") : screen.name != "" ? screen.name : @tr("Screen {}", screen.number);
-                is-chosen: screen.is-chosen;
-                clicked => { root.choose-screen(screen.id); }
+                HorizontalLayout {
+                    // Always there, so that nothing below moves.
+                    height: root.screens.length > 1 || root.overlay-was-moved ? 34px : 12px;
+                    alignment: center;
+                    spacing: 6px;
+                    if root.screens.length > 1: TextButton {
+                        text: @tr("Where I write");
+                        is-choice: true;
+                        is-strong: root.overlay-follows;
+                        clicked => { root.choose-screen(-1); }
+                    }
+                    if root.overlay-was-moved: TextButton {
+                        text: @tr("Put it back");
+                        is-quiet: true;
+                        clicked => { root.put-back(); }
+                    }
+                }
             }
             Heading { text: @tr("Microphone"); }
             for microphone in root.microphones: Choice {
                 name: microphone.id == "" ? @tr("The one the system uses") : microphone.name;
                 is-chosen: microphone.is-chosen;
+                mark: root.mark;
                 clicked => { root.choose-microphone(microphone.id); }
             }
             Heading { text: @tr("Music while dictating"); }

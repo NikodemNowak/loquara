@@ -8,11 +8,13 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType};
-use slint::platform::{Platform, PointerEventButton, WindowAdapter, WindowEvent};
+use slint::platform::{Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, Global, LogicalPosition, ModelRc, PhysicalSize, VecModel};
 
+use crate::map::Map;
+use crate::platform::{Area, Screen};
 use crate::wave::Wave;
-use crate::{App, LanguageRow, MicrophoneRow, Notice, Overlay, Palette, ScreenRow};
+use crate::{App, LanguageRow, MicrophoneRow, Notice, Overlay, Palette};
 
 thread_local! {
     static WINDOWS: RefCell<Vec<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(Vec::new()) };
@@ -77,6 +79,104 @@ fn fit(overlay: &Overlay, window: &MinimalSoftwareWindow, scale: f32) {
     }
     let (width, height) = ((width * scale) as u32, (overlay.get_wave_height() * scale) as u32);
     overlay.set_wave(wave.draw(width, height, scale, overlay.get_wave_inset(), overlay.get_is_dark()));
+}
+
+/// Left, top, width and height of the screens, with the first one in front.
+const ARRANGEMENTS: [&[(i32, i32, i32, i32)]; 5] = [
+    &[(0, 0, 1920, 1080)],
+    &[(0, 0, 1920, 1080), (1920, 0, 1920, 1080)],
+    // One upright.
+    &[(0, 0, 2560, 1440), (2560, 300, 1920, 1080), (-1080, -240, 1080, 1920)],
+    &[(0, 0, 3440, 1440), (760, 1440, 1920, 1080)],
+    // Very wide.
+    &[(0, 0, 5120, 1440)],
+];
+
+fn show_screens(app: &App, count: usize) -> Vec<Screen> {
+    let screens = ARRANGEMENTS[count - 1].iter().enumerate().map(|(index, &(left, top, width, height))| {
+        let bounds = Area { left, top, right: left + width, bottom: top + height, scale: 1.0 };
+        let area = Area { bottom: bounds.bottom - 48, ..bounds };
+        Screen { id: format!(r"\\.\DISPLAY{}", index + 1), bounds, area, is_front: index == 0 }
+    });
+    let screens: Vec<Screen> = screens.collect();
+    Map::of(&screens).show(&screens, app);
+    screens
+}
+
+/// Click, drag, double click and keys on the map of three screens. In points of a window of 720 by 640.
+fn use_the_map(app: &App, window: &MinimalSoftwareWindow, folder: &Path, name: &str) {
+    let screens = show_screens(app, 3);
+    app.set_overlay_follows(true);
+    app.set_light_on(0);
+    app.set_place_x(0.5);
+    app.set_place_y(1.0);
+    settle();
+    let done = Rc::new(RefCell::new(Vec::new()));
+    let say = |what: &'static str| {
+        let done = done.clone();
+        move || done.borrow_mut().push(what.to_string())
+    };
+    app.on_choose_screen({
+        let done = done.clone();
+        move |index| done.borrow_mut().push(format!("screen {index}"))
+    });
+    app.on_step_light({
+        let done = done.clone();
+        move |across, down| done.borrow_mut().push(format!("step {across} {down}"))
+    });
+    app.on_drop_light(say("drop"));
+    app.on_put_back(say("back"));
+    app.on_next_screen(say("next"));
+    app.on_move_light({
+        let app = app.as_weak();
+        move |to| {
+            let (index, place) = Map::of(&screens).follow(to.into()).unwrap();
+            let app = app.unwrap();
+            app.set_light_on(index as i32);
+            app.set_place_x(place.x);
+            app.set_place_y(place.y);
+        }
+    });
+
+    let (light, right_screen) = ((333.0, 404.0), (480.0, 365.0));
+    press(window, right_screen);
+    settle();
+    assert_eq!(done.take(), ["screen 1"]);
+
+    let button = PointerEventButton::Left;
+    let at = |(x, y): (f32, f32)| LogicalPosition::new(x, y);
+    point(window, Some(light));
+    for _ in 0..2 {
+        window.dispatch_event(WindowEvent::PointerPressed { position: at(light), button });
+        window.dispatch_event(WindowEvent::PointerReleased { position: at(light), button });
+    }
+    settle();
+    assert_eq!(done.take(), ["back"]);
+
+    window.dispatch_event(WindowEvent::PointerPressed { position: at(light), button });
+    for to in [(360.0, 395.0), (430.0, 380.0), right_screen] {
+        window.dispatch_event(WindowEvent::PointerMoved { position: at(to) });
+        slint::platform::update_timers_and_animations();
+    }
+    assert_eq!(app.get_light_on(), 1);
+    assert!((app.get_place_x() - 0.5).abs() < 0.1 && app.get_place_y() < 0.6, "{}", app.get_place_y());
+    save(window, folder, &format!("{name}-dragged"));
+    window.dispatch_event(WindowEvent::PointerReleased { position: at(right_screen), button });
+    settle();
+    assert_eq!(done.take(), ["drop"]);
+    point(window, None);
+
+    for key in [Key::Tab, Key::LeftArrow, Key::DownArrow, Key::Space, Key::Home] {
+        window.dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        window.dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+    }
+    settle();
+    assert_eq!(done.take(), ["step -1 0", "step 0 1", "next", "back"]);
+    save(window, folder, &format!("{name}-keys"));
+    // Takes the focus away.
+    app.set_in_settings(false);
+    save(window, folder, "window");
+    app.set_in_settings(true);
 }
 
 #[test]
@@ -186,15 +286,49 @@ fn pictures() {
         };
         app.set_small_sample(sample(148.0, 40.0));
         app.set_large_sample(sample(300.0, 38.0));
-        let screen = |id: &str, number, is_chosen| ScreenRow { id: id.into(), name: "".into(), number, is_chosen };
-        let screens = vec![screen("", 0, true), screen("1", 1, false), screen("2", 2, false)];
-        app.set_screens(ModelRc::new(VecModel::from(screens)));
+        app.set_mark(Wave::sample((44.0 * scale) as u32, (14.0 * scale) as u32, scale * 0.3, is_dark));
+        app.on_draw_light({
+            let app = app.as_weak();
+            move |width, height| {
+                let light = Wave::sample((width * scale) as u32, (height * scale) as u32, scale * 0.45, is_dark);
+                app.unwrap().set_light(light);
+            }
+        });
+        // Another picture of the same size does not tell the map that the light is an old one.
+        app.invoke_draw_light(68.0, 18.0);
+        show_screens(&app, 2);
+        app.set_overlay_follows(true);
+        app.set_light_on(0);
+        app.set_overlay_was_moved(false);
+        app.set_place_x(0.5);
+        app.set_place_y(1.0);
         let system = MicrophoneRow { is_chosen: true, ..Default::default() };
         app.set_microphones(ModelRc::new(VecModel::from(vec![system])));
         let polish = LanguageRow { code: "pl".into(), name: "Polski".into(), is_chosen: true, download: -1 };
         app.set_languages(ModelRc::new(VecModel::from(vec![polish])));
         settle();
         save(for_app, folder, &name("settings"));
+        for count in 1..=ARRANGEMENTS.len() {
+            show_screens(&app, count);
+            app.set_overlay_follows(true);
+            settle();
+            save(for_app, folder, &name(&format!("map-{count}")));
+        }
+        use_the_map(&app, for_app, folder, &name("map"));
+        show_screens(&app, 3);
+        app.set_overlay_follows(false);
+        app.set_light_on(2);
+        app.set_overlay_was_moved(true);
+        app.set_place_x(1.0);
+        app.set_place_y(0.0);
+        settle();
+        save(for_app, folder, &name("map-chosen"));
+        show_screens(&app, 2);
+        app.set_overlay_follows(true);
+        app.set_light_on(0);
+        app.set_overlay_was_moved(false);
+        app.set_place_x(0.5);
+        app.set_place_y(1.0);
         app.set_overlay_is_small(true);
         for_app.set_size(PhysicalSize::new((520.0 * scale) as u32, (640.0 * scale) as u32));
         settle();
