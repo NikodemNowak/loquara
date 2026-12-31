@@ -18,6 +18,6 @@ for round in warm 1 2 3; do
             memory=$(awk '/^(Pss|Private_Dirty|Rss):/ { printf "%s %.2f MB, ", $1, $2 / 1024 }' /proc/$app/smaps_rollup; ls /proc/$app/task | wc -l)
         fi
         echo "$round $program: $(stat -c %s "$program") bytes, $memory"
-        kill -9 $app; wait $app 2> /dev/null
+        kill -9 $app; wait $app 2> /dev/null || true
     done
 done

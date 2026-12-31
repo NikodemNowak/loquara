@@ -43,7 +43,11 @@ pulseaudio | pipewire)
     pactl info
     press() { xdotool key "$1"; }
     play() { paplay "$work/tones.wav" & }
-    record() { timeout 1.5 parec --device=speakers.monitor --file-format=wav "$work/heard.wav" || true; }
+    record() {
+        timeout 1.8 parec --device=speakers.monitor --latency-msec=20 --format=s16le --rate=48000 --channels=2 \
+            > "$work/heard.raw" || true
+        ffmpeg -v error -y -f s16le -ar 48000 -ac 2 -i "$work/heard.raw" "$work/heard.wav" < /dev/null
+    }
     ;;
 macos)
     system_profiler SPAudioDataType
@@ -88,6 +92,13 @@ esac
 
 fail() {
     echo "FAILED: $*"
+    if [ $system = macos ]; then
+        screencapture -x failed.png || true
+        for _ in 1 2 3 4 5; do record; echo "later: $(loudness $LOW) $(loudness $HIGH)"; done
+        SwitchAudioSource -c
+        ps -axo pid,etime,comm | grep -i "afplay\|loquara\|UserNotif" || true
+        log show --last 40s --predicate "(process == \"tccd\" OR process == \"loquara\" OR process == \"coreaudiod\" OR process == \"afplay\") AND (eventMessage CONTAINS[c] \"AudioCapture\" OR eventMessage CONTAINS[c] \"tap\" OR process == \"loquara\")" --style compact | cut -c1-260 | tail -150 || true
+    fi
     cat "$work/loquara.log"
     [ ! -f "$data/music.json" ] || cat "$data/music.json"
     exit 1
@@ -100,6 +111,7 @@ loudness() {
 }
 # Changes of both tones since `before`, in decibels.
 listen() {
+    echo "  $(date +%T)"
     record
     low=$(loudness $LOW) high=$(loudness $HIGH)
     if [ "$1" = before ]; then

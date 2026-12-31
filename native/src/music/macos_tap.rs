@@ -1,8 +1,7 @@
-//! Takes over the sound of other apps, muffles it and plays it on the usual output.
-//!
-//! macOS asks once whether Loquara may hear other apps. Until somebody says yes it gives silence and no error. So the
-//! apps go on playing by themselves until their sound really arrives here, and only then they are muted. When Loquara
-//! ends in whatever way, macOS removes the tap, and they are heard again.
+use std::time::{SystemTime, UNIX_EPOCH};
+fn trace(what: &str) {
+    eprintln!("TRACE {:.3} {what}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs_f64());
+}
 
 use std::cell::UnsafeCell;
 use std::ffi::{CStr, c_void};
@@ -131,10 +130,12 @@ pub fn muffle(rules: &Rules, _: &mut Volumes, stop: &Stop) -> Option<Muffled> {
         description.setName(&NSString::from_str(NAME));
         description
     };
+    trace(&format!("create tap of {:?}", playing.iter().map(|p| &p.path).collect::<Vec<_>>()));
     let mut tap = 0;
     if unsafe { create(&*description, &mut tap) } != 0 {
         return None;
     }
+    trace("tap");
     let shared = Arc::new(Shared::default());
     let carrier = Carrier { muffler: Muffler::new(48_000, 2), samples: vec![0.0; MOST * 2], shared: shared.clone() };
     // From here on whatever exists already is taken down when something fails.
@@ -151,6 +152,7 @@ pub fn muffle(rules: &Rules, _: &mut Volumes, stop: &Stop) -> Option<Muffled> {
     };
     let tap_name = unsafe { muffled.description.UUID() }.UUIDString().to_string();
     muffled.device = combine(&output_name, &CFString::from_str(&tap_name))?;
+    trace("aggregate");
     let rate = get::<f64>(muffled.device, kAudioDevicePropertyNominalSampleRate)?;
     muffled.carrier.get_mut().muffler = Muffler::new(rate as u32, 2);
     unsafe {
@@ -162,6 +164,7 @@ pub fn muffle(rules: &Rules, _: &mut Volumes, stop: &Stop) -> Option<Muffled> {
             return None;
         }
     }
+    trace("started");
     let start = Instant::now();
     while !muffled.shared.has_sound.load(Relaxed) {
         if start.elapsed() > ARRIVAL {
@@ -172,9 +175,11 @@ pub fn muffle(rules: &Rules, _: &mut Volumes, stop: &Stop) -> Option<Muffled> {
             return None;
         }
     }
+    trace("sound");
     if !muffled.mute(true) {
         return None;
     }
+    trace("muted");
     muffled.shared.dial.is_audible.store(true, Relaxed);
     muffled.shared.dial.is_muffled.store(true, Relaxed);
     Some(muffled)
@@ -197,6 +202,7 @@ impl Muffled {
 
     /// Opens the door and hands over to the apps.
     pub fn open(&mut self) {
+        trace("open");
         self.shared.dial.is_muffled.store(false, Relaxed);
         sleep(Duration::from_secs_f32(GLIDE + 0.03));
         self.mute(false);
@@ -207,6 +213,7 @@ impl Muffled {
 
 impl Drop for Muffled {
     fn drop(&mut self) {
+        trace("drop");
         unsafe {
             if self.callback.is_some() {
                 AudioDeviceStop(self.device, self.callback);
@@ -216,6 +223,7 @@ impl Drop for Muffled {
                 AudioHardwareDestroyAggregateDevice(self.device);
             }
             (self.destroy)(self.tap);
+            trace("gone");
         }
     }
 }
