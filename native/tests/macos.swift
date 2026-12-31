@@ -38,10 +38,25 @@ final class Pad: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         window.contentView = text
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(text)
+        show(arguments.count > 3 ? arguments[3] : "text")
         NSApp.activate(ignoringOtherApps: true)
         Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
             let state = NSApp.isActive && self.window.isKeyWindow ? "key" : "not key"
             try? state.write(toFile: arguments[2] + ".state", atomically: true, encoding: .utf8)
+        }
+    }
+    /// Something else to have the focus than the text.
+    func show(_ kind: String) {
+        let views: [String: NSView] = [
+            "list": NSOutlineView(), "button": NSButton(title: "Press", target: nil, action: nil), "password": NSSecureTextField(),
+        ]
+        guard let view = views[kind] else { return }
+        view.frame = text.frame
+        window.contentView = view
+        window.makeFirstResponder(view)
+        guard let field = view as? NSTextField else { return }
+        Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
+            try? field.stringValue.write(toFile: arguments[2], atomically: true, encoding: .utf8)
         }
     }
     func textDidChange(_: Notification) {
@@ -96,6 +111,42 @@ case "area":
     let screen = NSScreen.screens[0]
     let free = screen.visibleFrame
     print(Int(free.minX), Int(screen.frame.height - free.maxY), Int(free.maxX), Int(screen.frame.height - free.minY))
+case "tray":
+    // Its icon in the menu bar, then the command that begins with this letter.
+    let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
+    for window in all where window[kCGWindowOwnerName as String] as? String == "loquara" {
+        guard window[kCGWindowLayer as String] as? Int == Int(CGWindowLevelForKey(.statusWindow)) else { continue }
+        let bounds = CGRect(dictionaryRepresentation: window[kCGWindowBounds as String] as! CFDictionary)!
+        mouse(.leftMouseDown, bounds.midX, bounds.midY)
+        mouse(.leftMouseUp, bounds.midX, bounds.midY)
+        usleep(800_000)
+        press(arguments[2] == "q" ? 12 : 35, [])
+        usleep(200_000)
+        press(36, [])
+        break
+    }
+case "copy-everything":
+    let item = NSPasteboardItem()
+    item.setString("copied before", forType: .string)
+    item.setString("<b>copied</b> before", forType: .html)
+    let picture = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: 3000, pixelsHigh: 2000, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+        isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    item.setData(picture.representation(using: .png, properties: [:])!, forType: .png)
+    item.setData(Data([1, 2, 3]), forType: .init("com.example.own"))
+    let file = NSPasteboardItem()
+    file.setString("file:///etc/hosts", forType: .fileURL)
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.writeObjects([item, file])
+case "clipboard":
+    for item in NSPasteboard.general.pasteboardItems ?? [] {
+        // Loquara adds the mark that keeps it out of clipboard managers.
+        for type in item.types where !type.rawValue.hasPrefix("org.nspasteboard") {
+            let data = item.data(forType: type) ?? Data()
+            print(type.rawValue, data.count, data.reduce(UInt64(7)) { $0 &* 31 &+ UInt64($1) })
+        }
+        print("-")
+    }
 case "pad":
     let pad = Pad()
     NSApplication.shared.setActivationPolicy(.regular)
