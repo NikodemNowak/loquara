@@ -6,10 +6,13 @@ use std::time::{Duration, Instant};
 
 use arboard::{Set, SetExtWindows};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GetLastError, HWND};
+use slint::winit_030::winit::window::Window;
+use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GetLastError, HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::Globalization::{GetLocaleInfoEx, GetUserDefaultLocaleName, LOCALE_SLOCALIZEDLANGUAGENAME};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DwmSetWindowAttribute};
-use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromWindow};
+use windows_sys::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTOPRIMARY, MONITORINFOEXW, MonitorFromWindow,
+};
 use windows_sys::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
 };
@@ -21,11 +24,11 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_SHIFT, VK_V,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, SetWindowLongPtrW, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW,
+    GWL_EXSTYLE, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, SetWindowLongPtrW,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
-use super::{Target, WorkArea};
+use super::{Area, Screen, Target};
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_NAME: &str = if cfg!(feature = "rehearsal") { "io.loquara.rehearsal" } else { "io.loquara.native" };
@@ -82,24 +85,39 @@ pub fn is_first(on_asked: impl Fn() + Send + 'static) -> bool {
     true
 }
 
-/// Of the monitor with the window that will get the text.
-pub fn work_area() -> Option<WorkArea> {
-    unsafe {
-        let monitor = MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY);
-        let mut info: MONITORINFO = zeroed();
-        info.cbSize = size_of::<MONITORINFO>() as u32;
-        if GetMonitorInfoW(monitor, &mut info) == 0 {
+pub fn screens(_: Option<&Window>) -> Vec<Screen> {
+    unsafe extern "system" fn collect(monitor: HMONITOR, _: HDC, _: *mut RECT, found: LPARAM) -> i32 {
+        unsafe { &mut *(found as *mut Vec<HMONITOR>) }.push(monitor);
+        1
+    }
+    let mut found: Vec<HMONITOR> = Vec::new();
+    let front = unsafe {
+        EnumDisplayMonitors(null_mut(), null(), Some(collect), &raw mut found as LPARAM);
+        MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY)
+    };
+    let screens = found.into_iter().filter_map(|monitor| unsafe {
+        let mut info: MONITORINFOEXW = zeroed();
+        info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+        if GetMonitorInfoW(monitor, (&raw mut info).cast()) == 0 {
             return None;
         }
         let mut dpi = [96u32; 2];
         GetDpiForMonitor(monitor, 0, &mut dpi[0], &mut dpi[1]);
-        Some(WorkArea {
-            left: info.rcWork.left,
-            right: info.rcWork.right,
-            bottom: info.rcWork.bottom,
-            scale: dpi[0] as f32 / 96.0,
+        let RECT { left, top, right, bottom } = info.monitorInfo.rcWork;
+        let name = info.szDevice.split(|&letter| letter == 0).next().unwrap_or_default();
+        Some(Screen {
+            id: String::from_utf16_lossy(name),
+            area: Area { left, top, right, bottom, scale: dpi[0] as f32 / 96.0 },
+            is_front: monitor == front,
         })
-    }
+    });
+    screens.collect()
+}
+
+/// Where the pointer is among all screens.
+pub fn pointer() -> Option<(i32, i32)> {
+    let mut at = POINT { x: 0, y: 0 };
+    (unsafe { GetCursorPos(&mut at) } != 0).then_some((at.x, at.y))
 }
 
 #[link(name = "shcore")]

@@ -1,58 +1,204 @@
-import { Theme } from "theme.slint";
+import { Theme, Label, TextButton } from "theme.slint";
 
 export enum Notice { none, copied, clipboard, shortcut-taken, no-microphone, no-speech, failed, download-failed }
+
+component RoundButton inherits Rectangle {
+    in property <string> label;
+    in property <string> commands;
+    in property <length> sign-height;
+    in property <bool> is-strong;
+    in property <bool> is-shown;
+    out property <bool> has-hover: touch.has-hover;
+    callback clicked;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: is-strong ? (touch.has-hover ? Theme.ink : Theme.ink.with-alpha(88%)) : touch.has-hover ? Theme.ink.with-alpha(18%) : Theme.fill;
+    opacity: root.is-shown ? 1 : 0;
+    visible: self.opacity > 0;
+    animate opacity { duration: 120ms; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Path {
+        width: 12px;
+        height: root.sign-height;
+        viewbox-width: 12;
+        viewbox-height: root.sign-height / 1px;
+        stroke: root.is-strong ? Theme.page : Theme.ink;
+        stroke-width: 1.8px;
+        commands: root.commands;
+    }
+    touch := TouchArea {
+        enabled: root.is-shown;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
 
 /// The light of a voice above whatever somebody writes in, with the last words below it.
 export component Overlay inherits Window {
     in property <image> wave;
     in property <string> words;
+    in property <string> clock;
+    // Only the wave.
+    in property <bool> is-small;
+    in property <bool> is-listening;
     in property <bool> is-writing;
+    // A discarded dictation can still be taken back.
+    in property <bool> can-restore;
     // Told here when nobody sees the main window.
     in property <Notice> notice;
     in property <string> paste-keys;
     out property <bool> is-dark: Theme.is-dark;
-    callback clicked;
+
+    // The size it should have. Words that have to be read may need more than the wave.
+    out property <length> box-width: max(is-small ? 148px : 300px,
+        can-restore ? discarded.preferred-width : notice != Notice.none ? message.preferred-width + 36px : 0px);
+    out property <length> box-height: is-small ? 40px : 60px;
+    out property <length> wave-height: is-small ? 40px : 38px;
+    // Its ends make room for the buttons.
+    out property <length> wave-inset: !is-over ? 0px : is-small ? 34px : 48px;
+    animate wave-inset { duration: 120ms; }
+
+    property <bool> shows-wave: notice == Notice.none && !can-restore;
+    property <bool> is-over: is-listening && (body.has-hover || discard.has-hover || finish.has-hover);
+    property <string> hint: !is-over ? "" : discard.has-hover ? discard.label : finish.has-hover ? finish.label : "";
+
+    callback finished;
+    callback discarded-it;
+    callback restored;
+    // The pointer went down, moved and went up on the body.
+    callback grabbed;
+    callback dragged;
+    callback dropped;
 
     title: "Loquara overlay";
     no-frame: true;
     always-on-top: true;
-    width: 380px;
-    height: 84px;
+    preferred-width: box-width;
+    preferred-height: box-height;
     background: Theme.page;
     default-font-family: "Onest";
 
+    body := TouchArea {
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                root.grabbed();
+            }
+            if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                root.dropped();
+            }
+        }
+        moved => { root.dragged(); }
+    }
+
     Image {
         source: root.wave;
-        visible: root.notice == Notice.none;
-        y: 2px;
+        visible: root.shows-wave;
+        y: root.is-small ? 0px : 1px;
         width: 100%;
-        height: 54px;
-        opacity: root.is-writing ? 0.35 : 1;
+        height: root.wave-height;
+        opacity: root.is-writing ? 0.35 : root.is-small && root.hint != "" ? 0 : 1;
+        animate opacity { duration: 120ms; }
     }
 
     // The newest words stay in sight; older ones leave on the left.
-    Rectangle {
-        x: 20px;
-        y: root.notice == Notice.none ? 54px : 31px;
-        width: root.width - 40px;
-        height: 22px;
+    if root.shows-wave && !root.is-small && !root.is-over: Rectangle {
+        x: 18px;
+        y: 36px;
+        width: root.width - 36px;
+        height: 18px;
         clip: true;
-        Text {
+        said := Text {
             x: self.preferred-width > parent.width ? parent.width - self.preferred-width : (parent.width - self.preferred-width) / 2;
             width: self.preferred-width;
             height: 100%;
             vertical-alignment: center;
             wrap: no-wrap;
-            text: root.notice == Notice.clipboard ? @tr("The text waits in the clipboard. Press {}.", root.paste-keys)
-                : root.notice == Notice.no-speech ? @tr("Nothing was heard.")
-                : root.is-writing ? @tr("Writing") : root.words == "" ? @tr("Listening") : root.words;
+            text: root.is-writing ? @tr("Writing") : root.words == "" ? @tr("Listening") : root.words;
             color: root.words == "" || root.is-writing ? Theme.quiet : Theme.ink;
-            font-size: 14px;
+            font-size: 13px;
             font-weight: 500;
+        }
+        // Or a letter would end in the middle.
+        if said.x < 0px: Rectangle {
+            x: 0;
+            width: 20px;
+            background: @linear-gradient(90deg, Theme.page 0%, Theme.page.with-alpha(0%) 100%);
         }
     }
 
-    TouchArea {
-        clicked => { root.clicked(); }
+    // What a button does, or for how long somebody speaks.
+    Text {
+        visible: root.is-over && (!root.is-small || root.hint != "");
+        y: root.is-small ? 0px : 36px;
+        width: 100%;
+        height: root.is-small ? parent.height : 18px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        text: root.hint != "" ? root.hint : root.clock;
+        color: root.hint != "" ? Theme.ink : Theme.quiet;
+        font-size: 13px;
+        font-weight: 500;
+    }
+
+    message := Text {
+        visible: root.notice != Notice.none && !root.can-restore;
+        width: 100%;
+        height: 100%;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: no-wrap;
+        text: root.notice == Notice.clipboard ? @tr("The text waits in the clipboard. Press {}.", root.paste-keys)
+            : root.notice == Notice.no-speech ? @tr("Nothing was heard.") : "";
+        color: Theme.ink;
+        font-size: 13px;
+        font-weight: 500;
+    }
+
+    discarded := HorizontalLayout {
+        visible: root.can-restore;
+        x: (root.width - self.width) / 2;
+        width: self.preferred-width;
+        height: 100%;
+        padding-left: 18px;
+        padding-right: 8px;
+        spacing: 14px;
+        Label {
+            text: @tr("Discarded");
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            TextButton {
+                height: 28px;
+                border-radius: 14px;
+                font-size: 13px;
+                text: @tr("Restore");
+                is-strong: true;
+                clicked => { root.restored(); }
+            }
+        }
+    }
+
+    discard := RoundButton {
+        x: root.is-small ? 6px : 12px;
+        width: root.is-small ? 28px : 32px;
+        label: @tr("Discard");
+        sign-height: 12px;
+        commands: "M 1.5 1.5 L 10.5 10.5 M 10.5 1.5 L 1.5 10.5";
+        is-shown: root.is-over;
+        clicked => { root.discarded-it(); }
+    }
+    finish := RoundButton {
+        x: root.width - self.width - (root.is-small ? 6px : 12px);
+        width: root.is-small ? 28px : 32px;
+        label: @tr("Done");
+        sign-height: 9px;
+        commands: "M 1 4.5 L 4.5 8 L 11 1";
+        is-strong: true;
+        is-shown: root.is-over;
+        clicked => { root.finished(); }
     }
 }

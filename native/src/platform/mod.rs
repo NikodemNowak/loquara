@@ -13,7 +13,7 @@ mod system;
 #[path = "unix.rs"]
 mod system;
 
-pub use system::{autostarts, float, is_first, language_name, locale, round, set_autostart, target, work_area};
+pub use system::{autostarts, float, is_first, language_name, locale, pointer, round, screens, set_autostart, target};
 
 /// A window that can get text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,13 +22,33 @@ pub struct Target {
     process: u32,
 }
 
-/// Where on the screen somebody works, in pixels, and its scale.
-#[derive(Debug, Clone, Copy)]
-pub struct WorkArea {
+/// The part of a screen between the bars of the system. In pixels, on macOS in points, as both systems count
+/// across all screens.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Area {
     pub left: i32,
+    pub top: i32,
     pub right: i32,
     pub bottom: i32,
+    /// How many of these units a point has.
     pub scale: f32,
+}
+
+#[derive(Debug, Clone)]
+pub struct Screen {
+    /// Stays the same as long as the screen is connected.
+    pub id: String,
+    pub area: Area,
+    /// With the window that has the focus.
+    pub is_front: bool,
+}
+
+impl Area {
+    /// How far a point is from it, squared.
+    pub fn distance(&self, (x, y): (i32, i32)) -> i64 {
+        let past = |at: i32, from: i32, to: i32| i64::from((from - at).max(at - to + 1).max(0));
+        past(x, self.left, self.right).pow(2) + past(y, self.top, self.bottom).pow(2)
+    }
 }
 
 /// Kept open: on Linux the text is gone from the clipboard as soon as the program lets go of it.

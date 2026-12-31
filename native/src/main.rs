@@ -4,6 +4,10 @@
 
 mod app;
 mod audio;
+mod discard;
+#[cfg(test)]
+mod pictures;
+mod place;
 mod platform;
 #[cfg(feature = "rehearsal")]
 mod rehearsal;

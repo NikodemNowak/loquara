@@ -22,6 +22,8 @@ pub enum Command {
     /// Every dictation has a number, which also comes with its events.
     Start(u32, Vec<String>, Option<String>),
     Finish(u32),
+    /// Stops listening. `Finish` still gives the text, `Discard` or the next `Start` drops the sound.
+    Hold(u32),
     Discard(u32),
     /// Sound from the microphone with this number.
     Sound(u32, Vec<f32>),
@@ -39,10 +41,13 @@ pub enum Event {
 }
 
 struct Session {
-    microphone: Microphone,
+    /// None when the dictation is held.
+    microphone: Option<Microphone>,
     downsampler: Downsampler,
     stream: Stream,
     since: Instant,
+    /// How long a held one took.
+    seconds: Option<u32>,
 }
 
 struct Worker {
@@ -100,12 +105,22 @@ impl Worker {
                 }
                 Command::Sound(number, samples) if number == self.number => self.push(&samples),
                 Command::Finish(number) if number == self.number => self.finish(queue),
+                Command::Hold(number) if number == self.number => {
+                    if let Some(session) = &mut self.session {
+                        session.microphone = None;
+                        session.seconds = Some(session.since.elapsed().as_secs() as u32);
+                    }
+                }
                 Command::Discard(number) if number == self.number => self.session = None,
                 Command::Lost(number, reason) if number == self.number => {
                     eprintln!("microphone lost: {reason}");
                     self.tell(Event::Lost);
                 }
-                Command::Sound(..) | Command::Finish(_) | Command::Discard(_) | Command::Lost(..) => {}
+                Command::Sound(..)
+                | Command::Finish(_)
+                | Command::Hold(_)
+                | Command::Discard(_)
+                | Command::Lost(..) => {}
             }
         }
     }
@@ -127,9 +142,10 @@ impl Worker {
         let languages: Vec<&str> = languages.iter().map(String::as_str).collect();
         Ok(Session {
             downsampler: Downsampler::new(microphone.rate).map_err(Event::NoMicrophone)?,
-            microphone,
+            microphone: Some(microphone),
             stream: Stream::start(self.recognizer.clone(), &languages, &[]).map_err(Event::Failed)?,
             since: Instant::now(),
+            seconds: None,
         })
     }
 
@@ -146,8 +162,11 @@ impl Worker {
     }
 
     fn finish(&mut self, queue: &Receiver<Command>) {
-        let Some(session) = self.session.take() else { return };
-        let Session { microphone, mut downsampler, mut stream, since } = session;
+        let Some(session) = self.session.take() else {
+            // It failed while nobody waited for it. Otherwise this comes too late to be noticed.
+            return self.tell(Event::Failed("nothing is left of the dictation".to_owned()));
+        };
+        let Session { microphone, mut downsampler, mut stream, since, seconds } = session;
         drop(microphone);
         let mut rest = Vec::new();
         for command in queue.try_iter() {
@@ -158,7 +177,7 @@ impl Worker {
             }
         }
         rest.extend(downsampler.finish());
-        let seconds = since.elapsed().as_secs() as u32;
+        let seconds = seconds.unwrap_or_else(|| since.elapsed().as_secs() as u32);
         let result = stream.push(&rest).and_then(|_| stream.finish());
         self.tell(match result {
             Ok(transcript) => Event::Finished(transcript, seconds),

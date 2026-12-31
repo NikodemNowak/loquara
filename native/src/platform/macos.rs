@@ -1,15 +1,22 @@
 use std::ffi::c_void;
 use std::path::PathBuf;
 use std::ptr::null;
+use std::sync::Once;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use arboard::{Set, SetExtApple};
-use objc2_app_kit::NSWorkspace;
-use objc2_foundation::{NSLocale, NSString};
+use objc2::runtime::{AnyObject, Bool, Imp, Sel};
+use objc2::{AnyThread, MainThreadMarker, msg_send, sel};
+use objc2_app_kit::{
+    NSEvent, NSNormalWindowLevel, NSScreen, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow, NSWorkspace,
+};
+use objc2_foundation::{NSLocale, NSPoint, NSRect, NSSize, NSString};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use slint::winit_030::winit::window::Window;
 
 use super::home;
-use crate::platform::Target;
+use crate::platform::{Area, Screen, Target};
 
 const KEY_V: u16 = 9;
 const COMMAND: u64 = 1 << 20;
@@ -36,6 +43,86 @@ pub fn keep_private(set: Set<'_>) -> Set<'_> {
 pub fn target() -> Option<Target> {
     let process = NSWorkspace::sharedWorkspace().frontmostApplication()?.processIdentifier() as u32;
     (process != std::process::id()).then_some(Target { window: 0, process })
+}
+
+/// macOS counts from the bottom of the first screen, everything else here from its top.
+fn first_height(mtm: MainThreadMarker) -> Option<f64> {
+    Some(NSScreen::screens(mtm).firstObject()?.frame().size.height)
+}
+
+pub fn screens(_: Option<&Window>) -> Vec<Screen> {
+    let Some(mtm) = MainThreadMarker::new() else { return Vec::new() };
+    let Some(height) = first_height(mtm) else { return Vec::new() };
+    let front = NSScreen::mainScreen(mtm);
+    let mut screens: Vec<Screen> = Vec::new();
+    for screen in NSScreen::screens(mtm) {
+        let free = screen.visibleFrame();
+        let name = screen.localizedName().to_string();
+        // Two of the same kind have the same name.
+        let same =
+            screens.iter().filter(|other| other.id == name || other.id.starts_with(&format!("{name} ("))).count();
+        screens.push(Screen {
+            id: if same == 0 { name } else { format!("{name} ({})", same + 1) },
+            area: Area {
+                left: free.origin.x as i32,
+                top: (height - free.origin.y - free.size.height) as i32,
+                right: (free.origin.x + free.size.width) as i32,
+                bottom: (height - free.origin.y) as i32,
+                scale: 1.0,
+            },
+            is_front: front.as_deref() == Some(&*screen),
+        });
+    }
+    screens
+}
+
+/// Where the pointer is among all screens.
+pub fn pointer() -> Option<(i32, i32)> {
+    let at = NSEvent::mouseLocation();
+    Some((at.x as i32, (first_height(MainThreadMarker::new()?)? - at.y) as i32))
+}
+
+/// Lets somebody use the window while the other app keeps the focus.
+pub fn float(window: &impl HasWindowHandle) {
+    let Ok(RawWindowHandle::AppKit(handle)) = window.window_handle().map(|handle| handle.as_raw()) else { return };
+    let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
+    let Some(window) = view.window() else { return };
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        // The window class of winit says yes for all its windows.
+        extern "C-unwind" fn can_be_key(window: &NSWindow, _: Sel) -> Bool {
+            Bool::new(window.level() == NSNormalWindowLevel)
+        }
+        if let Some(method) = window.class().instance_method(sel!(canBecomeKeyWindow)) {
+            unsafe {
+                method.set_implementation(std::mem::transmute::<extern "C-unwind" fn(&NSWindow, Sel) -> Bool, Imp>(
+                    can_be_key,
+                ))
+            };
+        }
+    });
+    // A click would bring Loquara to the front. Only panels can ask for this in public.
+    let prevent = sel!(_setPreventsActivation:);
+    if window.class().responds_to(prevent) {
+        let () = unsafe { msg_send![&*window, _setPreventsActivation: true] };
+    }
+    // Otherwise a window hears of the pointer only while its app is in front.
+    let options =
+        NSTrackingAreaOptions::MouseMoved | NSTrackingAreaOptions::ActiveAlways | NSTrackingAreaOptions::InVisibleRect;
+    if !view.trackingAreas().iter().any(|area| area.options() == options) {
+        let nowhere = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(0.0, 0.0));
+        let owner: &AnyObject = view;
+        let area = unsafe {
+            NSTrackingArea::initWithRect_options_owner_userInfo(
+                NSTrackingArea::alloc(),
+                nowhere,
+                options,
+                Some(owner),
+                None,
+            )
+        };
+        view.addTrackingArea(&area);
+    }
 }
 
 /// Waits until the keys of the shortcut are up, or Cmd+V would become something else.

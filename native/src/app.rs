@@ -12,14 +12,19 @@ use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use loquara_core::catalogue;
 use loquara_core::store as packs;
+use slint::platform::WindowEvent;
 use slint::winit_030::winit::window::{WindowAttributes, WindowLevel};
 use slint::winit_030::{WinitWindowAccessor, winit};
-use slint::{CloseRequestResponse, ComponentHandle, Image, ModelRc, PhysicalPosition, Timer, TimerMode, VecModel};
+use slint::{CloseRequestResponse, ComponentHandle, Image, LogicalSize, ModelRc, Timer, TimerMode, VecModel};
 
+use crate::place::Place;
+use crate::platform::Screen;
 use crate::store::{Note, Settings, Store};
 use crate::wave::Wave;
 use crate::worker::{self, Command, Event};
-use crate::{App, LanguageRow, MicrophoneRow, NoteRow, Notice, Overlay, Phase, Tray, audio, platform};
+use crate::{
+    App, LanguageRow, MicrophoneRow, NoteRow, Notice, Overlay, Phase, ScreenRow, Tray, audio, discard, platform,
+};
 
 #[cfg(not(target_os = "macos"))]
 const SHORTCUTS: [&str; 4] = ["Ctrl+Space", "Ctrl+Shift+Space", "Ctrl+Alt+Space", "F9"];
@@ -31,10 +36,19 @@ const PASTE: &str = if cfg!(target_os = "macos") { "Cmd+V" } else { "Ctrl+V" };
 const HOLD: Duration = Duration::from_millis(450);
 const FRAME: Duration = Duration::from_millis(16);
 const NOTICE: Duration = Duration::from_secs(5);
-/// Between the overlay and the edge of the screen, in points.
-const OVERLAY_RISE: f32 = 28.0;
-/// Room for a dock or a panel whose height nobody tells.
-const BAR: f32 = 64.0;
+/// A pointer that moves less than this, in points, only clicks.
+const STILL: f32 = 5.0;
+/// The overlay in the settings is this much smaller than the real one.
+const SAMPLE: f32 = 0.7;
+
+/// Somebody holds the overlay with the pointer.
+struct Drag {
+    from: (i32, i32),
+    /// Which part of the overlay they hold, from 0 to 1. It may change its size on another screen.
+    grip: (f32, f32),
+    is_moving: bool,
+    at: Instant,
+}
 
 struct Main {
     app: App,
@@ -55,6 +69,9 @@ struct Main {
     started: Instant,
     /// Where the text goes: the window in front when the dictation was finished.
     target: Option<platform::Target>,
+    /// A discarded dictation that can still be taken back, with the window in front at that moment.
+    discarded: Option<Option<platform::Target>>,
+    undo_timer: Timer,
     /// The shortcut went down at this moment to start a dictation.
     held_since: Option<Instant>,
     level: f32,
@@ -67,6 +84,12 @@ struct Main {
     languages: Vec<(&'static str, &'static str, String)>,
     notice_timer: Timer,
     frames: Timer,
+    /// The screen with the overlay, as long as it is shown.
+    screen: Option<String>,
+    /// Its left upper corner and its size in points.
+    corner: (i32, i32),
+    size: (f32, f32),
+    drag: Option<Drag>,
 }
 
 thread_local! {
@@ -142,7 +165,8 @@ impl Main {
         }));
 
         app.on_toggle(|| later(Main::toggle));
-        app.on_discard(|| later(Main::discard));
+        app.on_discard(|| later(|main| main.discard(platform::target())));
+        app.on_restore(|| later(Main::restore));
         app.on_drag_window(|| {
             later(|main| _ = main.app.window().with_winit_window(winit::window::Window::drag_window));
         });
@@ -165,15 +189,29 @@ impl Main {
         app.on_set_autostart(|is_on| later(move |main| main.set_autostart(is_on)));
         app.set_version(env!("CARGO_PKG_VERSION").into());
         app.window().on_close_requested(|| CloseRequestResponse::HideWindow);
-        overlay.on_clicked(|| {
-            later(|main| if main.phase == Phase::Idle { main.clear_notice() } else { main.toggle() });
+        app.on_show_overlay_settings(|| later(|main| main.show_overlay_settings()));
+        app.on_choose_size(|is_small| later(move |main| main.choose_size(is_small)));
+        app.on_choose_screen(|id| later(move |main| main.choose_screen(&id)));
+        app.on_put_back(|| later(Main::put_back));
+        overlay.on_finished(|| {
+            later(|main| {
+                if main.phase == Phase::Listening {
+                    main.finish(platform::target());
+                }
+            });
         });
+        overlay.on_discarded_it(|| later(|main| main.discard(platform::target())));
+        overlay.on_restored(|| later(Main::restore));
+        overlay.on_grabbed(|| later(Main::grab));
+        overlay.on_dragged(|| later(|main| main.drag(false)));
+        overlay.on_dropped(|| later(Main::drop));
         tray.on_open(|| later(Main::open));
         // The taskbar is in front then, not the window somebody writes in.
         tray.on_toggle(|| {
             later(|main| if main.phase == Phase::Listening { main.finish(None) } else { main.toggle() });
         });
-        tray.on_discard(|| later(Main::discard));
+        tray.on_discard(|| later(|main| main.discard(None)));
+        tray.on_restore(|| later(Main::restore));
         tray.on_copy_last(|| {
             later(|main| {
                 if let Some(newest) = main.notes.first() {
@@ -214,6 +252,8 @@ impl Main {
             number: 0,
             started: Instant::now(),
             target: None,
+            discarded: None,
+            undo_timer: Timer::default(),
             held_since: None,
             level: 0.0,
             words: String::new(),
@@ -223,6 +263,10 @@ impl Main {
             languages,
             notice_timer: Timer::default(),
             frames: Timer::default(),
+            screen: None,
+            corner: (0, 0),
+            size: (0.0, 0.0),
+            drag: None,
         })
     }
 
@@ -238,6 +282,7 @@ impl Main {
             self.settings.languages = chosen;
             self.save_settings();
         }
+        self.overlay.set_is_small(self.settings.overlay_is_small);
         self.show_notes();
         self.fetch_missing();
         self.register();
@@ -284,7 +329,7 @@ impl Main {
         let is_pressed = event.state == HotKeyState::Pressed;
         if event.id == self.escape.id() {
             if is_pressed {
-                self.discard();
+                self.discard(platform::target());
             }
         } else if self.shortcut.is_some_and(|keys| keys.id() == event.id) {
             if is_pressed {
@@ -316,6 +361,10 @@ impl Main {
         if ready.is_empty() {
             return self.open();
         }
+        // Too late for the one before.
+        self.discarded = None;
+        self.undo_timer.stop();
+        self.show_discarded();
         self.number += 1;
         _ = self.commands.send(Command::Start(self.number, ready, self.settings.microphone.clone()));
         self.started = Instant::now();
@@ -326,6 +375,8 @@ impl Main {
         self.overlay.set_notice(Notice::None);
         self.app.set_notice(Notice::None);
         self.set_phase(Phase::Listening);
+        // It may be another screen than for the one before.
+        self.screen = None;
         self.show_overlay();
         self.animate();
     }
@@ -336,11 +387,46 @@ impl Main {
         _ = self.commands.send(Command::Finish(self.number));
     }
 
-    fn discard(&mut self) {
-        if self.phase == Phase::Listening {
-            _ = self.commands.send(Command::Discard(self.number));
-            self.set_phase(Phase::Idle);
+    fn discard(&mut self, target: Option<platform::Target>) {
+        if self.phase != Phase::Listening {
+            return;
         }
+        self.set_phase(Phase::Idle);
+        if !discard::can_be_restored(self.started.elapsed()) {
+            _ = self.commands.send(Command::Discard(self.number));
+            return;
+        }
+        _ = self.commands.send(Command::Hold(self.number));
+        self.discarded = Some(target);
+        self.show_discarded();
+        self.show_overlay();
+        self.undo_timer.start(TimerMode::SingleShot, discard::UNDO, || with_main(Main::forget));
+    }
+
+    /// Goes on as if the dictation had been finished instead of discarded.
+    fn restore(&mut self) {
+        let Some(target) = self.discarded.take() else { return };
+        self.undo_timer.stop();
+        self.show_discarded();
+        self.finish(target);
+        if self.overlay.window().is_visible() {
+            self.place_overlay();
+        }
+        self.animate();
+    }
+
+    fn forget(&mut self) {
+        self.discarded = None;
+        _ = self.commands.send(Command::Discard(self.number));
+        self.show_discarded();
+        self.hide_overlay();
+    }
+
+    fn show_discarded(&self) {
+        let can_restore = self.discarded.is_some();
+        self.app.set_can_restore(can_restore);
+        self.overlay.set_can_restore(can_restore);
+        self.tray.set_can_restore(can_restore);
     }
 
     fn set_phase(&mut self, phase: Phase) {
@@ -356,6 +442,8 @@ impl Main {
         self.level = 0.0;
         self.app.set_phase(phase);
         self.app.set_clock("0:00".into());
+        self.overlay.set_clock("0:00".into());
+        self.overlay.set_is_listening(phase == Phase::Listening);
         self.overlay.set_is_writing(phase == Phase::Writing);
         self.tray.set_is_listening(phase == Phase::Listening);
     }
@@ -419,29 +507,98 @@ impl Main {
         later(Self::place_overlay);
     }
 
-    fn place_overlay(&mut self) {
-        let overlay = self.overlay.window();
-        if let Some(area) = platform::work_area().or_else(|| self.screen()) {
-            let (width, height) = (380.0 * area.scale, 84.0 * area.scale);
-            let x = area.left + ((area.right - area.left) as f32 - width) as i32 / 2;
-            let y = area.bottom - (height + OVERLAY_RISE * area.scale) as i32;
-            overlay.set_position(PhysicalPosition::new(x, y));
+    /// Unless it is still needed.
+    fn hide_overlay(&mut self) {
+        if self.phase != Phase::Idle || self.discarded.is_some() {
+            return;
         }
-        overlay.with_winit_window(platform::float);
+        if self.overlay.get_notice() != Notice::None {
+            return self.place_overlay();
+        }
+        _ = self.overlay.hide();
+        // Nobody else tells it that the pointer is gone.
+        self.overlay.window().dispatch_event(WindowEvent::PointerExited);
+        self.screen = None;
+        self.drag = None;
     }
 
-    /// Where the system does not tell the room between its bars.
-    fn screen(&self) -> Option<platform::WorkArea> {
-        let monitor = self.overlay.window().with_winit_window(|window| {
-            window.current_monitor().or_else(|| window.primary_monitor()).or_else(|| window.available_monitors().next())
-        })??;
-        let (at, size, scale) = (monitor.position(), monitor.size(), monitor.scale_factor() as f32);
-        Some(platform::WorkArea {
-            left: at.x,
-            right: at.x + size.width as i32,
-            bottom: at.y + size.height as i32 - (BAR * scale) as i32,
-            scale,
-        })
+    fn screens(&self) -> Vec<Screen> {
+        let ask = |window: &slint::Window| window.with_winit_window(|window| platform::screens(Some(window)));
+        ask(self.overlay.window()).or_else(|| ask(self.app.window())).unwrap_or_else(|| platform::screens(None))
+    }
+
+    fn place_overlay(&mut self) {
+        let screens = self.screens();
+        let with = |id: &Option<String>| screens.iter().find(|screen| Some(&screen.id) == id.as_ref());
+        // It stays where it is, unless that screen is gone.
+        let screen = with(&self.screen)
+            .or_else(|| with(&self.settings.overlay_screen))
+            .or_else(|| screens.iter().find(|screen| screen.is_front))
+            .or_else(|| screens.first());
+        let size = (self.overlay.get_box_width().ceil(), self.overlay.get_box_height());
+        let window = self.overlay.window();
+        if let Some(Screen { id, area, .. }) = screen {
+            self.corner = self.settings.overlay_place.corner(size, area);
+            self.screen = Some(id.clone());
+            let (x, y) = self.corner;
+            #[cfg(target_os = "macos")]
+            window.set_position(slint::LogicalPosition::new(x as f32, y as f32));
+            #[cfg(not(target_os = "macos"))]
+            window.set_position(slint::PhysicalPosition::new(x, y));
+        }
+        self.size = size;
+        window.set_size(LogicalSize::new(size.0, size.1));
+        window.with_winit_window(platform::float);
+    }
+
+    fn grab(&mut self) {
+        let Some(from) = platform::pointer() else { return };
+        let scale = self.scale();
+        let part = |at: i32, corner: i32, size: f32| ((at - corner) as f32 / (size * scale)).clamp(0.0, 1.0);
+        let grip = (part(from.0, self.corner.0, self.size.0), part(from.1, self.corner.1, self.size.1));
+        self.drag = Some(Drag { from, grip, is_moving: false, at: Instant::now() });
+    }
+
+    /// Follows the pointer, also to another screen.
+    fn drag(&mut self, is_last: bool) {
+        let scale = self.scale();
+        let Some(drag) = &mut self.drag else { return };
+        // Some mice tell their place more often than anybody can see.
+        if !is_last && drag.at.elapsed() < FRAME / 2 {
+            return;
+        }
+        drag.at = Instant::now();
+        let Some(pointer) = platform::pointer() else { return };
+        let (across, down) = ((pointer.0 - drag.from.0) as f32, (pointer.1 - drag.from.1) as f32);
+        if !drag.is_moving && across.hypot(down) < STILL * scale {
+            return;
+        }
+        drag.is_moving = true;
+        let grip = drag.grip;
+        let screens = self.screens();
+        let Some(screen) = screens.iter().min_by_key(|screen| screen.area.distance(pointer)) else { return };
+        let at = |pointer: i32, grip: f32, size: f32| pointer as f32 - grip * size * screen.area.scale;
+        let corner = (at(pointer.0, grip.0, self.size.0), at(pointer.1, grip.1, self.size.1));
+        self.settings.overlay_place = Place::near(corner, self.size, &screen.area);
+        self.screen = Some(screen.id.clone());
+        self.place_overlay();
+    }
+
+    fn drop(&mut self) {
+        self.drag(true);
+        if self.drag.take().is_some_and(|drag| drag.is_moving) {
+            // Whoever chose a screen and drags the overlay to another one now means that one.
+            if self.settings.overlay_screen.is_some() {
+                self.settings.overlay_screen.clone_from(&self.screen);
+            }
+            self.save_settings();
+            self.show_overlay_settings();
+        }
+    }
+
+    /// Of the screen with the overlay.
+    fn scale(&self) -> f32 {
+        if cfg!(target_os = "macos") { 1.0 } else { self.overlay.window().scale_factor() }
     }
 
     /// Paints only while there is something to see.
@@ -455,27 +612,34 @@ impl Main {
         self.drawn = Instant::now();
         if !self.wave.advance(passed, self.level, self.phase != Phase::Idle) {
             self.frames.stop();
-            if self.overlay.get_notice() == Notice::None {
-                _ = self.overlay.hide();
-            }
+            self.hide_overlay();
             self.app.set_wave(Image::default());
             return;
         }
         if self.phase == Phase::Listening {
             let seconds = self.started.elapsed().as_secs();
-            self.app.set_clock(format!("{}:{:02}", seconds / 60, seconds % 60).into());
+            let clock: slint::SharedString = format!("{}:{:02}", seconds / 60, seconds % 60).into();
+            if clock != self.overlay.get_clock() {
+                self.app.set_clock(clock.clone());
+                self.overlay.set_clock(clock);
+                // The screen may have gone or changed meanwhile.
+                if self.overlay.window().is_visible() && self.drag.is_none() {
+                    self.place_overlay();
+                }
+            }
         }
         let wave = &mut self.wave;
-        let mut draw = |window: &slint::Window, width: f32, height: f32, is_dark: bool| {
+        let mut draw = |window: &slint::Window, width: f32, height: f32, inset: f32, is_dark: bool| {
             let scale = window.scale_factor();
-            wave.draw((width * scale) as u32, (height * scale) as u32, scale, is_dark)
+            wave.draw((width * scale) as u32, (height * scale) as u32, scale, inset, is_dark)
         };
         let (app, overlay) = (&self.app, &self.overlay);
         if overlay.window().is_visible() {
-            overlay.set_wave(draw(overlay.window(), 380.0, 54.0, overlay.get_is_dark()));
+            let (width, height) = (self.size.0, overlay.get_wave_height());
+            overlay.set_wave(draw(overlay.window(), width, height, overlay.get_wave_inset(), overlay.get_is_dark()));
         }
         if app.window().is_visible() {
-            app.set_wave(draw(app.window(), app.get_wave_width(), 170.0, app.get_is_dark()));
+            app.set_wave(draw(app.window(), app.get_wave_width(), 170.0, 0.0, app.get_is_dark()));
         }
     }
 
@@ -538,6 +702,65 @@ impl Main {
         });
         let rows: Vec<_> = [system].into_iter().chain(others).collect();
         self.app.set_microphones(ModelRc::new(VecModel::from(rows)));
+    }
+
+    fn choose_size(&mut self, is_small: bool) {
+        self.settings.overlay_is_small = is_small;
+        self.overlay.set_is_small(is_small);
+        self.changed_overlay();
+    }
+
+    fn choose_screen(&mut self, id: &str) {
+        self.settings.overlay_screen = (!id.is_empty()).then(|| id.to_owned());
+        self.screen = None;
+        self.changed_overlay();
+    }
+
+    fn put_back(&mut self) {
+        self.settings.overlay_place = Place::default();
+        self.changed_overlay();
+    }
+
+    fn changed_overlay(&mut self) {
+        self.save_settings();
+        self.show_overlay_settings();
+        if self.overlay.window().is_visible() {
+            self.place_overlay();
+        }
+    }
+
+    fn show_overlay_settings(&self) {
+        let app = &self.app;
+        app.set_overlay_is_small(self.settings.overlay_is_small);
+        app.set_overlay_was_moved(self.settings.overlay_place != Place::default());
+        // Only as long as somebody looks at them.
+        let is_open = app.get_in_settings();
+        let sample = |width: f32, height: f32| {
+            if !is_open {
+                return Image::default();
+            }
+            let scale = app.window().scale_factor() * SAMPLE;
+            Wave::sample((width * scale) as u32, (height * scale) as u32, scale, app.get_is_dark())
+        };
+        app.set_small_sample(sample(148.0, 40.0));
+        app.set_large_sample(sample(300.0, 38.0));
+        let screens = if is_open { self.screens() } else { Vec::new() };
+        let chosen = self.settings.overlay_screen.as_deref().filter(|id| screens.iter().any(|screen| screen.id == *id));
+        let mut rows = vec![ScreenRow { is_chosen: chosen.is_none(), ..Default::default() }];
+        rows.extend(screens.iter().map(|screen| {
+            // Windows has only names like this one, but shows the numbers in its settings.
+            let number = screen.id.strip_prefix(r"\\.\DISPLAY").and_then(|number| number.parse().ok());
+            ScreenRow {
+                id: screen.id.as_str().into(),
+                name: if number.is_some() { "".into() } else { screen.id.as_str().into() },
+                number: number.unwrap_or_default(),
+                is_chosen: chosen == Some(&screen.id),
+            }
+        }));
+        if screens.len() < 2 {
+            rows.clear();
+        }
+        app.set_screens(ModelRc::new(VecModel::from(rows)));
     }
 
     fn set_autostart(&mut self, is_on: bool) {
@@ -653,9 +876,7 @@ impl Main {
     fn clear_notice(&mut self) {
         self.app.set_notice(Notice::None);
         self.overlay.set_notice(Notice::None);
-        if self.phase == Phase::Idle {
-            _ = self.overlay.hide();
-        }
+        self.hide_overlay();
     }
 }
 

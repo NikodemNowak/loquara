@@ -117,3 +117,33 @@ msgstr "Mikrofon"
 
 msgid "The one the system uses"
 msgstr "Ten, którego używa system"
+
+msgid "Discarded"
+msgstr "Odrzucone"
+
+msgid "Restore the discarded one"
+msgstr "Przywróć odrzucone"
+
+msgid "Dictation window. Drag it wherever you like."
+msgstr "Okno dyktowania. Przeciągnij je, gdzie ci wygodnie."
+
+msgid "With text"
+msgstr "Z tekstem"
+
+msgid "Small"
+msgstr "Małe"
+
+msgid "Words appear as you speak"
+msgstr "Słowa pojawiają się, gdy mówisz"
+
+msgid "Put it back"
+msgstr "Przywróć domyślne miejsce"
+
+msgid "Screen"
+msgstr "Ekran"
+
+msgid "Where I write"
+msgstr "Tam, gdzie piszę"
+
+msgid "Screen {}"
+msgstr "Ekran {}"

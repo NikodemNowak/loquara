@@ -7,6 +7,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::place::Place;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -15,6 +17,11 @@ pub struct Settings {
     pub languages: Vec<String>,
     /// The one the system uses, unless somebody chose another.
     pub microphone: Option<String>,
+    /// The overlay shows only the wave, without the words.
+    pub overlay_is_small: bool,
+    pub overlay_place: Place,
+    /// The one somebody writes on, unless they chose another.
+    pub overlay_screen: Option<String>,
 }
 
 impl Default for Settings {
@@ -23,6 +30,9 @@ impl Default for Settings {
             shortcut: if cfg!(target_os = "macos") { "Alt+Space" } else { "Ctrl+Space" }.to_owned(),
             languages: Vec::new(),
             microphone: None,
+            overlay_is_small: false,
+            overlay_place: Place::default(),
+            overlay_screen: None,
         }
     }
 }
@@ -165,9 +175,18 @@ mod tests {
             shortcut: "F9".to_owned(),
             languages: vec!["pl".to_owned()],
             microphone: Some("a:b".to_owned()),
+            overlay_is_small: true,
+            overlay_place: serde_json::from_str(r#"{"x":0.25,"y":0.1}"#).unwrap(),
+            overlay_screen: Some("HDMI-1".to_owned()),
         };
         store.save_settings(&settings).unwrap();
         assert_eq!(store.settings(), settings);
+        // From before the overlay had any.
+        fs::write(store.folder.join("settings.json"), r#"{"shortcut":"F9","languages":["pl"],"microphone":"a:b"}"#)
+            .unwrap();
+        let old =
+            Settings { overlay_is_small: false, overlay_place: Place::default(), overlay_screen: None, ..settings };
+        assert_eq!(store.settings(), old);
         fs::write(store.folder.join("settings.json"), "{").unwrap();
         assert_eq!(store.settings(), Settings::default());
     }

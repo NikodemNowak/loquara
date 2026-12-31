@@ -7,7 +7,6 @@ use std::{env, fs};
 
 use raw_window_handle::HasWindowHandle;
 
-use super::WorkArea;
 use crate::store::Store;
 
 #[cfg(target_os = "macos")]
@@ -17,7 +16,7 @@ mod desktop;
 #[path = "linux.rs"]
 mod desktop;
 
-pub use desktop::{keep_private, keys_released, language_name, locale, press_paste, target};
+pub use desktop::{float, keep_private, keys_released, language_name, locale, pointer, press_paste, screens, target};
 
 /// False when Loquara already runs; that one is asked to show itself. Otherwise calls `on_asked` whenever
 /// another start asks for the same.
@@ -37,14 +36,7 @@ pub fn is_first(on_asked: impl Fn() + Send + 'static) -> bool {
     true
 }
 
-/// Not told here; the size of the screen has to do.
-pub fn work_area() -> Option<WorkArea> {
-    None
-}
-
 pub fn round(_: &impl HasWindowHandle) {}
-
-pub fn float(_: &impl HasWindowHandle) {}
 
 pub fn autostarts() -> bool {
     desktop::autostart_file().is_some_and(|file| file.exists())

@@ -1,8 +1,8 @@
-import { ListView, ScrollView } from "std-widgets.slint";
+import { ListView, ScrollView, Palette } from "std-widgets.slint";
 import { Theme, Label, TextButton } from "theme.slint";
 import { TitleBar } from "titlebar.slint";
 import { Overlay, Notice } from "overlay.slint";
-export { Overlay, Notice }
+export { Overlay, Notice, Palette }
 
 export enum Phase { idle, listening, writing }
 
@@ -28,6 +28,14 @@ export struct MicrophoneRow {
     // Empty for whichever the system uses.
     id: string,
     name: string,
+    is-chosen: bool,
+}
+
+export struct ScreenRow {
+    id: string,
+    // Where screens have no name of their own, they have a number.
+    name: string,
+    number: int,
     is-chosen: bool,
 }
 
@@ -154,6 +162,76 @@ component Choice inherits Rectangle {
     }
 }
 
+/// One of the two sizes of the overlay, as a small picture of it.
+component SizeCard inherits Rectangle {
+    in property <string> name;
+    in property <bool> is-chosen;
+    in property <image> wave;
+    in property <string> words;
+    callback clicked;
+    height: 116px;
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    border-radius: 12px;
+    background: touch.pressed ? Theme.pressed : root.is-chosen || touch.has-hover ? Theme.fill : transparent;
+    accessible-role: radio-button;
+    accessible-checkable: true;
+    accessible-checked: root.is-chosen;
+    accessible-label: root.name;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        y: 14px + (42px - self.height) / 2;
+        width: root.words == "" ? 104px : 210px;
+        height: root.words == "" ? 28px : 42px;
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: Theme.pressed;
+        background: Theme.page;
+        clip: true;
+        Image {
+            y: 0;
+            width: 100%;
+            height: root.words == "" ? parent.height : 27px;
+            source: root.wave;
+        }
+        Text {
+            y: 25px;
+            width: 100%;
+            horizontal-alignment: center;
+            text: root.words;
+            color: Theme.ink;
+            font-size: 9.5px;
+            font-weight: 500;
+        }
+    }
+    HorizontalLayout {
+        y: 72px;
+        height: 30px;
+        alignment: center;
+        spacing: 10px;
+        Label {
+            text: root.name;
+            vertical-alignment: center;
+        }
+        if root.is-chosen: VerticalLayout {
+            alignment: center;
+            Path {
+                width: 14px;
+                height: 10px;
+                viewbox-width: 14;
+                viewbox-height: 10;
+                stroke: Theme.ink;
+                stroke-width: 2px;
+                commands: "M 1 5 L 5 9 L 13 1";
+            }
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 component SwitchRow inherits Rectangle {
     in property <string> text;
     in property <bool> is-on;
@@ -207,6 +285,15 @@ export component App inherits Window {
     in property <[NoteRow]> notes;
     in property <[LanguageRow]> languages;
     in property <[MicrophoneRow]> microphones;
+    // Empty unless there are several.
+    in property <[ScreenRow]> screens;
+    in property <bool> overlay-is-small;
+    in property <bool> overlay-was-moved;
+    // The overlay in the settings.
+    in property <image> small-sample;
+    in property <image> large-sample;
+    // A discarded dictation can still be taken back.
+    in property <bool> can-restore;
     in property <bool> autostart;
     in property <string> version;
     in property <[string]> shortcuts;
@@ -232,6 +319,7 @@ export component App inherits Window {
     callback drag-window;
     callback close-window;
     callback discard;
+    callback restore;
     callback copy(string);
     callback delete(string);
     callback search(string);
@@ -239,9 +327,15 @@ export component App inherits Window {
     callback choose-shortcut(string);
     callback choose-microphone(string);
     callback set-autostart(bool);
-    // Microphones come and go, so they are looked up every time.
+    callback choose-size(bool);
+    callback choose-screen(string);
+    callback put-back;
+    // Microphones and screens come and go, so they are looked up every time.
     callback look-for-microphones;
+    callback show-overlay-settings;
+    changed is-dark => { root.show-overlay-settings(); }
     changed in-settings => {
+        root.show-overlay-settings();
         if root.in-settings {
             root.look-for-microphones();
             root.shows-all-languages = false;
@@ -391,6 +485,38 @@ export component App inherits Window {
                     clicked => { root.choose-shortcut(keys); }
                 }
             }
+            Heading { text: @tr("Dictation window. Drag it wherever you like."); }
+            HorizontalLayout {
+                spacing: 6px;
+                SizeCard {
+                    name: @tr("With text");
+                    words: @tr("Words appear as you speak");
+                    wave: root.large-sample;
+                    is-chosen: !root.overlay-is-small;
+                    clicked => { root.choose-size(false); }
+                }
+                SizeCard {
+                    name: @tr("Small");
+                    wave: root.small-sample;
+                    is-chosen: root.overlay-is-small;
+                    clicked => { root.choose-size(true); }
+                }
+            }
+            if root.overlay-was-moved: HorizontalLayout {
+                alignment: start;
+                padding-top: 6px;
+                TextButton {
+                    text: @tr("Put it back");
+                    is-quiet: true;
+                    clicked => { root.put-back(); }
+                }
+            }
+            if root.screens.length > 0: Heading { text: @tr("Screen"); }
+            for screen in root.screens: Choice {
+                name: screen.id == "" ? @tr("Where I write") : screen.name != "" ? screen.name : @tr("Screen {}", screen.number);
+                is-chosen: screen.is-chosen;
+                clicked => { root.choose-screen(screen.id); }
+            }
             Heading { text: @tr("Microphone"); }
             for microphone in root.microphones: Choice {
                 name: microphone.id == "" ? @tr("The one the system uses") : microphone.name;
@@ -467,7 +593,26 @@ export component App inherits Window {
                     clicked => { root.discard(); }
                 }
             }
-            Text {
+            if root.can-restore: HorizontalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 14px;
+                Text {
+                    vertical-alignment: center;
+                    text: @tr("Discarded");
+                    color: Theme.quiet;
+                    font-size: 14px;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    TextButton {
+                        text: @tr("Restore");
+                        is-strong: true;
+                        clicked => { root.restore(); }
+                    }
+                }
+            }
+            if !root.can-restore: Text {
                 horizontal-stretch: 1;
                 horizontal-alignment: center;
                 vertical-alignment: center;
@@ -547,10 +692,12 @@ export component Tray inherits SystemTrayIcon {
     callback open-settings;
     callback toggle;
     callback discard;
+    callback restore;
     callback copy-last;
     callback set-autostart(bool);
     callback quit;
     in property <bool> is-listening;
+    in property <bool> can-restore;
     in property <bool> has-notes;
     in property <bool> autostart;
     // As the menu shows them, behind the name of the command.
@@ -567,6 +714,10 @@ export component Tray inherits SystemTrayIcon {
         if root.is-listening: MenuItem {
             title: @tr("Discard");
             activated => { root.discard(); }
+        }
+        if root.can-restore: MenuItem {
+            title: @tr("Restore the discarded one");
+            activated => { root.restore(); }
         }
         MenuItem {
             title: @tr("Copy the last note");

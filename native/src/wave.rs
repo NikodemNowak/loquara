@@ -40,8 +40,8 @@ impl Wave {
         self.open > 0.0
     }
 
-    /// `width` and `height` in pixels, `scale` pixels per point.
-    pub fn draw(&mut self, width: u32, height: u32, scale: f32, is_dark: bool) -> Image {
+    /// `width` and `height` in pixels, `scale` pixels per point. `inset`: points at both ends that stay free.
+    pub fn draw(&mut self, width: u32, height: u32, scale: f32, inset: f32, is_dark: bool) -> Image {
         let mut picture = SharedPixelBuffer::<Rgba8Pixel>::new(width, height);
         let (columns, rows) = (width as usize, height as usize);
         self.light.clear();
@@ -94,7 +94,7 @@ impl Wave {
         let visible: Vec<f32> = (0..columns)
             .map(|column| {
                 let x = (column as f32 + 0.5) / scale;
-                let ends = smooth(x / 34.0) * smooth((points - x) / 34.0);
+                let ends = smooth((x - inset) / 34.0) * smooth((points - x - inset) / 34.0);
                 ends * smooth((shown - (x - half).abs()) / 60.0) * (open * 3.0).min(1.0)
             })
             .collect();
@@ -107,6 +107,15 @@ impl Wave {
             *pixel = Rgba8Pixel::new(byte(shine(red)), byte(shine(green)), byte(shine(blue)), byte(alpha));
         }
         Image::from_rgba8_premultiplied(picture)
+    }
+
+    /// The line of somebody who speaks.
+    pub fn sample(width: u32, height: u32, scale: f32, is_dark: bool) -> Image {
+        let mut wave = Self::default();
+        for step in 0..90 {
+            wave.advance(1.0 / 60.0, 0.55 + 0.25 * (step as f32 * 0.13).sin(), true);
+        }
+        wave.draw(width, height, scale, 0.0, is_dark)
     }
 
     /// The last second, newest first.

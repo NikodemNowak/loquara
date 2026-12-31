@@ -7,15 +7,19 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use arboard::{Set, SetExtLinux};
+use raw_window_handle::HasWindowHandle;
+use slint::winit_030::winit::window::Window;
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, KEY_PRESS_EVENT, KEY_RELEASE_EVENT};
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
 use super::home;
-use crate::platform::Target;
+use crate::platform::{Area, Screen, Target};
 
 const CONTROL: u32 = 0xffe3;
+/// Room for a panel, in points, where nobody tells what is free.
+const BAR: f32 = 48.0;
 
 /// Clipboard managers leave it alone.
 pub fn keep_private(set: Set<'_>) -> Set<'_> {
@@ -26,21 +30,8 @@ pub fn keep_private(set: Set<'_>) -> Set<'_> {
 pub fn target() -> Option<Target> {
     let find = || -> Result<Option<Target>, Box<dyn Error>> {
         let (x, screen) = RustConnection::connect(None)?;
-        let number = |window, name: &[u8], kind| -> Result<u32, Box<dyn Error>> {
-            let name = x.intern_atom(false, name)?.reply()?.atom;
-            let property = x.get_property(false, window, name, kind, 0, 1)?.reply()?;
-            Ok(property.value32().and_then(|mut values| values.next()).unwrap_or(0))
-        };
-        // The focus itself may be on a part of the window.
-        let mut window = number(x.setup().roots[screen].root, b"_NET_ACTIVE_WINDOW", AtomEnum::WINDOW)?;
-        if window == 0 {
-            window = x.get_input_focus()?.reply()?.focus;
-        }
-        // Nothing, or whatever is under the pointer.
-        if window <= 1 {
-            return Ok(None);
-        }
-        let process = number(window, b"_NET_WM_PID", AtomEnum::CARDINAL)?;
+        let Some(window) = in_front(&x, x.setup().roots[screen].root)? else { return Ok(None) };
+        let process = numbers(&x, window, b"_NET_WM_PID", AtomEnum::CARDINAL)?.first().copied().unwrap_or(0);
         Ok((process != std::process::id()).then_some(Target { window: window as usize, process }))
     };
     find().unwrap_or_else(|reason| {
@@ -48,6 +39,85 @@ pub fn target() -> Option<Target> {
         None
     })
 }
+
+fn numbers(x: &RustConnection, window: u32, name: &[u8], kind: AtomEnum) -> Result<Vec<u32>, Box<dyn Error>> {
+    let name = x.intern_atom(false, name)?.reply()?.atom;
+    let property = x.get_property(false, window, name, kind, 0, 256)?.reply()?;
+    Ok(property.value32().map(Iterator::collect).unwrap_or_default())
+}
+
+fn in_front(x: &RustConnection, root: u32) -> Result<Option<u32>, Box<dyn Error>> {
+    // The focus itself may be on a part of the window.
+    let mut window = numbers(x, root, b"_NET_ACTIVE_WINDOW", AtomEnum::WINDOW)?.first().copied().unwrap_or(0);
+    if window == 0 {
+        window = x.get_input_focus()?.reply()?.focus;
+    }
+    // Nothing, or whatever is under the pointer.
+    Ok((window > 1).then_some(window))
+}
+
+/// None are known before there is a window.
+pub fn screens(window: Option<&Window>) -> Vec<Screen> {
+    let Some(window) = window else { return Vec::new() };
+    // What the bars leave free of all screens together, and the middle of the window in front.
+    let ask = || -> Result<_, Box<dyn Error>> {
+        let (x, screen) = RustConnection::connect(None)?;
+        let root = x.setup().roots[screen].root;
+        let desktop = numbers(&x, root, b"_NET_CURRENT_DESKTOP", AtomEnum::CARDINAL)?.first().copied().unwrap_or(0);
+        let free = numbers(&x, root, b"_NET_WORKAREA", AtomEnum::CARDINAL)?;
+        let free = free
+            .chunks_exact(4)
+            .nth(desktop as usize)
+            .map(|free| [free[0], free[1], free[2], free[3]].map(|part| part as i32));
+        let middle = match in_front(&x, root)? {
+            Some(front) => {
+                let size = x.get_geometry(front)?.reply()?;
+                let half = |length: u16| (length / 2) as i16;
+                let at = x.translate_coordinates(front, root, half(size.width), half(size.height))?.reply()?;
+                Some((i32::from(at.dst_x), i32::from(at.dst_y)))
+            }
+            None => None,
+        };
+        Ok((free, middle))
+    };
+    let (free, middle) = ask().unwrap_or((None, None));
+    let primary = window.primary_monitor();
+    let monitors: Vec<_> = window.available_monitors().collect();
+    let whole = monitors.iter().map(|monitor| {
+        let (at, size, scale) = (monitor.position(), monitor.size(), monitor.scale_factor() as f32);
+        Area { left: at.x, top: at.y, right: at.x + size.width as i32, bottom: at.y + size.height as i32, scale }
+    });
+    let whole: Vec<Area> = whole.collect();
+    let front = middle.and_then(|middle| (0..whole.len()).min_by_key(|&index| whole[index].distance(middle)));
+    let screens = monitors.iter().zip(&whole).enumerate().map(|(index, (monitor, whole))| {
+        let mut area = *whole;
+        if let Some([left, top, width, height]) = free {
+            area.left = area.left.max(left);
+            area.top = area.top.max(top);
+            area.right = area.right.min(left + width);
+            area.bottom = area.bottom.min(top + height);
+        }
+        if free.is_none() || area.left >= area.right || area.top >= area.bottom {
+            area = Area { bottom: whole.bottom - (BAR * whole.scale) as i32, ..*whole };
+        }
+        Screen {
+            id: monitor.name().unwrap_or_else(|| (index + 1).to_string()),
+            area,
+            is_front: front.map_or_else(|| Some(monitor) == primary.as_ref(), |front| front == index),
+        }
+    });
+    screens.collect()
+}
+
+/// Where the pointer is among all screens.
+pub fn pointer() -> Option<(i32, i32)> {
+    let (x, screen) = RustConnection::connect(None).ok()?;
+    let at = x.query_pointer(x.setup().roots[screen].root).ok()?.reply().ok()?;
+    Some((at.root_x.into(), at.root_y.into()))
+}
+
+/// The window manager knows nothing of the overlay, so it never gets the focus.
+pub fn float(_: &impl HasWindowHandle) {}
 
 /// Waits until the keys of the shortcut are up, or Ctrl+V would become something else.
 pub fn keys_released() -> bool {
