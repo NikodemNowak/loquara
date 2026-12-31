@@ -51,7 +51,7 @@ while ($line = [Console]::In.ReadLine()) {
         'give' { $answer = [Hands]::UnregisterHotKey([IntPtr]::Zero, 1) }
         'overlay' {
             $window = [Hands]::FindWindow([NullString]::Value, 'Loquara overlay')
-            $answer = $window -ne [IntPtr]::Zero -and [Hands]::IsWindowVisible($window)
+            $answer = "$($window -ne [IntPtr]::Zero -and [Hands]::IsWindowVisible($window))".ToLower()
         }
         'picture' {
             $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
