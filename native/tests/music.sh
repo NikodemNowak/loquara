@@ -94,10 +94,8 @@ fail() {
     echo "FAILED: $*"
     if [ $system = macos ]; then
         screencapture -x failed.png || true
-        for _ in 1 2 3 4 5; do record; echo "later: $(loudness $LOW) $(loudness $HIGH)"; done
         SwitchAudioSource -c
         ps -axo pid,etime,comm | grep -i "afplay\|loquara\|UserNotif" || true
-        log show --last 40s --predicate "(process == \"tccd\" OR process == \"loquara\" OR process == \"coreaudiod\" OR process == \"afplay\") AND (eventMessage CONTAINS[c] \"AudioCapture\" OR eventMessage CONTAINS[c] \"tap\" OR process == \"loquara\")" --style compact | cut -c1-260 | tail -150 || true
     fi
     cat "$work/loquara.log"
     [ ! -f "$data/music.json" ] || cat "$data/music.json"
@@ -112,8 +110,13 @@ loudness() {
 # Changes of both tones since `before`, in decibels.
 listen() {
     echo "  $(date +%T)"
-    record
-    low=$(loudness $LOW) high=$(loudness $HIGH)
+    # On a Mac now and then a recording gets no sound at all, with or without Loquara.
+    for _ in 1 2 3; do
+        record
+        low=$(loudness $LOW) high=$(loudness $HIGH)
+        awk "BEGIN { exit !(${low:--99} < -40) }" || break
+        echo "  heard nothing, once more"
+    done
     if [ "$1" = before ]; then
         low_before=$low high_before=$high
         echo "  before: $low dB and $high dB"

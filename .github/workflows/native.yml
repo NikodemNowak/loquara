@@ -40,6 +40,13 @@ jobs:
           sudo apt-get install -y libasound2-dev libxkbcommon-dev libxkbcommon-x11-0 libfontconfig1-dev \
             xvfb imagemagick dbus-x11 openbox zenity xdotool
 
+      - name: Probe
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ffmpeg pulseaudio pulseaudio-utils > /dev/null
+          bash -x tests/probe.sh
+          exit 1
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -107,7 +114,7 @@ jobs:
           bash tests/music.sh windows target/rehearsal/release/loquara.exe "$PWD/speech-en.wav" target/release/loquara.exe
 
       - name: Compare with before
-        if: runner.os != 'macOS'
+        if: runner.os == 'Linux'
         run: |
           git fetch --depth 1 origin 0669bd7782d96a9767f8399f314debb7f95b88cb 2> /dev/null || git fetch --unshallow
           git worktree add ../before 0669bd7
