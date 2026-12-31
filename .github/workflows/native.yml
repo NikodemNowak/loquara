@@ -54,13 +54,25 @@ jobs:
 
       - run: cargo build --locked --release
 
+      - name: Fetch a recording to dictate
+        if: runner.os != 'macOS'
+        run: |
+          audio=https://raw.githubusercontent.com/NikodemNowak/loquara-mobile/c033d221a8a4237c976eb79cf2c3787306dc953c/crates/loquara-core/tests/audio
+          curl -fsSLo speech-pl.wav "$audio/pl.wav"
+          curl -fsSLo speech-en.wav "$audio/en.wav"
+          cargo build --locked --release --features rehearsal --config profile.release.lto=false --target-dir target/rehearsal
+
       - name: Dictate into another program (Linux)
         if: runner.os == 'Linux'
         run: |
-          curl -fsSLo speech.wav https://raw.githubusercontent.com/NikodemNowak/loquara-mobile/c033d221a8a4237c976eb79cf2c3787306dc953c/crates/loquara-core/tests/audio/pl.wav
-          cargo build --locked --release --features rehearsal --config profile.release.lto=false --target-dir target/rehearsal
           timeout 300 dbus-run-session -- xvfb-run -s "-screen 0 1280x800x24" \
-            bash tests/linux.sh target/rehearsal/release/loquara "$PWD/speech.wav"
+            bash tests/linux.sh target/rehearsal/release/loquara "$PWD/speech-pl.wav"
+
+      - name: Dictate into another program (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 6
+        run: ./tests/windows.ps1 "$PWD/target/rehearsal/release/loquara.exe" "$PWD/speech-en.wav"
 
       # Only that it starts and draws; nobody speaks here.
       - name: Start it (macOS)
@@ -71,13 +83,19 @@ jobs:
           kill -0 $app && kill $app
           cat start.log
 
+      - name: Version
+        run: echo "VERSION=$(cargo pkgid | sed 's/.*[#@]//')" >> "$GITHUB_ENV"
+
       - name: Pack (Linux)
         if: runner.os == 'Linux'
         run: |
           mkdir -p out/loquara
-          cp target/release/loquara packaging/loquara.desktop out/loquara
+          cp target/release/loquara packaging/loquara.desktop ../LICENSE out/loquara
           cp ui/icons/icon-256.png out/loquara/loquara.png
-          tar -czf loquara-linux-x64.tar.gz -C out loquara
+          tar -czf Loquara-Linux-x64.tar.gz -C out loquara
+          bash packaging/deb.sh "$VERSION"
+          sudo apt-get install -y ./Loquara-Linux-x64.deb
+          ! ldd /usr/bin/loquara | grep "not found"
 
       - name: Pack (macOS)
         if: runner.os == 'macOS'
@@ -85,22 +103,34 @@ jobs:
           app=out/Loquara.app/Contents
           mkdir -p $app/MacOS $app/Resources loquara.iconset
           cp target/release/loquara $app/MacOS
-          cp packaging/Info.plist $app
+          sed "s/VERSION/$VERSION/" packaging/Info.plist > $app/Info.plist
           for size in 16 32 128 256; do
             sips -z $size $size ui/icons/icon-256.png --out loquara.iconset/icon_${size}x${size}.png
           done
           iconutil -c icns loquara.iconset -o $app/Resources/loquara.icns
           codesign --force --sign - out/Loquara.app
-          ditto -c -k --keepParent out/Loquara.app loquara-macos-arm64.zip
+          codesign --verify --strict out/Loquara.app
+          ln -s /Applications out/Applications
+          hdiutil create -volname Loquara -srcfolder out -format UDZO Loquara-macOS-arm64.dmg
 
       - name: Pack (Windows)
         if: runner.os == 'Windows'
-        run: cp target/release/loquara.exe loquara-windows-x64.exe
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'C:\Program Files (x86)\NSIS\makensis.exe')) { choco install nsis -y --no-progress }
+          & 'C:\Program Files (x86)\NSIS\makensis.exe' "-DVERSION=$env:VERSION" packaging\windows.nsi
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item target\release\loquara.exe Loquara-Windows-x64.exe
+          Start-Process .\Loquara-Windows-x64-setup.exe /S -Wait
+          $folder = "$env:LOCALAPPDATA\Programs\Loquara"
+          if (-not (Test-Path "$folder\Loquara.exe")) { throw 'not installed' }
+          Start-Process "$folder\Uninstall.exe" "/S _?=$folder" -Wait
+          if (Test-Path "$folder\Loquara.exe") { throw 'not removed' }
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: loquara-native-${{ matrix.name }}
           path: |
-            native/loquara-*
+            native/Loquara-*
             native/*.png
