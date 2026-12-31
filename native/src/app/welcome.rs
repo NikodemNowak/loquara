@@ -660,7 +660,10 @@ impl Welcome {
 }
 
 fn show(window: &WelcomeWindow) {
-    _ = window.show();
+    // On macOS a window that is shown twice is never painted again.
+    if !window.window().is_visible() {
+        _ = window.show();
+    }
     window.window().with_winit_window(|window| {
         platform::round(window);
         window.set_minimized(false);

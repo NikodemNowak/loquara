@@ -318,7 +318,10 @@ impl Main {
         if self.open_welcome() {
             return;
         }
-        _ = self.app.show();
+        // On macOS a window that is shown twice is never painted again.
+        if !self.app.window().is_visible() {
+            _ = self.app.show();
+        }
         self.app.window().with_winit_window(|window| {
             platform::round(window);
             window.set_minimized(false);
