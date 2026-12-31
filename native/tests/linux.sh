@@ -52,6 +52,12 @@ open_settings() {
 saved() {
     tr -d ' \n' < "$settings" | grep -q "$1" || fail "no $1 in $(cat "$settings")"
 }
+# In a longer dictation the first one only asks.
+escape_twice() {
+    xdotool key Escape
+    sleep 0.4
+    xdotool key Escape
+}
 begin() {
     "$loquara" --hidden &
     app=$!
@@ -81,7 +87,10 @@ sleep 9
 picture overlay
 is_at "490 724 300 60"
 keeps_focus
-xdotool key ctrl+space
+xdotool key Escape
+sleep 0.5
+picture asks
+xdotool key ctrl+space # Also while it asks.
 sleep 3
 picture inserted
 is_gone "after the text"
@@ -98,8 +107,22 @@ has_notes 1
 
 echo "- a long one can be restored"
 xdotool key ctrl+space
-sleep 7
+sleep 6
+echo "  nobody presses again"
 xdotool key Escape
+sleep 4
+echo "  a key that bounces"
+xdotool key --delay 20 Escape Escape Escape
+sleep 4
+echo "  a key held down"
+xdotool keydown Escape
+sleep 2
+xdotool keyup Escape
+sleep 2
+is_shown "after all of these"
+picture asked
+echo "  twice"
+escape_twice
 sleep 1
 is_shown "to restore it"
 picture discarded
@@ -113,12 +136,25 @@ keeps_focus
 echo "- but only for a moment"
 xdotool key ctrl+space
 sleep 6
-xdotool key Escape
+escape_twice
 sleep 7
 is_shown "after 7 seconds"
 sleep 2.5
 is_gone "after 9 seconds"
 has_notes 2
+
+echo "- while the shortcut is held"
+xdotool keydown ctrl keydown space
+sleep 6
+escape_twice
+sleep 1
+is_shown "to restore it"
+picture held
+xdotool keyup space keyup ctrl
+sleep 9
+is_gone "after the keys were let go"
+has_notes 2
+keeps_focus
 
 echo "- the buttons, and nothing by a click on the body"
 xdotool key ctrl+space
@@ -168,6 +204,9 @@ point 74 5
 picture small-hover
 xdotool mousemove 640 600
 sleep 3
+xdotool key Escape
+sleep 0.4
+picture small-asks
 xdotool key Escape
 sleep 1
 picture small-discarded
@@ -230,7 +269,8 @@ xdotool mouseup 1
 sleep 0.5
 is_at "340 32 600 120"
 picture first-screen
-xdotool key Escape
+sleep 1.5
+escape_twice
 sleep 1.5
 xdotool key ctrl+space
 sleep 2
@@ -239,7 +279,8 @@ echo "- unplugged"
 xrandr --output DUMMY1 --off
 sleep 2.5
 is_at "340 32 600 120"
-xdotool key Escape
+sleep 1
+escape_twice
 sleep 1
 xrandr --output DUMMY1 --mode 1280x800 --right-of DUMMY0
 sleep 1
@@ -252,7 +293,7 @@ xdotool key Tab space Down
 sleep 1
 saved '"overlay_screen":"DUMMY0"'
 saved '"overlay_place":{"x":0.5,"y":0.5}'
-xdotool mousemove --window "$window" 700 300 click --repeat 4 5
+xdotool mousemove --window "$window" 700 300 click --repeat 2 5
 sleep 1
 picture settings-screens
 end

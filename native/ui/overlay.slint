@@ -44,6 +44,8 @@ export component Overlay inherits Window {
     in property <bool> is-small;
     in property <bool> is-listening;
     in property <bool> is-writing;
+    // Whether Escape was meant. The dictation goes on.
+    in property <bool> asks;
     // A discarded dictation can still be taken back.
     in property <bool> can-restore;
     // Told here when nobody sees the main window.
@@ -53,7 +55,9 @@ export component Overlay inherits Window {
 
     // The size it should have. Words that have to be read may need more than the wave.
     out property <length> box-width: max(is-small ? 148px : 300px,
-        can-restore ? discarded.preferred-width : notice != Notice.none ? message.preferred-width + 36px : 0px);
+        can-restore ? discarded.preferred-width : notice != Notice.none ? message.preferred-width + 36px
+            // With room for the buttons.
+            : asks && is-small ? question.preferred-width + 80px : 0px);
     out property <length> box-height: is-small ? 40px : 60px;
     out property <length> wave-height: is-small ? 40px : 38px;
     // Its ends make room for the buttons.
@@ -63,6 +67,7 @@ export component Overlay inherits Window {
     property <bool> shows-wave: notice == Notice.none && !can-restore;
     property <bool> is-over: is-listening && (body.has-hover || discard.has-hover || finish.has-hover);
     property <string> hint: !is-over ? "" : discard.has-hover ? discard.label : finish.has-hover ? finish.label : "";
+    property <bool> shows-question: asks && shows-wave && hint == "";
 
     callback finished;
     callback discarded-it;
@@ -98,12 +103,12 @@ export component Overlay inherits Window {
         y: root.is-small ? 0px : 1px;
         width: 100%;
         height: root.wave-height;
-        opacity: root.is-writing ? 0.35 : root.is-small && root.hint != "" ? 0 : 1;
+        opacity: root.is-writing ? 0.35 : root.is-small && (root.hint != "" || root.shows-question) ? 0 : 1;
         animate opacity { duration: 120ms; }
     }
 
     // The newest words stay in sight; older ones leave on the left.
-    if root.shows-wave && !root.is-small && !root.is-over: Rectangle {
+    if root.shows-wave && !root.is-small && !root.is-over && !root.asks: Rectangle {
         x: 18px;
         y: 36px;
         width: root.width - 36px;
@@ -130,7 +135,7 @@ export component Overlay inherits Window {
 
     // What a button does, or for how long somebody speaks.
     Text {
-        visible: root.is-over && (!root.is-small || root.hint != "");
+        visible: root.is-over && !root.shows-question && (!root.is-small || root.hint != "");
         y: root.is-small ? 0px : 36px;
         width: 100%;
         height: root.is-small ? parent.height : 18px;
@@ -138,6 +143,21 @@ export component Overlay inherits Window {
         vertical-alignment: center;
         text: root.hint != "" ? root.hint : root.clock;
         color: root.hint != "" ? Theme.ink : Theme.quiet;
+        font-size: 13px;
+        font-weight: 500;
+    }
+
+    // The words come back below the light when nobody presses again.
+    question := Text {
+        visible: root.shows-question;
+        y: root.is-small ? 0px : 36px;
+        width: 100%;
+        height: root.is-small ? parent.height : 18px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: no-wrap;
+        text: @tr("Esc again to discard");
+        color: Theme.ink;
         font-size: 13px;
         font-weight: 500;
     }

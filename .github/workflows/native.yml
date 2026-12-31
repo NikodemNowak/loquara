@@ -70,7 +70,7 @@ jobs:
         run: |
           sudo Xorg :9 -config "$PWD/tests/two-screens.conf" -noreset -ac -logfile /tmp/xorg.log > /dev/null 2>&1 &
           for _ in $(seq 20); do DISPLAY=:9 xrandr > /dev/null 2>&1 && break; sleep 0.5; done
-          DISPLAY=:9 timeout 400 dbus-run-session -- bash tests/linux.sh target/rehearsal/release/loquara "$PWD/speech-pl.wav"
+          DISPLAY=:9 timeout 500 dbus-run-session -- bash tests/linux.sh target/rehearsal/release/loquara "$PWD/speech-pl.wav"
 
       - name: Dictate into another program (Windows)
         if: runner.os == 'Windows'

@@ -22,6 +22,7 @@ function Wait-Events($milliseconds) {
     $end = [DateTime]::Now.AddMilliseconds($milliseconds)
     while ([DateTime]::Now -lt $end) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 10 }
 }
+function Send-Key([byte]$key, $flags) { [Keys]::keybd_event($key, 0, $flags, [UIntPtr]::Zero); Wait-Events 60 }
 function Send-Shortcut {
     foreach ($flags in 0, 2) {
         [Keys]::keybd_event(0x11, 0, $flags, [UIntPtr]::Zero)
@@ -32,6 +33,8 @@ function Send-Shortcut {
 function Send-Escape {
     foreach ($flags in 0, 2) { [Keys]::keybd_event(0x1B, 0, $flags, [UIntPtr]::Zero); Wait-Events 60 }
 }
+# In a longer dictation the first one only asks.
+function Send-EscapeTwice { Send-Escape; Wait-Events 400; Send-Escape }
 function Get-Overlay {
     $window = [Keys]::FindWindow([NullString]::Value, 'Loquara overlay')
     if ($window -eq [IntPtr]::Zero -or -not [Keys]::IsWindowVisible($window)) { return }
@@ -98,7 +101,9 @@ try {
     Wait-Events 9000
     Save-Screen windows-overlay
     if ([Keys]::GetForegroundWindow() -ne $form.Handle) { throw 'the overlay took the focus' }
-    Send-Shortcut
+    Send-Escape; Wait-Events 400
+    Save-Screen windows-asks
+    Send-Shortcut # Also while it asks.
     Wait-Events 3000
     Save-Screen windows-inserted
     "inserted: $($box.Text)"
@@ -118,8 +123,19 @@ try {
 
     '- a long one can be restored'
     $before = $box.Text.Length
-    Send-Shortcut; Wait-Events 7000
-    Send-Escape; Wait-Events 1000
+    Send-Shortcut; Wait-Events 6000
+    '  nobody presses again'
+    Send-Escape; Wait-Events 4000
+    '  a key that bounces'
+    foreach ($flags in 0, 2, 0, 2, 0, 2) { [Keys]::keybd_event(0x1B, 0, $flags, [UIntPtr]::Zero); Start-Sleep -Milliseconds 20 }
+    Wait-Events 4000
+    '  a key held down'
+    foreach ($repeated in 1..30) { Send-Key 0x1B 0 }
+    Send-Key 0x1B 2; Wait-Events 2000
+    Assert (Get-Overlay) 'no overlay after all of these'
+    Assert ($box.Text.Length -eq $before) 'something was inserted'
+    '  twice'
+    Send-EscapeTwice; Wait-Events 1000
     Save-Screen windows-discarded
     Move-Pointer 196 30; Send-Click; Wait-Events 3000
     Assert (-not (Get-Overlay)) 'still an overlay after it was restored'
@@ -128,11 +144,21 @@ try {
 
     '- but only for a moment'
     Send-Shortcut; Wait-Events 6000
-    Send-Escape; Wait-Events 7000
+    Send-EscapeTwice; Wait-Events 7000
     Assert (Get-Overlay) 'no overlay after 7 seconds'
     Wait-Events 2500
     Assert (-not (Get-Overlay)) 'still an overlay after 9 seconds'
     Assert-Notes 2
+
+    '- while the shortcut is held'
+    Send-Key 0x11 0; Send-Key 0x20 0; Wait-Events 6000
+    Send-EscapeTwice; Wait-Events 1000
+    Save-Screen windows-held
+    Send-Key 0x20 2; Send-Key 0x11 2; Wait-Events 1000
+    Assert (Get-Overlay) 'nothing to restore'
+    Wait-Events 8000
+    Assert (-not (Get-Overlay)) 'still an overlay after the keys were let go'
+    Assert-Notes 2; Assert-Focus
 
     '- the buttons, and nothing by a click on the body'
     Send-Shortcut; Wait-Events 1000
@@ -173,6 +199,8 @@ try {
     Save-Screen windows-small-hover
     [void][Keys]::SetCursorPos(600, 600)
     Wait-Events 3000
+    Send-Escape; Wait-Events 400
+    Save-Screen windows-small-asks
     Send-Escape; Wait-Events 1000
     Save-Screen windows-small-discarded
     Send-Shortcut; Wait-Events 1000 # A new one takes its place.

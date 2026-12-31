@@ -14,7 +14,7 @@ use slint::{ComponentHandle, Global, LogicalPosition, ModelRc, PhysicalSize, Vec
 use crate::map::Map;
 use crate::platform::{Area, Screen};
 use crate::wave::Wave;
-use crate::{App, LanguageRow, MicrophoneRow, Notice, Overlay, Palette};
+use crate::{App, LanguageRow, MicrophoneRow, Notice, Overlay, Palette, Phase};
 
 thread_local! {
     static WINDOWS: RefCell<Vec<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(Vec::new()) };
@@ -242,6 +242,13 @@ fn pictures() {
                 point(for_overlay, Some(at));
                 take(what);
             }
+            point(for_overlay, None);
+            overlay.set_asks(true);
+            take("asks");
+            point(for_overlay, Some((width / 2.0, 12.0)));
+            take("asks-hover");
+            overlay.set_asks(false);
+            fit(&overlay, for_overlay, scale);
             clicks.set([0; 3]);
             press(for_overlay, left);
             press(for_overlay, right);
@@ -278,6 +285,14 @@ fn pictures() {
         settle();
         save(for_app, folder, &name("window-discarded"));
         app.set_can_restore(false);
+        app.set_phase(Phase::Listening);
+        app.set_words("Jakiekolwiek korekty powinny trafiać najpierw do biura".into());
+        app.set_clock("0:42".into());
+        app.set_asks(true);
+        settle();
+        save(for_app, folder, &name("window-asks"));
+        app.set_asks(false);
+        app.set_phase(Phase::Idle);
         app.set_in_settings(true);
         app.set_overlay_was_moved(true);
         let sample = |width: f32, height: f32| {

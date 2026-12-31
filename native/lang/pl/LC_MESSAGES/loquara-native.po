@@ -34,8 +34,8 @@ msgstr "Twój język się pobiera, {}%"
 msgid "Press {} and speak"
 msgstr "Naciśnij {} i mów"
 
-msgid "Works in any app. Press again and the text appears where you type. Or hold the keys while you speak. Esc discards, and a longer recording can still be restored."
-msgstr "Działa w każdej aplikacji. Naciśnij jeszcze raz, a tekst pojawi się tam, gdzie piszesz. Możesz też przytrzymać klawisze na czas mówienia. Esc odrzuca nagranie, dłuższe można przywrócić."
+msgid "Works in any app. Press again and the text appears where you type. Or hold the keys while you speak. Esc discards; a longer recording needs a second press."
+msgstr "Działa w każdej aplikacji. Naciśnij jeszcze raz, a tekst pojawi się tam, gdzie piszesz. Możesz też przytrzymać klawisze na czas mówienia. Esc odrzuca nagranie, a dłuższe dopiero za drugim razem."
 
 msgid "Shortcut"
 msgstr "Skrót"
@@ -141,6 +141,9 @@ msgstr "Mikrofon"
 
 msgid "The one the system uses"
 msgstr "Ten, którego używa system"
+
+msgid "Esc again to discard"
+msgstr "Jeszcze raz Esc, żeby odrzucić"
 
 msgid "Discarded"
 msgstr "Odrzucone"

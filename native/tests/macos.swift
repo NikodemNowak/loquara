@@ -4,13 +4,15 @@ import AppKit
 let arguments = CommandLine.arguments
 func number(_ index: Int) -> Double { Double(arguments[index])! }
 
+func turn(_ key: CGKeyCode, _ flags: CGEventFlags, _ isDown: Bool, _ pause: useconds_t = 60_000) {
+    let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: isDown)!
+    event.flags = flags
+    event.post(tap: .cghidEventTap)
+    usleep(pause)
+}
+
 func press(_ key: CGKeyCode, _ flags: CGEventFlags) {
-    for isDown in [true, false] {
-        let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: isDown)!
-        event.flags = flags
-        event.post(tap: .cghidEventTap)
-        usleep(60_000)
-    }
+    for isDown in [true, false] { turn(key, flags, isDown) }
 }
 
 func mouse(_ type: CGEventType, _ x: Double, _ y: Double) {
@@ -59,6 +61,20 @@ case "shortcut":
     option[1].post(tap: .cghidEventTap)
     usleep(60_000)
 case "escape": press(53, [])
+case "escape-twice":
+    press(53, [])
+    usleep(400_000)
+    press(53, [])
+case "bounce":
+    for _ in 1...3 { for isDown in [true, false] { turn(53, [], isDown, 20_000) } }
+case "held":
+    turn(58, .maskAlternate, true)
+    turn(49, .maskAlternate, true, 6_000_000)
+    press(53, .maskAlternate)
+    usleep(400_000)
+    press(53, .maskAlternate)
+    turn(49, .maskAlternate, false)
+    turn(58, [], false)
 case "move": mouse(.mouseMoved, number(2), number(3))
 case "click":
     mouse(.leftMouseDown, number(2), number(3))

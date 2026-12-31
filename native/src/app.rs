@@ -17,6 +17,7 @@ use slint::winit_030::winit::window::{WindowAttributes, WindowLevel};
 use slint::winit_030::{WinitWindowAccessor, winit};
 use slint::{CloseRequestResponse, ComponentHandle, Image, LogicalSize, ModelRc, Timer, TimerMode, VecModel};
 
+use crate::discard::{Answer, Escape};
 use crate::map::Map;
 use crate::music::Music;
 use crate::place::Place;
@@ -70,6 +71,11 @@ struct Main {
     shortcut: Option<HotKey>,
     /// Belongs to Loquara only while somebody speaks.
     escape: HotKey,
+    /// The same with the keys of the shortcut, as long as somebody holds them.
+    held_escape: Option<HotKey>,
+    presses: Escape,
+    /// The first Escape only asks, for as long as this runs.
+    ask_timer: Timer,
     phase: Phase,
     /// Number of the newest dictation; events of older ones come too late.
     number: u32,
@@ -171,7 +177,8 @@ impl Main {
         let commands = worker::spawn(store.models(), |number, event| later(move |main| main.on_event(number, event)));
         let hotkeys = GlobalHotKeyManager::new()?;
         GlobalHotKeyEvent::set_event_handler(Some(|event: GlobalHotKeyEvent| {
-            later(move |main| main.on_key(event));
+            let now = Instant::now();
+            later(move |main| main.on_key(event, now));
         }));
 
         app.on_toggle(|| later(Main::toggle));
@@ -272,6 +279,9 @@ impl Main {
             hotkeys,
             shortcut: None,
             escape: "Escape".parse()?,
+            held_escape: None,
+            presses: Escape::default(),
+            ask_timer: Timer::default(),
             phase: Phase::Idle,
             number: 0,
             started: Instant::now(),
@@ -352,22 +362,46 @@ impl Main {
         self.register();
     }
 
-    fn on_key(&mut self, event: GlobalHotKeyEvent) {
+    fn on_key(&mut self, event: GlobalHotKeyEvent, now: Instant) {
         let is_pressed = event.state == HotKeyState::Pressed;
-        if event.id == self.escape.id() {
-            if is_pressed {
-                self.discard(platform::target());
+        if event.id == self.escape.id() || self.held_escape.is_some_and(|keys| keys.id() == event.id) {
+            if !is_pressed {
+                self.presses.release(now);
+            } else if self.phase == Phase::Listening {
+                match self.presses.press(now, now.saturating_duration_since(self.started)) {
+                    Answer::Nothing => {}
+                    Answer::Ask => self.ask(),
+                    Answer::Discard => self.discard(platform::target()),
+                }
             }
         } else if self.shortcut.is_some_and(|keys| keys.id() == event.id) {
             if is_pressed {
                 let was_idle = self.phase == Phase::Idle;
                 self.toggle();
                 self.held_since = was_idle.then(Instant::now);
-            } else if self.held_since.take().is_some_and(|since| since.elapsed() > HOLD)
-                && self.phase == Phase::Listening
-            {
-                self.toggle();
+                if was_idle && self.phase == Phase::Listening {
+                    self.hold_escape();
+                }
+            } else {
+                self.release_escape();
+                if self.held_since.take().is_some_and(|since| since.elapsed() > HOLD) && self.phase == Phase::Listening
+                {
+                    self.toggle();
+                }
             }
+        }
+    }
+
+    /// Where somebody holds Ctrl+Space to speak, Escape arrives as Ctrl+Escape.
+    fn hold_escape(&mut self) {
+        let Some(shortcut) = self.shortcut.filter(|keys| !keys.mods.is_empty()) else { return };
+        let keys = HotKey::new(Some(shortcut.mods), self.escape.key);
+        self.held_escape = self.hotkeys.register(keys).is_ok().then_some(keys);
+    }
+
+    fn release_escape(&mut self) {
+        if let Some(keys) = self.held_escape.take() {
+            _ = self.hotkeys.unregister(keys);
         }
     }
 
@@ -412,6 +446,27 @@ impl Main {
         self.target = target;
         self.set_phase(Phase::Writing);
         _ = self.commands.send(Command::Finish(self.number));
+    }
+
+    /// The dictation goes on, whatever comes next.
+    fn ask(&mut self) {
+        self.ask_timer.start(TimerMode::SingleShot, discard::ASK, || with_main(Main::stop_asking));
+        self.show_question(true);
+    }
+
+    fn stop_asking(&mut self) {
+        self.ask_timer.stop();
+        if self.overlay.get_asks() {
+            self.show_question(false);
+        }
+    }
+
+    fn show_question(&mut self, asks: bool) {
+        self.app.set_asks(asks);
+        self.overlay.set_asks(asks);
+        if self.overlay.window().is_visible() {
+            self.place_overlay();
+        }
     }
 
     fn discard(&mut self, target: Option<platform::Target>) {
@@ -464,6 +519,9 @@ impl Main {
             } else {
                 self.hotkeys.unregister(self.escape)
             };
+            self.release_escape();
+            self.presses = Escape::default();
+            self.stop_asking();
             if phase == Phase::Listening { self.music.begin(self.settings.music) } else { self.music.end() }
         }
         self.phase = phase;

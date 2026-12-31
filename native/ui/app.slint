@@ -299,6 +299,8 @@ export component App inherits Window {
     in property <image> large-sample;
     // A discarded dictation can still be taken back.
     in property <bool> can-restore;
+    // Whether Escape was meant.
+    in property <bool> asks;
     in property <Music> music;
     in property <bool> is-mac;
     in property <bool> autostart;
@@ -441,7 +443,7 @@ export component App inherits Window {
                 alignment: center;
                 Text {
                     width: min(460px, root.width - 80px);
-                    text: @tr("Works in any app. Press again and the text appears where you type. Or hold the keys while you speak. Esc discards, and a longer recording can still be restored.");
+                    text: @tr("Works in any app. Press again and the text appears where you type. Or hold the keys while you speak. Esc discards; a longer recording needs a second press.");
                     color: Theme.quiet;
                     font-size: 15px;
                     horizontal-alignment: center;
@@ -682,7 +684,8 @@ export component App inherits Window {
                 color: Theme.quiet;
                 font-size: 14px;
                 wrap: word-wrap;
-                text: root.phase == Phase.listening ? root.clock
+                text: root.asks ? @tr("Esc again to discard")
+                    : root.phase == Phase.listening ? root.clock
                     : root.phase == Phase.writing ? @tr("Writing")
                     : root.notice == Notice.copied ? @tr("Copied")
                     : root.notice == Notice.clipboard ? @tr("The text waits in the clipboard. Press {}.", root.paste-keys)

@@ -274,11 +274,11 @@ fn carry(mut from: impl Read, mut to: impl Write, dial: &Dial) {
     let mut samples = [0.0; RATE / 100 * CHANNELS];
     let mut bytes = [0; RATE / 100 * CHANNELS * 4];
     while from.read_exact(&mut bytes).is_ok() {
-        for (sample, bytes) in samples.iter_mut().zip(bytes.as_chunks().0) {
+        for (sample, bytes) in samples.iter_mut().zip(bytes.as_chunks::<4>().0) {
             *sample = f32::from_le_bytes(*bytes);
         }
         muffler.process(&mut samples, dial);
-        for (sample, bytes) in samples.iter().zip(bytes.as_chunks_mut().0) {
+        for (sample, bytes) in samples.iter().zip(bytes.as_chunks_mut::<4>().0) {
             *bytes = sample.to_le_bytes();
         }
         if to.write_all(&bytes).is_err() {
