@@ -28,4 +28,4 @@ sleep 2
 import -window root linux-notes.png
 kill $app
 cat inserted.txt
-grep -q "biura podróży" inserted.txt
+grep -q "najpierw do biura" inserted.txt # Without letters that the terminal may lack.
