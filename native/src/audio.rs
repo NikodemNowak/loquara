@@ -121,8 +121,32 @@ impl Downsampler {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::f64::consts::TAU;
+
+    use proptest::prelude::*;
+
+    use super::*;
+
+    proptest! {
+        #![proptest_config(ProptestConfig { cases: 48, failure_persistence: None, ..ProptestConfig::default() })]
+
+        /// Whatever the microphone, and in whatever pieces the sound comes.
+        #[test]
+        fn no_end_of_a_word_is_lost(
+            rate in prop::sample::select(vec![8_000u32, 11_025, 16_000, 22_050, 32_000, 44_100, 48_000, 88_200, 96_000, 192_000]),
+            length in 0usize..40_000,
+            piece in 1usize..5_000,
+        ) {
+            let mut down = Downsampler::new(rate).unwrap();
+            let sound = vec![0.5; length];
+            let mut out: Vec<f32> = sound.chunks(piece).flat_map(|part| down.push(part)).collect();
+            out.extend(down.finish());
+            prop_assert!(out.iter().all(|sample| sample.is_finite()));
+            let loud = out.iter().rposition(|&sample| sample > 0.25).map_or(0, |last| last + 1);
+            let wanted = length as u64 * u64::from(RATE) / u64::from(rate);
+            prop_assert!(loud as u64 + 16 >= wanted, "{loud} of {wanted}");
+        }
+    }
 
     #[test]
     fn microphones_are_found_again() {
