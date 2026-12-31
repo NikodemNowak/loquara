@@ -44,7 +44,8 @@ function Assert($is, $what) {
 }
 function Assert-At($x, $y, $width, $height) {
     $at = Get-Overlay
-    Assert ($at.X -eq $x -and $at.Y -eq $y -and $at.Width -eq $width -and $at.Height -eq $height) "not at $x $y $width $height"
+    # Windows gives the window a line of shadow at the top, which is not a part of the overlay.
+    Assert ($at.X -eq $x -and $at.Y - $y -in 0, 1 -and $at.Width -eq $width -and $at.Height -eq $height) "not at $x $y $width $height"
 }
 function Assert-Notes($count) {
     $found = @(Get-Content "$env:LOCALAPPDATA\io.loquara.native\notes.jsonl").Count
