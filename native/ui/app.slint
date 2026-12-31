@@ -117,19 +117,29 @@ component Heading inherits HorizontalLayout {
     }
 }
 
-/// One of several things to choose.
-component Choice inherits Rectangle {
+component Tick inherits VerticalLayout {
+    alignment: center;
+    Path {
+        width: 14px;
+        height: 10px;
+        viewbox-width: 14;
+        viewbox-height: 10;
+        stroke: Theme.ink;
+        stroke-width: 2px;
+        commands: "M 1 5 L 5 9 L 13 1";
+    }
+}
+
+/// A name with something at the end that tells whether it is on.
+component Row inherits Rectangle {
     in property <string> name;
-    in property <bool> is-chosen;
-    // Per cent, or -1.
-    in property <int> download: -1;
+    in property <bool> is-on;
     callback clicked;
     height: 42px;
     border-radius: 10px;
     background: touch.pressed ? Theme.pressed : touch.has-hover ? Theme.fill : transparent;
-    accessible-role: checkbox;
     accessible-checkable: true;
-    accessible-checked: root.is-chosen;
+    accessible-checked: root.is-on;
     accessible-label: root.name;
     accessible-action-default => { root.clicked(); }
     HorizontalLayout {
@@ -142,29 +152,26 @@ component Choice inherits Rectangle {
             horizontal-stretch: 1;
             overflow: elide;
         }
-        if root.download >= 0: Text {
-            vertical-alignment: center;
-            color: Theme.quiet;
-            font-size: 14px;
-            text: @tr("Downloading, {}%", root.download);
-        }
-        if root.download < 0 && root.is-chosen: VerticalLayout {
-            alignment: center;
-            Path {
-                width: 14px;
-                height: 10px;
-                viewbox-width: 14;
-                viewbox-height: 10;
-                stroke: Theme.ink;
-                stroke-width: 2px;
-                commands: "M 1 5 L 5 9 L 13 1";
-            }
-        }
+        @children
     }
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
+}
+
+/// One of several things to choose.
+component Choice inherits Row {
+    // Per cent, or -1.
+    in property <int> download: -1;
+    accessible-role: checkbox;
+    if root.download >= 0: Text {
+        vertical-alignment: center;
+        color: Theme.quiet;
+        font-size: 14px;
+        text: @tr("Downloading, {}%", root.download);
+    }
+    if root.download < 0 && root.is-on: Tick { }
 }
 
 /// One of the two sizes of the overlay, as a small picture of it.
@@ -218,18 +225,7 @@ component SizeCard inherits Rectangle {
             text: root.name;
             vertical-alignment: center;
         }
-        if root.is-chosen: VerticalLayout {
-            alignment: center;
-            Path {
-                width: 14px;
-                height: 10px;
-                viewbox-width: 14;
-                viewbox-height: 10;
-                stroke: Theme.ink;
-                stroke-width: 2px;
-                commands: "M 1 5 L 5 9 L 13 1";
-            }
-        }
+        if root.is-chosen: Tick { }
     }
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -237,47 +233,24 @@ component SizeCard inherits Rectangle {
     }
 }
 
-component SwitchRow inherits Rectangle {
-    in property <string> text;
-    in property <bool> is-on;
-    callback clicked;
-    height: 42px;
-    border-radius: 10px;
-    background: touch.pressed ? Theme.pressed : touch.has-hover ? Theme.fill : transparent;
+component Switch inherits Row {
     accessible-role: switch;
-    accessible-checkable: true;
-    accessible-checked: root.is-on;
-    accessible-label: root.text;
-    accessible-action-default => { root.clicked(); }
-    HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 14px;
-        Label {
-            text: root.text;
-            vertical-alignment: center;
-            horizontal-stretch: 1;
-        }
-        VerticalLayout {
-            alignment: center;
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 40px;
+            height: 24px;
+            border-radius: 12px;
+            background: root.is-on ? Theme.ink : Theme.pressed;
             Rectangle {
-                width: 40px;
-                height: 24px;
-                border-radius: 12px;
-                background: root.is-on ? Theme.ink : Theme.pressed;
-                Rectangle {
-                    x: root.is-on ? 19px : 3px;
-                    width: 18px;
-                    height: 18px;
-                    border-radius: 9px;
-                    background: root.is-on ? Theme.page : Theme.quiet;
-                    animate x { duration: 140ms; easing: ease-out; }
-                }
+                x: root.is-on ? 19px : 3px;
+                width: 18px;
+                height: 18px;
+                border-radius: 9px;
+                background: root.is-on ? Theme.page : Theme.quiet;
+                animate x { duration: 140ms; easing: ease-out; }
             }
         }
-    }
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
     }
 }
 
@@ -522,13 +495,13 @@ export component App inherits Window {
             if root.screens.length > 0: Heading { text: @tr("Screen"); }
             for screen in root.screens: Choice {
                 name: screen.id == "" ? @tr("Where I write") : screen.name != "" ? screen.name : @tr("Screen {}", screen.number);
-                is-chosen: screen.is-chosen;
+                is-on: screen.is-chosen;
                 clicked => { root.choose-screen(screen.id); }
             }
             Heading { text: @tr("Microphone"); }
             for microphone in root.microphones: Choice {
                 name: microphone.id == "" ? @tr("The one the system uses") : microphone.name;
-                is-chosen: microphone.is-chosen;
+                is-on: microphone.is-chosen;
                 clicked => { root.choose-microphone(microphone.id); }
             }
             Heading { text: @tr("Music while dictating"); }
@@ -553,8 +526,8 @@ export component App inherits Window {
                 }
             }
             Rectangle { height: 14px; }
-            SwitchRow {
-                text: @tr("Start with the computer");
+            Switch {
+                name: @tr("Start with the computer");
                 is-on: root.autostart;
                 clicked => { root.set-autostart(!root.autostart); }
             }
@@ -562,7 +535,7 @@ export component App inherits Window {
             for language in root.languages: VerticalLayout {
                 if language.is-chosen || root.shows-all-languages || !root.has-language: Choice {
                     name: language.name;
-                    is-chosen: language.is-chosen;
+                    is-on: language.is-chosen;
                     download: language.download;
                     clicked => { root.choose-language(language.code); }
                 }
