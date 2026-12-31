@@ -329,7 +329,9 @@ pub fn field(target: Target) -> Field {
         match &*name {
             "edit" if is_password() => Field::Password,
             _ if name.starts_with("richedit") && is_password() => Field::Password,
-            "button" | "listbox" | "syslistview32" | "systreeview32" => Field::None,
+            "button" | "listbox" => Field::None,
+            // Some programs put these into classes of their own with longer names.
+            _ if name.contains("syslistview32") || name.contains("systreeview32") => Field::None,
             // The desktop, the files in a folder and the taskbar.
             _ if class(GetParent(thread.hwndFocus)) == "shelldll_defview" => Field::None,
             _ if matches!(&*class(window), "progman" | "workerw" | "shell_traywnd") => Field::None,

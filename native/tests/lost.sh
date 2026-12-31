@@ -147,9 +147,9 @@ end
 
 echo "- the disk is full"
 echo "copied before" | copy
+begin
 mv "$notes" "$work/notes"
 ln -s /dev/full "$notes"
-begin
 dictate
 picture not-saved
 clipboard > "$work/clipboard"

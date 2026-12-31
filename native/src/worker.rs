@@ -199,11 +199,10 @@ impl Worker {
         }
     }
 
-    /// Whoever discards something does not want to find it on the disk.
+    /// Whoever discards something does not want to find it on the disk, also when it had just failed.
     fn stop(&mut self) -> Option<Session> {
-        let session = self.session.take()?;
-        session.draft.remove();
-        Some(session)
+        self.store.draft().remove();
+        self.session.take()
     }
 
     fn tell(&self, event: Event) {

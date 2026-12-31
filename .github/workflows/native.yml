@@ -35,7 +35,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libxkbcommon-dev libxkbcommon-x11-0 libfontconfig1-dev \
             xserver-xorg-core xserver-xorg-video-dummy x11-xserver-utils imagemagick dbus-x11 openbox zenity xdotool \
-            xclip xfce4-terminal
+            xclip xfce4-terminal x11-utils
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy

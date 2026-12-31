@@ -63,10 +63,10 @@ function Get-Overlay {
     [void][Hands]::GetWindowRect($window, [ref]$at)
     $at
 }
-# In the middle of the button at the right end of the overlay.
-function Send-Restore {
+# The button is so far from the right end of the overlay.
+function Send-Restore($from = 90) {
     $at = Get-Overlay
-    [void][Hands]::SetCursorPos($at.Right - 90, ($at.Top + $at.Bottom) / 2)
+    [void][Hands]::SetCursorPos($at.Right - $from, ($at.Top + $at.Bottom) / 2)
     Wait-Events 300
     foreach ($flags in 2, 4) { [Hands]::mouse_event($flags, 0, 0, 0, [UIntPtr]::Zero); Wait-Events 60 }
     [void][Hands]::SetCursorPos(5, 400)
@@ -169,7 +169,7 @@ try {
     Send-Shortcut; Wait-Events 7000; Send-Shortcut; Wait-Events 1000
     Save-Screen password-long
     Check ((Get-Notes).Count -eq $before) 'no note of a long one' (Get-Notes).Count
-    if (Get-Overlay) { Send-Restore; Wait-Events 2500 }
+    if (Get-Overlay) { Send-Restore 40; Wait-Events 2500 }
     Check ((Get-Notes).Count -eq $before + 1) 'a long one can be restored' (Get-Notes).Count
     Check (-not $box.Text) 'but not into the password' $box.Text
     Wait-Events 5000
