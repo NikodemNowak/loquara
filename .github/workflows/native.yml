@@ -1,6 +1,9 @@
 name: native
 
 on:
+  push:
+    branches: [native]
+    paths: ["native/**", ".github/workflows/native.yml"]
   workflow_dispatch:
 
 permissions:
@@ -19,7 +22,7 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -29,43 +32,169 @@ jobs:
           - { name: windows-x64, os: windows-latest }
     steps:
       - uses: actions/checkout@v4
+
       - name: Linux dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libxkbcommon-dev libxkbcommon-x11-0 libfontconfig1-dev \
             xserver-xorg-core xserver-xorg-video-dummy x11-xserver-utils imagemagick dbus-x11 openbox zenity xdotool \
-            xclip xfce4-terminal x11-utils
+            xclip x11-utils xfce4-terminal
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: native -> target
-          save-if: false
+
+      - run: cargo clippy --locked --all-targets -- -D warnings
+
+      - run: cargo test --locked
+
+      - name: Pictures of the interface
+        if: runner.os == 'Linux'
+        run: |
+          mkdir pictures
+          LOQUARA_PICTURES=$PWD/pictures cargo test --locked pictures -- --ignored
+
       - name: Fetch a recording to dictate
         run: |
           audio=https://raw.githubusercontent.com/NikodemNowak/loquara-mobile/c033d221a8a4237c976eb79cf2c3787306dc953c/crates/loquara-core/tests/audio
           curl -fsSLo speech-pl.wav "$audio/pl.wav"
           curl -fsSLo speech-en.wav "$audio/en.wav"
           cargo build --locked --release --features rehearsal --config profile.release.lto=false --target-dir target/rehearsal
-      - name: When something goes wrong (Linux)
+
+      - name: Dictate into another program (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo Xorg :9 -config "$PWD/tests/two-screens.conf" -noreset -ac -logfile /tmp/xorg.log > /dev/null 2>&1 &
           for _ in $(seq 20); do DISPLAY=:9 xrandr > /dev/null 2>&1 && break; sleep 0.5; done
-          DISPLAY=:9 timeout 600 dbus-run-session -- bash tests/lost.sh target/rehearsal/release/loquara "$PWD/speech-en.wav"
+          DISPLAY=:9 timeout 500 dbus-run-session -- bash tests/linux.sh target/rehearsal/release/loquara "$PWD/speech-pl.wav"
+
+      - name: Dictate into another program (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 8
+        run: ./tests/windows.ps1 "$PWD/target/rehearsal/release/loquara.exe" "$PWD/speech-en.wav"
+
+      - name: Dictate into another program (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 8
+        run: bash tests/macos.sh target/rehearsal/release/loquara "$PWD/speech-en.wav"
+
+      - name: When something goes wrong (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo Xorg :8 -config "$PWD/tests/two-screens.conf" -noreset -ac -logfile /tmp/xorg-8.log > /dev/null 2>&1 &
+          for _ in $(seq 20); do DISPLAY=:8 xrandr > /dev/null 2>&1 && break; sleep 0.5; done
+          DISPLAY=:8 timeout 600 dbus-run-session -- bash tests/lost.sh target/rehearsal/release/loquara "$PWD/speech-en.wav"
+
       - name: When something goes wrong (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         timeout-minutes: 12
         run: ./tests/lost.ps1 "$PWD/target/rehearsal/release/loquara.exe" "$PWD/speech-en.wav"
+
       - name: When something goes wrong (macOS)
         if: runner.os == 'macOS'
         timeout-minutes: 12
         run: bash tests/lost-macos.sh target/rehearsal/release/loquara "$PWD/speech-en.wav"
+
+      - run: cargo build --locked --release
+
+      - name: Muffle the music of another app (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ffmpeg mpv mpv-mpris pulseaudio pulseaudio-utils libasound2-plugins
+          for server in pulseaudio pipewire; do
+            if [ $server = pipewire ]; then
+              sudo apt-get install -y pipewire pipewire-pulse pipewire-alsa wireplumber
+            fi
+            timeout 600 dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24" \
+              bash tests/music.sh $server target/rehearsal/release/loquara "$PWD/speech-en.wav" target/release/loquara
+          done
+
+      # The runner has no loudspeaker, so it gets one that ends in a microphone.
+      - name: Muffle the music of another app (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 15
+        run: |
+          brew install --quiet ffmpeg switchaudio-osx
+          brew install --quiet --cask blackhole-2ch
+          sudo killall coreaudiod
+          sleep 5
+          bash tests/music.sh macos target/rehearsal/release/loquara "$PWD/speech-en.wav" target/release/loquara
+
+      - uses: LABSN/sound-ci-helpers@19599c3a177e6420c061a473b5aa63d1bc73c925 # v1
+        if: runner.os == 'Windows'
+
+      - name: Muffle the music of another app (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 15
+        run: |
+          choco install ffmpeg -y --no-progress > /dev/null
+          bash tests/music.sh windows target/rehearsal/release/loquara.exe "$PWD/speech-en.wav" target/release/loquara.exe
+
+      # Only that it starts and draws; nobody speaks here.
+      - name: Start it (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          target/release/loquara 2> start.log & app=$!
+          sleep 8; screencapture -x macos.png || true
+          kill -0 $app && kill $app
+          cat start.log
+
+      - name: Version
+        run: echo "VERSION=$(cargo pkgid | sed 's/.*[#@]//')" >> "$GITHUB_ENV"
+
+      - name: Pack (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p out/loquara
+          cp target/release/loquara packaging/loquara.desktop ../LICENSE out/loquara
+          cp ui/icons/icon-256.png out/loquara/loquara.png
+          tar -czf Loquara-Linux-x64.tar.gz -C out loquara
+          bash packaging/deb.sh "$VERSION"
+          sudo apt-get install -y ./Loquara-Linux-x64.deb
+          ! ldd /usr/bin/loquara | grep "not found"
+
+      - name: Pack (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          app=out/Loquara.app/Contents
+          mkdir -p $app/MacOS $app/Resources loquara.iconset
+          cp target/release/loquara $app/MacOS
+          sed "s/VERSION/$VERSION/" packaging/Info.plist > $app/Info.plist
+          for size in 16 32 128 256; do
+            sips -z $size $size ui/icons/icon-256.png --out loquara.iconset/icon_${size}x${size}.png
+          done
+          iconutil -c icns loquara.iconset -o $app/Resources/loquara.icns
+          codesign --force --sign - out/Loquara.app
+          codesign --verify --strict out/Loquara.app
+          ln -s /Applications out/Applications
+          hdiutil create -volname Loquara -srcfolder out -format UDZO Loquara-macOS-arm64.dmg
+
+      - name: Pack (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'C:\Program Files (x86)\NSIS\makensis.exe')) { choco install nsis -y --no-progress }
+          & 'C:\Program Files (x86)\NSIS\makensis.exe' "-DVERSION=$env:VERSION" packaging\windows.nsi
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item target\release\loquara.exe Loquara-Windows-x64.exe
+          Start-Process .\Loquara-Windows-x64-setup.exe /S -Wait
+          $folder = "$env:LOCALAPPDATA\Programs\Loquara"
+          if (-not (Test-Path "$folder\Loquara.exe")) { throw 'not installed' }
+          Start-Process "$folder\Uninstall.exe" "/S _?=$folder" -Wait
+          if (Test-Path "$folder\Loquara.exe") { throw 'not removed' }
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: loquara-native-${{ matrix.name }}
-          path: native/*.png
+          path: |
+            native/Loquara-*
+            native/*.png
+            native/pictures

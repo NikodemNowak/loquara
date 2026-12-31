@@ -21,10 +21,17 @@ func mouse(_ type: CGEventType, _ x: Double, _ y: Double) {
     usleep(60_000)
 }
 
+/// Gets to the clipboard only after a while.
+final class SlowText: NSTextView {
+    override func paste(_ sender: Any?) {
+        Timer.scheduledTimer(withTimeInterval: 0.7, repeats: false) { _ in super.paste(sender) }
+    }
+}
+
 /// A window to dictate into. Its text is always in the file as well.
 final class Pad: NSObject, NSApplicationDelegate, NSTextViewDelegate {
     let window = NSWindow(contentRect: NSRect(x: 200, y: 300, width: 600, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
-    let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 600, height: 200))
+    let text: NSTextView = arguments.last == "slow" ? SlowText() : NSTextView()
     func applicationDidFinishLaunching(_: Notification) {
         let edit = NSMenuItem()
         edit.submenu = NSMenu(title: "Edit")
@@ -32,6 +39,7 @@ final class Pad: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         NSApp.mainMenu = NSMenu()
         NSApp.mainMenu!.addItem(NSMenuItem())
         NSApp.mainMenu!.addItem(edit)
+        text.frame = NSRect(x: 0, y: 0, width: 600, height: 200)
         text.delegate = self
         text.font = .systemFont(ofSize: 16)
         window.title = "Other program"

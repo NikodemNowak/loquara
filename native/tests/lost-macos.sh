@@ -27,7 +27,7 @@ end() { kill -9 $app; wait $app 2> /dev/null; }
 dictate() { hands shortcut; sleep 5; hands shortcut; sleep 4; }
 field() { # What kind of window to dictate into; its text is always in the file.
     : > "$work/text"
-    hands pad "$work/text" "$1" &
+    "$work/hands" pad "$work/text" "$1" &
     pad=$!
     sleep 3
 }
@@ -55,14 +55,8 @@ close
 
 echo "- a program that is slow to paste"
 printf 'copied before' | pbcopy
-field text
-hands shortcut
-sleep 4
-kill -STOP $pad
-hands shortcut
-sleep 1
-kill -CONT $pad
-sleep 3
+field slow
+dictate
 check "the new text arrives" long "$work/text"
 check "the clipboard comes back" is_theirs
 close
@@ -132,10 +126,10 @@ check "the words are a note after that" has_notes $((before + 1))
 kill -9 $app 2> /dev/null
 
 echo "- the recognition fails in the middle"
-LOQUARA_FAIL=5 begin
+LOQUARA_FAIL=8 begin
 before=$(count)
 hands shortcut
-sleep 8
+sleep 11
 picture failed
 check "the words so far are a note" has_notes $((before + 1))
 check "no window opens" [ "$(cat "$work/text.state")" = key ]
