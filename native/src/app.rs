@@ -1,7 +1,6 @@
 //! Ties the windows, the shortcut and the dictation together. All of it runs on the main thread.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::error::Error;
 use std::sync::mpsc::Sender;
 use std::thread;
@@ -83,8 +82,8 @@ struct Main {
     words: String,
     wave: Wave,
     drawn: Instant,
-    /// Per cent for every pack that is on its way.
-    downloads: HashMap<&'static str, i32>,
+    /// The pack that is on its way, and how much of it in per cent.
+    download: Option<(&'static str, i32)>,
     /// Code, pack and name of every language on offer.
     languages: Vec<(&'static str, &'static str, String)>,
     notice_timer: Timer,
@@ -273,7 +272,7 @@ impl Main {
             words: String::new(),
             wave: Wave::default(),
             drawn: Instant::now(),
-            downloads: HashMap::new(),
+            download: None,
             languages,
             notice_timer: Timer::default(),
             frames: Timer::default(),
@@ -803,8 +802,8 @@ impl Main {
 
     fn choose_language(&mut self, code: &str) {
         let is_ready = packs::installed(&self.store.models()).iter().any(|pack| pack.languages.contains(&code));
-        let is_coming =
-            self.languages.iter().any(|(known, pack, _)| *known == code && self.downloads.contains_key(pack));
+        let (coming, _) = self.download.unzip();
+        let is_coming = self.languages.iter().any(|(known, pack, _)| *known == code && Some(*pack) == coming);
         let chosen = &mut self.settings.languages;
         match chosen.iter().position(|known| known == code) {
             // A chosen one that is missing is tried again.
@@ -825,8 +824,8 @@ impl Main {
             let (_, pack, _) = self.languages.iter().find(|(known, ..)| known == code)?;
             (!is_installed).then_some(*pack)
         });
-        if let Some(pack) = missing.filter(|_| self.downloads.is_empty()) {
-            self.downloads.insert(pack, 0);
+        if let Some(pack) = missing.filter(|_| self.download.is_none()) {
+            self.download = Some((pack, 0));
             thread::spawn(move || {
                 let mut last = 0;
                 let result = packs::download(&models, pack, |done, total| {
@@ -834,14 +833,14 @@ impl Main {
                     if percent != last {
                         last = percent;
                         later(move |main| {
-                            main.downloads.insert(pack, percent);
+                            main.download = Some((pack, percent));
                             main.show_languages();
                         });
                     }
                     true
                 });
                 later(move |main| {
-                    main.downloads.remove(pack);
+                    main.download = None;
                     match result {
                         Ok(()) => main.fetch_missing(),
                         Err(reason) => {
@@ -857,6 +856,8 @@ impl Main {
     }
 
     fn show_languages(&self) {
+        let (coming, part) = self.download.unzip();
+        let part = part.unwrap_or(-1);
         let mut rows: Vec<LanguageRow> = self
             .languages
             .iter()
@@ -866,13 +867,13 @@ impl Main {
                     code: (*code).into(),
                     name: name.as_str().into(),
                     is_chosen,
-                    download: self.downloads.get(pack).copied().filter(|_| is_chosen).unwrap_or(-1),
+                    download: if is_chosen && Some(*pack) == coming { part } else { -1 },
                 }
             })
             .collect();
         rows.sort_by_key(|row| !row.is_chosen);
         self.app.set_languages(ModelRc::new(VecModel::from(rows)));
-        self.app.set_download(self.downloads.values().copied().next().unwrap_or(-1));
+        self.app.set_download(part);
         self.app.set_has_language(!self.settings.languages.is_empty());
     }
 
