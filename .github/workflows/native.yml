@@ -106,6 +106,18 @@ jobs:
           choco install ffmpeg -y --no-progress > /dev/null
           bash tests/music.sh windows target/rehearsal/release/loquara.exe "$PWD/speech-en.wav" target/release/loquara.exe
 
+      - name: Compare with before
+        if: runner.os != 'macOS'
+        run: |
+          git fetch --depth 1 origin 0669bd7782d96a9767f8399f314debb7f95b88cb 2> /dev/null || git fetch --unshallow
+          git worktree add ../before 0669bd7
+          (cd ../before/native && cargo build --locked --release --target-dir ../../native/target/before)
+          if [ $RUNNER_OS = Linux ]; then
+            dbus-run-session -- xvfb-run -a bash tests/idle.sh target/before/release/loquara target/release/loquara
+          else
+            bash tests/idle.sh target/before/release/loquara.exe target/release/loquara.exe
+          fi
+
       # Only that it starts and draws; nobody speaks here.
       - name: Start it (macOS)
         if: runner.os == 'macOS'
