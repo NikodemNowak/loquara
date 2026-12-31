@@ -10,6 +10,7 @@ use arboard::{Set, SetExtLinux};
 use raw_window_handle::HasWindowHandle;
 use slint::winit_030::winit::window::Window;
 use x11rb::connection::Connection;
+use x11rb::protocol::randr::ConnectionExt as _;
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, KEY_PRESS_EVENT, KEY_RELEASE_EVENT};
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
@@ -56,54 +57,57 @@ fn in_front(x: &RustConnection, root: u32) -> Result<Option<u32>, Box<dyn Error>
     Ok((window > 1).then_some(window))
 }
 
-/// None are known before there is a window.
+/// Asks the server every time, as winit may not notice that a screen is gone.
 pub fn screens(window: Option<&Window>) -> Vec<Screen> {
-    let Some(window) = window else { return Vec::new() };
-    // What the bars leave free of all screens together, and the middle of the window in front.
+    let scale = window.map_or(1.0, |window| window.scale_factor() as f32);
     let ask = || -> Result<_, Box<dyn Error>> {
         let (x, screen) = RustConnection::connect(None)?;
         let root = x.setup().roots[screen].root;
+        // What the bars leave free of all screens together.
         let desktop = numbers(&x, root, b"_NET_CURRENT_DESKTOP", AtomEnum::CARDINAL)?.first().copied().unwrap_or(0);
         let free = numbers(&x, root, b"_NET_WORKAREA", AtomEnum::CARDINAL)?;
         let free = free.as_chunks().0.get(desktop as usize).map(|free| free.map(|part| part as i32));
-        let middle = match in_front(&x, root)? {
-            Some(front) => {
-                let size = x.get_geometry(front)?.reply()?;
-                let half = |length: u16| (length / 2) as i16;
-                let at = x.translate_coordinates(front, root, half(size.width), half(size.height))?.reply()?;
-                Some((i32::from(at.dst_x), i32::from(at.dst_y)))
+        let mut screens = Vec::new();
+        let mut primary = 0;
+        for monitor in x.randr_get_monitors(root, true)?.reply()?.monitors {
+            let (left, top) = (i32::from(monitor.x), i32::from(monitor.y));
+            let (right, bottom) = (left + i32::from(monitor.width), top + i32::from(monitor.height));
+            let whole = Area { left, top, right, bottom, scale };
+            let mut area = whole;
+            if let Some([left, top, width, height]) = free {
+                area.left = area.left.max(left);
+                area.top = area.top.max(top);
+                area.right = area.right.min(left + width);
+                area.bottom = area.bottom.min(top + height);
             }
-            None => None,
+            if free.is_none() || area.left >= area.right || area.top >= area.bottom {
+                area = Area { bottom: bottom - (BAR * scale) as i32, ..whole };
+            }
+            if monitor.primary {
+                primary = screens.len();
+            }
+            let id = String::from_utf8_lossy(&x.get_atom_name(monitor.name)?.reply()?.name).into_owned();
+            screens.push(Screen { id, area, is_front: false });
+        }
+        // The one with the middle of the window in front. It may be gone by now.
+        let middle = || -> Result<Option<(i32, i32)>, Box<dyn Error>> {
+            let Some(front) = in_front(&x, root)? else { return Ok(None) };
+            let size = x.get_geometry(front)?.reply()?;
+            let half = |length: u16| (length / 2) as i16;
+            let at = x.translate_coordinates(front, root, half(size.width), half(size.height))?.reply()?;
+            Ok(Some((at.dst_x.into(), at.dst_y.into())))
         };
-        Ok((free, middle))
+        let middle = middle().ok().flatten();
+        let front = middle.and_then(|at| (0..screens.len()).min_by_key(|&index| screens[index].area.distance(at)));
+        if let Some(screen) = screens.get_mut(front.unwrap_or(primary)) {
+            screen.is_front = true;
+        }
+        Ok(screens)
     };
-    let (free, middle) = ask().unwrap_or((None, None));
-    let primary = window.primary_monitor();
-    let monitors: Vec<_> = window.available_monitors().collect();
-    let whole = monitors.iter().map(|monitor| {
-        let (at, size, scale) = (monitor.position(), monitor.size(), monitor.scale_factor() as f32);
-        Area { left: at.x, top: at.y, right: at.x + size.width as i32, bottom: at.y + size.height as i32, scale }
-    });
-    let whole: Vec<Area> = whole.collect();
-    let front = middle.and_then(|middle| (0..whole.len()).min_by_key(|&index| whole[index].distance(middle)));
-    let screens = monitors.iter().zip(&whole).enumerate().map(|(index, (monitor, whole))| {
-        let mut area = *whole;
-        if let Some([left, top, width, height]) = free {
-            area.left = area.left.max(left);
-            area.top = area.top.max(top);
-            area.right = area.right.min(left + width);
-            area.bottom = area.bottom.min(top + height);
-        }
-        if free.is_none() || area.left >= area.right || area.top >= area.bottom {
-            area = Area { bottom: whole.bottom - (BAR * whole.scale) as i32, ..*whole };
-        }
-        Screen {
-            id: monitor.name().unwrap_or_else(|| (index + 1).to_string()),
-            area,
-            is_front: front.map_or_else(|| Some(monitor) == primary.as_ref(), |front| front == index),
-        }
-    });
-    screens.collect()
+    ask().unwrap_or_else(|reason| {
+        eprintln!("the screens are not known: {reason}");
+        Vec::new()
+    })
 }
 
 /// Where the pointer is among all screens.
