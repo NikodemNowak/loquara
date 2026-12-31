@@ -38,7 +38,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libxkbcommon-dev libxkbcommon-x11-0 libfontconfig1-dev \
-            xvfb imagemagick dbus-x11 openbox zenity xdotool
+            xserver-xorg-core xserver-xorg-video-dummy x11-xserver-utils imagemagick dbus-x11 openbox zenity xdotool
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -52,8 +52,13 @@ jobs:
 
       - run: cargo test --locked
 
+      - name: Pictures of the interface
+        if: runner.os == 'Linux'
+        run: |
+          mkdir pictures
+          LOQUARA_PICTURES=$PWD/pictures cargo test --locked pictures -- --ignored
+
       - name: Fetch a recording to dictate
-        if: runner.os != 'macOS'
         run: |
           audio=https://raw.githubusercontent.com/NikodemNowak/loquara-mobile/c033d221a8a4237c976eb79cf2c3787306dc953c/crates/loquara-core/tests/audio
           curl -fsSLo speech-pl.wav "$audio/pl.wav"
@@ -63,14 +68,20 @@ jobs:
       - name: Dictate into another program (Linux)
         if: runner.os == 'Linux'
         run: |
-          timeout 300 dbus-run-session -- xvfb-run -s "-screen 0 1280x800x24" \
-            bash tests/linux.sh target/rehearsal/release/loquara "$PWD/speech-pl.wav"
+          sudo Xorg :9 -config "$PWD/tests/two-screens.conf" -noreset -ac -logfile /tmp/xorg.log > /dev/null 2>&1 &
+          for _ in $(seq 20); do DISPLAY=:9 xrandr > /dev/null 2>&1 && break; sleep 0.5; done
+          DISPLAY=:9 timeout 400 dbus-run-session -- bash tests/linux.sh target/rehearsal/release/loquara "$PWD/speech-pl.wav"
 
       - name: Dictate into another program (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        timeout-minutes: 6
+        timeout-minutes: 8
         run: ./tests/windows.ps1 "$PWD/target/rehearsal/release/loquara.exe" "$PWD/speech-en.wav"
+
+      - name: Dictate into another program (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 8
+        run: bash tests/macos.sh target/rehearsal/release/loquara "$PWD/speech-en.wav"
 
       - run: cargo build --locked --release
 
@@ -134,3 +145,4 @@ jobs:
           path: |
             native/Loquara-*
             native/*.png
+            native/pictures
