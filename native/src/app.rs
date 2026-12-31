@@ -655,7 +655,8 @@ impl Main {
             let (width, height) = (self.size.0, overlay.get_wave_height());
             overlay.set_wave(draw(overlay.window(), width, height, overlay.get_wave_inset(), overlay.get_is_dark()));
         }
-        if app.window().is_visible() {
+        let is_minimized = |window: &winit::window::Window| window.is_minimized() == Some(true);
+        if app.window().is_visible() && app.window().with_winit_window(is_minimized) != Some(true) {
             app.set_wave(draw(app.window(), app.get_wave_width(), 170.0, 0.0, app.get_is_dark()));
         }
     }
