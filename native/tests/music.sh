@@ -43,7 +43,11 @@ pulseaudio | pipewire)
     pactl info
     press() { xdotool key "$1"; }
     play() { paplay "$work/tones.wav" & }
-    record() { timeout 1.5 parec --device=speakers.monitor --file-format=wav "$work/heard.wav" || true; }
+    record() {
+        timeout 1.8 parec --device=speakers.monitor --latency-msec=20 --format=s16le --rate=48000 --channels=2 \
+            > "$work/heard.raw" || true
+        ffmpeg -v error -y -f s16le -ar 48000 -ac 2 -i "$work/heard.raw" "$work/heard.wav" < /dev/null
+    }
     ;;
 macos)
     system_profiler SPAudioDataType
