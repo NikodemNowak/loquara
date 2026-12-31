@@ -49,7 +49,15 @@ final class Pad: NSObject, NSApplicationDelegate, NSTextViewDelegate {
 
 switch arguments[1] {
 case "may-post": print(CGPreflightPostEventAccess())
-case "shortcut": press(49, .maskAlternate)
+case "shortcut":
+    // With the key itself, or the system would believe that it is still down.
+    let option = [true, false].map { CGEvent(keyboardEventSource: nil, virtualKey: 58, keyDown: $0)! }
+    option[0].flags = .maskAlternate
+    option[0].post(tap: .cghidEventTap)
+    press(49, .maskAlternate)
+    option[1].flags = []
+    option[1].post(tap: .cghidEventTap)
+    usleep(60_000)
 case "escape": press(53, [])
 case "move": mouse(.mouseMoved, number(2), number(3))
 case "click":

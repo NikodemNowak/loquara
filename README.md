@@ -30,8 +30,8 @@ Press a shortcut, say it, press again. The text lands where you were typing. Spe
 
 ## Use
 
-- `Ctrl+Space` starts and ends dictation (`Alt+Space` on macOS). Or hold the keys while you speak. `Esc` discards.
-- Words appear in a small overlay while you speak. The text is inserted once, when you finish, and your clipboard is given back.
+- `Ctrl+Space` starts and ends dictation (`Alt+Space` on macOS). Or hold the keys while you speak. `Esc` discards; a longer dictation can be restored for a moment.
+- Words appear in a small overlay while you speak. Drag it wherever you like, or let the settings show only the light of your voice. The text is inserted once, when you finish, and your clipboard is given back.
 - Speak any of the languages you chose; Loquara tells them apart.
 - Every dictation stays in your notes until you delete it.
 

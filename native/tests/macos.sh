@@ -33,7 +33,7 @@ echo "may post events: $(hands may-post)"
 app=$!
 trap 'cat loquara.log' EXIT
 for _ in $(seq 180); do
-    [ "$(find "$data" -name 'model.tzf.verified' | wc -l)" -ge 1 ] && break
+    [ "$(find "$data" -name 'model.tzf.verified' 2> /dev/null | wc -l)" -ge 1 ] && break
     sleep 1
 done
 sleep 3

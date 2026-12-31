@@ -9,7 +9,8 @@ use arboard::{Set, SetExtApple};
 use objc2::runtime::{AnyObject, Bool, Imp, Sel};
 use objc2::{AnyThread, MainThreadMarker, msg_send, sel};
 use objc2_app_kit::{
-    NSEvent, NSNormalWindowLevel, NSScreen, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow, NSWorkspace,
+    NSColor, NSEvent, NSNormalWindowLevel, NSScreen, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow,
+    NSWorkspace,
 };
 use objc2_foundation::{NSLocale, NSPoint, NSRect, NSSize, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -82,7 +83,7 @@ pub fn pointer() -> Option<(i32, i32)> {
     Some((at.x as i32, (first_height(MainThreadMarker::new()?)? - at.y) as i32))
 }
 
-/// Lets somebody use the window while the other app keeps the focus.
+/// Lets somebody use the window while the other app keeps the focus, and gives it round corners.
 pub fn float(window: &impl HasWindowHandle) {
     let Ok(RawWindowHandle::AppKit(handle)) = window.window_handle().map(|handle| handle.as_raw()) else { return };
     let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
@@ -101,6 +102,14 @@ pub fn float(window: &impl HasWindowHandle) {
             };
         }
     });
+    window.setOpaque(false);
+    window.setBackgroundColor(Some(&NSColor::clearColor()));
+    let layer: Option<&AnyObject> = unsafe { msg_send![view, layer] };
+    if let Some(layer) = layer {
+        let () = unsafe { msg_send![layer, setCornerRadius: 10.0f64] };
+        let () = unsafe { msg_send![layer, setMasksToBounds: true] };
+    }
+    window.invalidateShadow();
     // A click would bring Loquara to the front. Only panels can ask for this in public.
     let prevent = sel!(_setPreventsActivation:);
     if window.class().responds_to(prevent) {

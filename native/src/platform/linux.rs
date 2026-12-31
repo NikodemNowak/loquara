@@ -65,10 +65,7 @@ pub fn screens(window: Option<&Window>) -> Vec<Screen> {
         let root = x.setup().roots[screen].root;
         let desktop = numbers(&x, root, b"_NET_CURRENT_DESKTOP", AtomEnum::CARDINAL)?.first().copied().unwrap_or(0);
         let free = numbers(&x, root, b"_NET_WORKAREA", AtomEnum::CARDINAL)?;
-        let free = free
-            .chunks_exact(4)
-            .nth(desktop as usize)
-            .map(|free| [free[0], free[1], free[2], free[3]].map(|part| part as i32));
+        let free = free.as_chunks().0.get(desktop as usize).map(|free| free.map(|part| part as i32));
         let middle = match in_front(&x, root)? {
             Some(front) => {
                 let size = x.get_geometry(front)?.reply()?;

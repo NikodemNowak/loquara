@@ -13,7 +13,7 @@ public static class Keys {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string type, string title);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr window, out Rect rect);
-    [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr window, ref Rect corner);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
     public struct Rect { public int Left, Top, Right, Bottom; }
 }
 '@
@@ -36,7 +36,7 @@ function Get-Overlay {
     $window = [Keys]::FindWindow([NullString]::Value, 'Loquara overlay')
     if ($window -eq [IntPtr]::Zero -or -not [Keys]::IsWindowVisible($window)) { return }
     $size = New-Object Keys+Rect; $corner = New-Object Keys+Rect
-    [void][Keys]::GetClientRect($window, [ref]$size); [void][Keys]::ClientToScreen($window, [ref]$corner)
+    [void][Keys]::GetClientRect($window, [ref]$size); [void][Keys]::GetWindowRect($window, [ref]$corner)
     [PSCustomObject]@{ X = $corner.Left; Y = $corner.Top; Width = $size.Right; Height = $size.Bottom }
 }
 function Assert($is, $what) {
