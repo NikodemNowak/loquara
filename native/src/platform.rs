@@ -1,0 +1,218 @@
+//! What the operating system has to do for us. Windows is complete; elsewhere the text goes to the clipboard.
+
+#[cfg(windows)]
+pub use windows::*;
+
+#[cfg(not(windows))]
+pub use other::*;
+
+/// Where on the screen somebody works, in pixels, and its scale.
+#[derive(Debug, Clone, Copy)]
+pub struct WorkArea {
+    pub left: i32,
+    pub right: i32,
+    pub bottom: i32,
+    pub scale: f32,
+}
+
+#[cfg(windows)]
+mod windows {
+    use std::ffi::c_void;
+    use std::mem::{size_of, zeroed};
+    use std::ptr::null;
+    use std::thread::sleep;
+    use std::time::{Duration, Instant};
+
+    use arboard::{Clipboard, SetExtWindows};
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND};
+    use windows_sys::Win32::Globalization::{GetLocaleInfoEx, GetUserDefaultLocaleName, LOCALE_SLOCALIZEDLANGUAGENAME};
+    use windows_sys::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DwmSetWindowAttribute};
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromWindow,
+    };
+    use windows_sys::Win32::System::Threading::{
+        CreateEventW, GetCurrentProcessId, INFINITE, SetEvent, WaitForSingleObject,
+    };
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, INPUT, INPUT_KEYBOARD, KEYEVENTF_KEYUP, SendInput, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN,
+        VK_SHIFT, VK_V,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, SetWindowLongPtrW,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    };
+
+    use super::WorkArea;
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain([0]).collect()
+    }
+
+    /// False when Loquara already runs; that one is asked to show itself. Otherwise calls `on_asked` whenever
+    /// another start asks for the same.
+    pub fn is_first(on_asked: impl Fn() + Send + 'static) -> bool {
+        let name = wide("Local\\io.loquara.native.show");
+        // Never closed: it has to last as long as the program.
+        let event = unsafe { CreateEventW(null(), 0, 0, name.as_ptr()) };
+        if event.is_null() {
+            return true;
+        }
+        if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+            unsafe { SetEvent(event) };
+            return false;
+        }
+        let event = event as usize;
+        std::thread::spawn(move || {
+            while unsafe { WaitForSingleObject(event as *mut c_void, INFINITE) } == 0 {
+                on_asked();
+            }
+        });
+        true
+    }
+
+    /// Of the monitor with the window that will get the text.
+    pub fn work_area() -> Option<WorkArea> {
+        unsafe {
+            let monitor = MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY);
+            let mut info: MONITORINFO = zeroed();
+            info.cbSize = size_of::<MONITORINFO>() as u32;
+            if GetMonitorInfoW(monitor, &mut info) == 0 {
+                return None;
+            }
+            let mut dpi = [96u32; 2];
+            GetDpiForMonitor(monitor, 0, &mut dpi[0], &mut dpi[1]);
+            Some(WorkArea {
+                left: info.rcWork.left,
+                right: info.rcWork.right,
+                bottom: info.rcWork.bottom,
+                scale: dpi[0] as f32 / 96.0,
+            })
+        }
+    }
+
+    #[link(name = "shcore")]
+    unsafe extern "system" {
+        fn GetDpiForMonitor(monitor: *mut c_void, kind: i32, x: *mut u32, y: *mut u32) -> i32;
+    }
+
+    /// Keeps the window from taking the focus, and rounds its corners.
+    pub fn float(window: &impl HasWindowHandle) {
+        let Ok(handle) = window.window_handle() else { return };
+        let RawWindowHandle::Win32(handle) = handle.as_raw() else { return };
+        let window = handle.hwnd.get() as HWND;
+        let round = 2i32;
+        unsafe {
+            let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+            SetWindowLongPtrW(window, GWL_EXSTYLE, style | (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW) as isize);
+            DwmSetWindowAttribute(
+                window,
+                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                (&raw const round).cast(),
+                size_of::<i32>() as u32,
+            );
+        }
+    }
+
+    /// Puts the text where somebody is typing and gives them their clipboard back. False when the text only
+    /// waits in the clipboard.
+    pub fn insert(text: &str) -> Result<bool, String> {
+        let mut clipboard = Clipboard::new().map_err(|e| e.to_string())?;
+        let before = clipboard.get_text().ok();
+        clipboard.set().exclude_from_history().exclude_from_cloud().text(text).map_err(|e| e.to_string())?;
+        if is_own_window() || !keys_released() || !press_paste() {
+            return Ok(false);
+        }
+        if let Some(before) = before {
+            // The other program reads the clipboard only when it gets to it.
+            sleep(Duration::from_millis(400));
+            // Somebody may have copied something else meanwhile.
+            if clipboard.get_text().is_ok_and(|now| now == text) {
+                _ = clipboard.set_text(before);
+            }
+        }
+        Ok(true)
+    }
+
+    fn is_own_window() -> bool {
+        let mut process = 0;
+        unsafe {
+            let window = GetForegroundWindow();
+            window.is_null() || GetWindowThreadProcessId(window, &mut process) == 0 || process == GetCurrentProcessId()
+        }
+    }
+
+    /// Waits until the keys of the shortcut are up, or Ctrl+V would become something else.
+    fn keys_released() -> bool {
+        let start = Instant::now();
+        let is_down = |key: u16| unsafe { GetAsyncKeyState(i32::from(key)) } < 0;
+        while [VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN].into_iter().any(is_down) {
+            if start.elapsed() > Duration::from_secs(2) {
+                return false;
+            }
+            sleep(Duration::from_millis(5));
+        }
+        true
+    }
+
+    fn press_paste() -> bool {
+        let key = |key, flags| {
+            let mut input: INPUT = unsafe { zeroed() };
+            input.r#type = INPUT_KEYBOARD;
+            input.Anonymous.ki.wVk = key;
+            input.Anonymous.ki.dwFlags = flags;
+            input
+        };
+        let keys = [key(VK_CONTROL, 0), key(VK_V, 0), key(VK_V, KEYEVENTF_KEYUP), key(VK_CONTROL, KEYEVENTF_KEYUP)];
+        unsafe { SendInput(keys.len() as u32, keys.as_ptr(), size_of::<INPUT>() as i32) == keys.len() as u32 }
+    }
+
+    /// Such as `pl-PL`.
+    pub fn locale() -> String {
+        let mut name = [0; 85];
+        let length = unsafe { GetUserDefaultLocaleName(name.as_mut_ptr(), name.len() as i32) };
+        String::from_utf16_lossy(&name[..(length.max(1) - 1) as usize])
+    }
+
+    /// In the language of the system.
+    pub fn language_name(tag: &str) -> Option<String> {
+        let mut name = [0; 128];
+        let tag = wide(tag);
+        let length = unsafe {
+            GetLocaleInfoEx(tag.as_ptr(), LOCALE_SLOCALIZEDLANGUAGENAME, name.as_mut_ptr(), name.len() as i32)
+        };
+        (length > 1).then(|| String::from_utf16_lossy(&name[..length as usize - 1]))
+    }
+}
+
+#[cfg(not(windows))]
+mod other {
+    use arboard::Clipboard;
+    use raw_window_handle::HasWindowHandle;
+
+    use super::WorkArea;
+
+    pub fn is_first(_: impl Fn() + Send + 'static) -> bool {
+        true
+    }
+
+    pub fn work_area() -> Option<WorkArea> {
+        None
+    }
+
+    pub fn float(_: &impl HasWindowHandle) {}
+
+    pub fn insert(text: &str) -> Result<bool, String> {
+        let mut clipboard = Clipboard::new().map_err(|e| e.to_string())?;
+        clipboard.set_text(text).map_err(|e| e.to_string())?;
+        Ok(false)
+    }
+
+    pub fn locale() -> String {
+        std::env::var("LANG").unwrap_or_default().replace('_', "-")
+    }
+
+    pub fn language_name(_: &str) -> Option<String> {
+        None
+    }
+}

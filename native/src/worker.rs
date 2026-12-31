@@ -1,0 +1,162 @@
+//! Records and recognizes on a thread of its own, so that the windows never wait.
+
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use loquara_core::recognizer::{Recognizer, Transcript};
+use loquara_core::stream::{Stream, Update};
+
+use crate::audio::Downsampler;
+#[cfg(not(feature = "rehearsal"))]
+use crate::audio::Microphone;
+#[cfg(feature = "rehearsal")]
+use crate::rehearsal::Microphone;
+
+/// Loading the model again takes a moment that nobody notices, as it happens while they speak.
+const UNLOAD_AFTER: Duration = Duration::from_secs(120);
+
+pub enum Command {
+    Start(Vec<String>),
+    Finish,
+    Discard,
+    /// Sound from the microphone with this number.
+    Sound(u32, Vec<f32>),
+    Lost(u32, String),
+}
+
+pub enum Event {
+    Heard(Update),
+    /// The text and the seconds it took to say.
+    Finished(Transcript, u32),
+    NoMicrophone(String),
+    Failed(String),
+}
+
+struct Session {
+    microphone: Microphone,
+    downsampler: Downsampler,
+    stream: Stream,
+    since: Instant,
+}
+
+struct Worker {
+    recognizer: Arc<Mutex<Recognizer>>,
+    commands: Sender<Command>,
+    on_event: Box<dyn Fn(Event) + Send>,
+    session: Option<Session>,
+    /// Tells the sound of this session from what is left of the one before.
+    number: u32,
+}
+
+/// Starts the thread. It ends with the program.
+pub fn spawn(models: PathBuf, on_event: impl Fn(Event) + Send + 'static) -> Sender<Command> {
+    let (commands, queue) = channel();
+    let mut worker = Worker {
+        recognizer: Arc::new(Mutex::new(Recognizer::new(models, 0))),
+        commands: commands.clone(),
+        on_event: Box::new(on_event),
+        session: None,
+        number: 0,
+    };
+    thread::Builder::new()
+        .name("dictation".to_owned())
+        .spawn(move || worker.run(&queue))
+        .expect("no thread for dictation");
+    commands
+}
+
+impl Worker {
+    fn run(&mut self, queue: &Receiver<Command>) {
+        let mut is_loaded = false;
+        loop {
+            let command = if is_loaded && self.session.is_none() {
+                match queue.recv_timeout(UNLOAD_AFTER) {
+                    Err(RecvTimeoutError::Timeout) => {
+                        self.recognizer.lock().unwrap_or_else(PoisonError::into_inner).unload();
+                        is_loaded = false;
+                        continue;
+                    }
+                    other => other.ok(),
+                }
+            } else {
+                queue.recv().ok()
+            };
+            let Some(command) = command else { return };
+            match command {
+                Command::Start(languages) if self.session.is_none() => {
+                    is_loaded = true;
+                    match self.start(&languages) {
+                        Ok(session) => self.session = Some(session),
+                        Err(event) => (self.on_event)(event),
+                    }
+                }
+                Command::Start(_) => {}
+                Command::Sound(number, samples) if number == self.number => self.push(&samples),
+                Command::Sound(..) => {}
+                Command::Finish => self.finish(queue),
+                Command::Discard => self.session = None,
+                Command::Lost(number, reason) if number == self.number => {
+                    // What was said until then is worth keeping.
+                    eprintln!("microphone lost: {reason}");
+                    self.finish(queue);
+                }
+                Command::Lost(..) => {}
+            }
+        }
+    }
+
+    fn start(&mut self, languages: &[String]) -> Result<Session, Event> {
+        self.number += 1;
+        let number = self.number;
+        let (sound, lost) = (self.commands.clone(), self.commands.clone());
+        // First, so that no word is missed. The sound waits in the queue.
+        let microphone = Microphone::open(
+            move |samples| _ = sound.send(Command::Sound(number, samples)),
+            move |reason| _ = lost.send(Command::Lost(number, reason)),
+        )
+        .map_err(Event::NoMicrophone)?;
+        let languages: Vec<&str> = languages.iter().map(String::as_str).collect();
+        Ok(Session {
+            downsampler: Downsampler::new(microphone.rate).map_err(Event::NoMicrophone)?,
+            microphone,
+            stream: Stream::start(self.recognizer.clone(), &languages, &[]).map_err(Event::Failed)?,
+            since: Instant::now(),
+        })
+    }
+
+    fn push(&mut self, samples: &[f32]) {
+        let Some(session) = &mut self.session else { return };
+        let samples = session.downsampler.push(samples);
+        match session.stream.push(&samples) {
+            Ok(update) => (self.on_event)(Event::Heard(update)),
+            Err(reason) => {
+                self.session = None;
+                (self.on_event)(Event::Failed(reason));
+            }
+        }
+    }
+
+    fn finish(&mut self, queue: &Receiver<Command>) {
+        let Some(session) = self.session.take() else { return };
+        let Session { microphone, mut downsampler, mut stream, since } = session;
+        drop(microphone);
+        let mut rest = Vec::new();
+        for command in queue.try_iter() {
+            if let Command::Sound(number, samples) = command
+                && number == self.number
+            {
+                rest.extend(downsampler.push(&samples));
+            }
+        }
+        rest.extend(downsampler.finish());
+        let seconds = since.elapsed().as_secs() as u32;
+        let result = stream.push(&rest).and_then(|_| stream.finish());
+        (self.on_event)(match result {
+            Ok(transcript) => Event::Finished(transcript, seconds),
+            Err(reason) => Event::Failed(reason),
+        });
+    }
+}

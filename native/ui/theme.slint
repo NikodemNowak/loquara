@@ -1,0 +1,47 @@
+import { Palette } from "std-widgets.slint";
+import "../fonts/Onest-Book.ttf";
+import "../fonts/Onest-Medium.ttf";
+
+// Nothing here has a colour of its own: colour appears only in the light of a voice.
+export global Theme {
+    out property <bool> is-dark: Palette.color-scheme == ColorScheme.dark;
+    out property <color> page: is-dark ? #0b0d0e : #f7f8f8;
+    out property <color> ink: is-dark ? #f3f5f5 : #101415;
+    out property <color> quiet: ink.with-alpha(65%);
+    out property <color> fill: ink.with-alpha(8%);
+    out property <color> pressed: ink.with-alpha(14%);
+    out property <length> margin: 32px;
+}
+
+export component Label inherits Text {
+    color: Theme.ink;
+    font-size: 15px;
+    font-weight: 500;
+}
+
+/// Text to press. Lights up under the pointer.
+export component TextButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> is-strong;
+    callback clicked;
+    height: 34px;
+    border-radius: 17px;
+    horizontal-stretch: 0;
+    background: is-strong ? Theme.ink : touch.pressed ? Theme.pressed : touch.has-hover ? Theme.fill : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Label {
+            text: root.text;
+            color: root.is-strong ? Theme.page : Theme.ink;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}

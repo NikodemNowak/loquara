@@ -1,0 +1,149 @@
+//! Settings and notes, as plain files that anybody can read.
+
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub shortcut: String,
+    /// Codes of the languages somebody speaks, the likeliest first.
+    pub languages: Vec<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { shortcut: "Ctrl+Space".to_owned(), languages: Vec::new() }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Note {
+    /// Seconds since 1970; no two notes have the same.
+    pub at: u64,
+    pub text: String,
+    pub language: String,
+    pub seconds: u32,
+}
+
+pub struct Store {
+    folder: PathBuf,
+}
+
+impl Store {
+    pub fn open(folder: PathBuf) -> io::Result<Self> {
+        fs::create_dir_all(&folder)?;
+        Ok(Self { folder })
+    }
+
+    /// Its own folder, apart from the other Loquara on this computer.
+    pub fn default_folder() -> PathBuf {
+        let from = |name| std::env::var_os(name).map(PathBuf::from);
+        let base = if cfg!(windows) {
+            from("LOCALAPPDATA")
+        } else if cfg!(target_os = "macos") {
+            from("HOME").map(|home| home.join("Library/Application Support"))
+        } else {
+            from("XDG_DATA_HOME").or_else(|| from("HOME").map(|home| home.join(".local/share")))
+        };
+        base.unwrap_or_else(std::env::temp_dir).join("io.loquara.native")
+    }
+
+    pub fn models(&self) -> PathBuf {
+        self.folder.join("models")
+    }
+
+    pub fn settings(&self) -> Settings {
+        fs::read(self.folder.join("settings.json"))
+            .ok()
+            .and_then(|file| serde_json::from_slice(&file).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save_settings(&self, settings: &Settings) -> io::Result<()> {
+        replace(&self.folder.join("settings.json"), &serde_json::to_vec_pretty(settings)?)
+    }
+
+    /// Newest first.
+    pub fn notes(&self) -> Vec<Note> {
+        let file = fs::read_to_string(self.notes_file()).unwrap_or_default();
+        let mut notes: Vec<Note> = file.lines().filter_map(|line| serde_json::from_str(line).ok()).collect();
+        notes.reverse();
+        notes
+    }
+
+    /// `notes` are those already there, newest first.
+    pub fn add(&self, notes: &mut Vec<Note>, text: String, language: String, seconds: u32) -> io::Result<()> {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs());
+        let at = notes.first().map_or(now, |newest| now.max(newest.at + 1));
+        let note = Note { at, text, language, seconds };
+        let mut line = serde_json::to_vec(&note)?;
+        line.push(b'\n');
+        notes.insert(0, note);
+        fs::OpenOptions::new().create(true).append(true).open(self.notes_file())?.write_all(&line)
+    }
+
+    pub fn delete(&self, notes: &mut Vec<Note>, at: u64) -> io::Result<()> {
+        notes.retain(|note| note.at != at);
+        let mut file = Vec::new();
+        for note in notes.iter().rev() {
+            serde_json::to_writer(&mut file, note)?;
+            file.push(b'\n');
+        }
+        replace(&self.notes_file(), &file)
+    }
+
+    fn notes_file(&self) -> PathBuf {
+        self.folder.join("notes.jsonl")
+    }
+}
+
+/// Leaves the old file whole if this is interrupted.
+fn replace(path: &Path, content: &[u8]) -> io::Result<()> {
+    let new = path.with_extension("new");
+    let mut file = fs::File::create(&new)?;
+    file.write_all(content)?;
+    file.sync_all()?;
+    fs::rename(new, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn store(name: &str) -> Store {
+        let folder = std::env::temp_dir().join(format!("loquara-{name}-{}", std::process::id()));
+        _ = fs::remove_dir_all(&folder);
+        Store::open(folder).unwrap()
+    }
+
+    #[test]
+    fn notes_come_back_newest_first() {
+        let store = store("notes");
+        let mut notes = store.notes();
+        for text in ["one", "two\nlines", "three"] {
+            store.add(&mut notes, text.to_owned(), "en".to_owned(), 2).unwrap();
+        }
+        assert_eq!(store.notes(), notes);
+        assert_eq!(notes[0].text, "three");
+        let second = notes[1].at;
+        store.delete(&mut notes, second).unwrap();
+        let left: Vec<String> = store.notes().into_iter().map(|note| note.text).collect();
+        assert_eq!(left, ["three", "one"]);
+    }
+
+    #[test]
+    fn settings_survive_and_broken_ones_are_replaced() {
+        let store = store("settings");
+        assert_eq!(store.settings(), Settings::default());
+        let settings = Settings { shortcut: "F9".to_owned(), languages: vec!["pl".to_owned()] };
+        store.save_settings(&settings).unwrap();
+        assert_eq!(store.settings(), settings);
+        fs::write(store.folder.join("settings.json"), "{").unwrap();
+        assert_eq!(store.settings(), Settings::default());
+    }
+}

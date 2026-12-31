@@ -1,0 +1,92 @@
+msgid ""
+msgstr ""
+"Language: pl\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "Writing"
+msgstr "Zapisuję"
+
+msgid "Listening"
+msgstr "Słucham"
+
+msgid "Today"
+msgstr "Dzisiaj"
+
+msgid "Yesterday"
+msgstr "Wczoraj"
+
+msgid "Delete"
+msgstr "Usuń"
+
+msgid "Downloading, {}%"
+msgstr "Pobieranie, {}%"
+
+msgid "Search notes"
+msgstr "Szukaj w notatkach"
+
+msgid "Nothing found"
+msgstr "Brak wyników"
+
+msgid "Your language is downloading, {}%"
+msgstr "Twój język się pobiera, {}%"
+
+msgid "Press {} and speak"
+msgstr "Naciśnij {} i mów"
+
+msgid "Works in any app. Press again and the text appears where you type. Or hold the keys while you speak. Esc discards."
+msgstr "Działa w każdej aplikacji. Naciśnij jeszcze raz, a tekst pojawi się tam, gdzie piszesz. Możesz też przytrzymać klawisze na czas mówienia. Esc odrzuca nagranie."
+
+msgid "Shortcut"
+msgstr "Skrót"
+
+msgid "Your languages. Loquara notices which of them you speak."
+msgstr "Twoje języki. Loquara rozpozna, w którym z nich mówisz."
+
+msgid "Speech never leaves this computer."
+msgstr "Mowa nie opuszcza tego komputera."
+
+msgid "Notes"
+msgstr "Notatki"
+
+msgid "Settings"
+msgstr "Ustawienia"
+
+msgid "Discard"
+msgstr "Odrzuć"
+
+msgid "Copied"
+msgstr "Skopiowano"
+
+msgid "The text waits in the clipboard. Press Ctrl+V."
+msgstr "Tekst czeka w schowku. Naciśnij Ctrl+V."
+
+msgid "Another app uses {}. Choose other keys in the settings."
+msgstr "Skrótu {} używa inny program. Wybierz inny w ustawieniach."
+
+msgid "The microphone does not work. Check it in the system settings."
+msgstr "Mikrofon nie działa. Sprawdź go w ustawieniach systemu."
+
+msgid "Nothing was heard."
+msgstr "Nic nie było słychać."
+
+msgid "The language could not be downloaded. Check the connection and choose it again."
+msgstr "Nie udało się pobrać języka. Sprawdź połączenie i wybierz go ponownie."
+
+msgid "That did not work. Try again."
+msgstr "To się nie udało. Spróbuj ponownie."
+
+msgid "Choose a language in the settings."
+msgstr "Wybierz język w ustawieniach."
+
+msgid "Done"
+msgstr "Gotowe"
+
+msgid "Dictate"
+msgstr "Dyktuj"
+
+msgid "Open Loquara"
+msgstr "Otwórz Loquarę"
+
+msgid "Quit"
+msgstr "Zakończ"

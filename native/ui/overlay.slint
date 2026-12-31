@@ -1,0 +1,50 @@
+import { Theme } from "theme.slint";
+
+/// The light of a voice above whatever somebody writes in, with the last words below it.
+export component Overlay inherits Window {
+    in property <image> wave;
+    in property <string> words;
+    in property <bool> is-writing;
+    out property <bool> is-dark: Theme.is-dark;
+    callback clicked;
+
+    title: "Loquara overlay";
+    no-frame: true;
+    always-on-top: true;
+    width: 380px;
+    height: 84px;
+    background: Theme.page;
+    default-font-family: "Onest";
+
+    Image {
+        source: root.wave;
+        y: 2px;
+        width: 100%;
+        height: 54px;
+        opacity: root.is-writing ? 0.35 : 1;
+    }
+
+    // The newest words stay in sight; older ones leave on the left.
+    Rectangle {
+        x: 20px;
+        y: 54px;
+        width: root.width - 40px;
+        height: 22px;
+        clip: true;
+        Text {
+            x: self.preferred-width > parent.width ? parent.width - self.preferred-width : (parent.width - self.preferred-width) / 2;
+            width: self.preferred-width;
+            height: 100%;
+            vertical-alignment: center;
+            wrap: no-wrap;
+            text: root.is-writing ? @tr("Writing") : root.words == "" ? @tr("Listening") : root.words;
+            color: root.words == "" || root.is-writing ? Theme.quiet : Theme.ink;
+            font-size: 14px;
+            font-weight: 500;
+        }
+    }
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}

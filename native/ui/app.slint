@@ -1,0 +1,418 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Label, TextButton } from "theme.slint";
+import { Overlay } from "overlay.slint";
+export { Overlay }
+
+export enum Phase { idle, listening, writing }
+
+export enum Notice { none, copied, clipboard, shortcut-taken, no-microphone, no-speech, failed, download-failed }
+
+export struct NoteRow {
+    at: string,
+    text: string,
+    time: string,
+    // Empty when the note above is from the same day.
+    date: string,
+    // 0 for today, 1 for yesterday.
+    days: int,
+}
+
+export struct LanguageRow {
+    code: string,
+    name: string,
+    is-chosen: bool,
+    // Per cent, or -1.
+    download: int,
+}
+
+component NoteItem inherits Rectangle {
+    in property <NoteRow> note;
+    callback copy;
+    callback delete;
+
+    VerticalLayout {
+        if root.note.date != "": Text {
+            height: 46px;
+            vertical-alignment: center;
+            text: root.note.days == 0 ? @tr("Today") : root.note.days == 1 ? @tr("Yesterday") : root.note.date;
+            color: Theme.quiet;
+            font-size: 14px;
+        }
+        Rectangle {
+            border-radius: 12px;
+            background: touch.pressed ? Theme.pressed : touch.has-hover || remove.has-hover ? Theme.fill : transparent;
+            touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.copy(); }
+            }
+            HorizontalLayout {
+                padding: 11px;
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 16px;
+                Text {
+                    text: root.note.text;
+                    color: Theme.ink;
+                    font-size: 16px;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    max-height: 110px;
+                    horizontal-stretch: 1;
+                    accessible-role: button;
+                    accessible-label: root.note.text;
+                    accessible-action-default => { root.copy(); }
+                }
+                Rectangle {
+                    width: 52px;
+                    Text {
+                        y: 2px;
+                        x: parent.width - self.width;
+                        text: touch.has-hover || remove.has-hover ? @tr("Delete") : root.note.time;
+                        color: remove.has-hover ? Theme.ink : Theme.quiet;
+                        font-size: 13px;
+                    }
+                    remove := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.delete(); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component LanguageItem inherits Rectangle {
+    in property <LanguageRow> language;
+    callback clicked;
+    height: 42px;
+    border-radius: 10px;
+    background: touch.has-hover ? Theme.fill : transparent;
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-checked: root.language.is-chosen;
+    accessible-label: root.language.name;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Label {
+            text: root.language.name;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        Text {
+            vertical-alignment: center;
+            color: Theme.quiet;
+            font-size: 14px;
+            text: root.language.download >= 0 ? @tr("Downloading, {}%", root.language.download) : root.language.is-chosen ? "✓" : "";
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component App inherits Window {
+    in property <Phase> phase;
+    in property <image> wave;
+    in property <string> words;
+    in property <string> tentative;
+    in property <string> clock;
+    in property <[NoteRow]> notes;
+    in property <[LanguageRow]> languages;
+    in property <[string]> shortcuts;
+    in property <string> shortcut;
+    in property <Notice> notice;
+    // Per cent, or -1.
+    in property <int> download: -1;
+    in property <bool> has-language;
+    out property <bool> is-dark: Theme.is-dark;
+    out property <length> wave-width: self.width;
+    in-out property <bool> in-settings;
+    // Outlives the field, which goes away while somebody speaks.
+    property <string> query;
+
+    callback toggle;
+    callback discard;
+    callback copy(string);
+    callback delete(string);
+    callback search(string);
+    callback choose-language(string);
+    callback choose-shortcut(string);
+
+    title: "Loquara";
+    icon: @image-url("icons/icon-256.png");
+    preferred-width: 720px;
+    preferred-height: 640px;
+    min-width: 520px;
+    min-height: 440px;
+    background: Theme.page;
+    default-font-family: "Onest";
+
+    // The notes.
+    if root.phase == Phase.idle && !root.in-settings: VerticalLayout {
+        padding-left: Theme.margin - 14px;
+        padding-right: Theme.margin - 14px;
+        padding-top: 20px;
+        padding-bottom: 100px;
+        spacing: 8px;
+        if root.notes.length > 0 || root.query != "": Rectangle {
+            height: 40px;
+            border-radius: 20px;
+            background: Theme.fill;
+            TextInput {
+                x: 18px;
+                width: parent.width - 36px;
+                height: 100%;
+                vertical-alignment: center;
+                text <=> root.query;
+                color: Theme.ink;
+                font-size: 15px;
+                single-line: true;
+                accessible-role: text-input;
+                accessible-label: @tr("Search notes");
+                edited => { root.search(self.text); }
+            }
+            if root.query == "": Text {
+                x: 18px;
+                height: 100%;
+                vertical-alignment: center;
+                text: @tr("Search notes");
+                color: Theme.quiet;
+                font-size: 15px;
+            }
+        }
+        if root.notes.length > 0: ListView {
+            for note in root.notes: NoteItem {
+                note: note;
+                copy => { root.copy(note.at); }
+                delete => { root.delete(note.at); }
+            }
+        }
+        if root.notes.length == 0: VerticalLayout {
+            alignment: center;
+            spacing: 10px;
+            Text {
+                text: root.query != "" ? @tr("Nothing found") : root.download >= 0 ? @tr("Your language is downloading, {}%", root.download) : @tr("Press {} and speak", root.shortcut);
+                color: Theme.ink;
+                font-size: 26px;
+                font-weight: 500;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            if root.query == "": HorizontalLayout {
+                alignment: center;
+                Text {
+                    width: min(460px, root.width - 80px);
+                    text: @tr("Works in any app. Press again and the text appears where you type. Or hold the keys while you speak. Esc discards.");
+                    color: Theme.quiet;
+                    font-size: 15px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+
+    // The words while somebody speaks.
+    if root.phase != Phase.idle: Rectangle {
+        clip: true;
+        y: 40px;
+        x: Theme.margin;
+        width: root.width - 2 * Theme.margin;
+        height: root.height - 320px;
+        Text {
+            y: min(0px, parent.height - self.height);
+            width: 100%;
+            text: root.words + (root.words != "" && root.tentative != "" ? " " : "") + root.tentative;
+            color: Theme.ink;
+            font-size: 28px;
+            font-weight: 500;
+            wrap: word-wrap;
+        }
+    }
+
+    Image {
+        y: root.height - 280px;
+        width: 100%;
+        height: 170px;
+        source: root.wave;
+        visible: root.wave.width > 0;
+    }
+
+    if root.in-settings && root.phase == Phase.idle: VerticalLayout {
+        padding-left: Theme.margin - 14px;
+        padding-right: Theme.margin - 14px;
+        padding-top: 24px;
+        padding-bottom: 100px;
+        spacing: 10px;
+        HorizontalLayout {
+            padding-left: 14px;
+            Text {
+                text: @tr("Shortcut");
+                color: Theme.quiet;
+                font-size: 14px;
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            for keys in root.shortcuts: TextButton {
+                text: keys;
+                is-strong: keys == root.shortcut;
+                clicked => { root.choose-shortcut(keys); }
+            }
+        }
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-top: 10px;
+            Text {
+                text: @tr("Your languages. Loquara notices which of them you speak.");
+                color: Theme.quiet;
+                font-size: 14px;
+                wrap: word-wrap;
+            }
+        }
+        ListView {
+            for language in root.languages: LanguageItem {
+                language: language;
+                clicked => { root.choose-language(language.code); }
+            }
+        }
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            alignment: space-between;
+            Text {
+                text: @tr("Speech never leaves this computer.");
+                color: Theme.quiet;
+                font-size: 13px;
+            }
+            Text {
+                text: "Made with Slint";
+                color: Theme.quiet;
+                font-size: 13px;
+            }
+        }
+    }
+
+    // The bar.
+    Rectangle {
+        y: root.height - 96px;
+        height: 96px;
+        HorizontalLayout {
+            padding-left: Theme.margin - 14px;
+            padding-right: Theme.margin;
+            spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                if root.phase == Phase.idle: TextButton {
+                    text: root.in-settings ? @tr("Notes") : @tr("Settings");
+                    clicked => { root.in-settings = !root.in-settings; }
+                }
+                if root.phase == Phase.listening: TextButton {
+                    text: @tr("Discard");
+                    clicked => { root.discard(); }
+                }
+            }
+            Text {
+                horizontal-stretch: 1;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                color: Theme.quiet;
+                font-size: 14px;
+                wrap: word-wrap;
+                text: root.phase == Phase.listening ? root.clock
+                    : root.phase == Phase.writing ? @tr("Writing")
+                    : root.notice == Notice.copied ? @tr("Copied")
+                    : root.notice == Notice.clipboard ? @tr("The text waits in the clipboard. Press Ctrl+V.")
+                    : root.notice == Notice.shortcut-taken ? @tr("Another app uses {}. Choose other keys in the settings.", root.shortcut)
+                    : root.notice == Notice.no-microphone ? @tr("The microphone does not work. Check it in the system settings.")
+                    : root.notice == Notice.no-speech ? @tr("Nothing was heard.")
+                    : root.notice == Notice.download-failed ? @tr("The language could not be downloaded. Check the connection and choose it again.")
+                    : root.notice == Notice.failed ? @tr("That did not work. Try again.")
+                    : root.download >= 0 ? @tr("Downloading, {}%", root.download)
+                    : !root.has-language ? @tr("Choose a language in the settings.") : "";
+            }
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 60px;
+                    height: 60px;
+                    border-radius: 30px;
+                    background: dictate.pressed ? Theme.ink.with-alpha(80%) : Theme.ink;
+                    accessible-role: button;
+                    accessible-label: root.phase == Phase.listening ? @tr("Done") : @tr("Dictate");
+                    accessible-action-default => { root.toggle(); }
+                    // A microphone, or a square that ends the recording.
+                    if root.phase != Phase.listening: Rectangle {
+                        Rectangle {
+                            y: 17px;
+                            width: 9px;
+                            height: 16px;
+                            border-radius: 4.5px;
+                            background: Theme.page;
+                        }
+                        Rectangle {
+                            y: 24px;
+                            width: 19px;
+                            height: 14px;
+                            clip: true;
+                            Rectangle {
+                                y: -6px;
+                                width: 19px;
+                                height: 19px;
+                                border-radius: 9.5px;
+                                border-width: 2px;
+                                border-color: Theme.page;
+                            }
+                        }
+                        Rectangle {
+                            y: 37px;
+                            width: 2px;
+                            height: 6px;
+                            background: Theme.page;
+                        }
+                    }
+                    if root.phase == Phase.listening: Rectangle {
+                        width: 18px;
+                        height: 18px;
+                        border-radius: 4px;
+                        background: Theme.page;
+                    }
+                    dictate := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.toggle(); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component Tray inherits SystemTrayIcon {
+    callback open;
+    callback toggle;
+    callback quit;
+    in property <bool> is-listening;
+    icon: @image-url("icons/icon-64.png");
+    tooltip: "Loquara";
+    title: "Loquara";
+    clicked => { root.open(); }
+    Menu {
+        MenuItem {
+            title: root.is-listening ? @tr("Done") : @tr("Dictate");
+            activated => { root.toggle(); }
+        }
+        MenuItem {
+            title: @tr("Open Loquara");
+            activated => { root.open(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: @tr("Quit");
+            activated => { root.quit(); }
+        }
+    }
+}

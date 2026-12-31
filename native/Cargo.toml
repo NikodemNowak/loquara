@@ -1,0 +1,50 @@
+[package]
+name = "loquara-native"
+version = "0.1.0"
+description = "Local dictation without a browser inside"
+edition = "2024"
+rust-version = "1.95"
+license = "Apache-2.0"
+build = "build.rs"
+
+[[bin]]
+name = "loquara"
+path = "src/main.rs"
+
+[features]
+# Plays a file instead of opening the microphone; only for tests.
+rehearsal = []
+
+[dependencies]
+arboard = { version = "3", default-features = false }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+cpal = "=0.18.2"
+global-hotkey = "0.8"
+loquara-core = { git = "https://github.com/NikodemNowak/loquara-mobile.git", rev = "c033d221a8a4237c976eb79cf2c3787306dc953c" }
+raw-window-handle = "0.6"
+rubato = "0.16"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+slint = { version = "1.19.1", default-features = false, features = [
+    "std", "compat-1-2", "backend-winit", "renderer-software", "accessibility", "system-tray",
+    "raw-window-handle-06", "unstable-winit-030",
+] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.60", features = [
+    "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_Globalization",
+] }
+
+[build-dependencies]
+slint-build = "1.19.1"
+winresource = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+[workspace]
