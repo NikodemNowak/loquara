@@ -12,8 +12,12 @@ mod system;
 #[cfg(unix)]
 #[path = "unix.rs"]
 mod system;
+mod welcome;
 
 pub use system::{autostarts, float, is_first, language_name, locale, pointer, round, screens, set_autostart, target};
+pub use welcome::{
+    Access, Permission, ask_for, may_type, microphone_access, open_settings, preferred_languages, text_scale,
+};
 
 /// A window that can get text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
