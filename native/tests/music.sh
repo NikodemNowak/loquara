@@ -45,7 +45,7 @@ pulseaudio | pipewire)
     play() { paplay --latency-msec=100 "$work/tones.wav" & }
     record() {
         # 1.5 seconds; it takes a moment until the first sound arrives.
-        timeout 10 parec --device=speakers.monitor --latency-msec=20 --format=s16le --rate=48000 --channels=2 |
+        timeout 10 parec --device=speakers.monitor --latency-msec=20 --format=s16le --rate=48000 --channels=2 2> /dev/null |
             head -c 288000 > "$work/heard.raw"
         ffmpeg -v error -y -f s16le -ar 48000 -ac 2 -i "$work/heard.raw" "$work/heard.wav" < /dev/null
     }
@@ -254,7 +254,7 @@ end
 if [ $system = pulseaudio ] || [ $system = pipewire ]; then
     echo "- leave a call alone"
     cp "$(readlink -f "$(command -v parec)")" "$work/zoom"
-    "$work/zoom" --device=voice.monitor > /dev/null &
+    "$work/zoom" --record --device=voice.monitor > /dev/null &
     call=$!
     sleep 1
     begin "$rehearsal" muffle
