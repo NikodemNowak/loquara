@@ -42,12 +42,12 @@ pulseaudio | pipewire)
     pactl set-default-source voice.monitor
     pactl info
     press() { xdotool key "$1"; }
-    play() { paplay "$work/tones.wav" & }
+    play() { paplay --latency-msec=100 "$work/tones.wav" & }
     output=speakers
-    # Without a latency the first sound may come only after two seconds.
     record() {
-        timeout 1.7 parec --device=$output.monitor --latency-msec=20 --raw --format=s16le --rate=48000 --channels=2 \
-            > "$work/heard.raw" || true
+        # 1.5 seconds. Without a latency both programs may take two seconds for the first sound.
+        timeout 10 parec --device=$output.monitor --latency-msec=20 --format=s16le --rate=48000 --channels=2 |
+            head -c 288000 > "$work/heard.raw"
         ffmpeg -v error -y -f s16le -ar 48000 -ac 2 -i "$work/heard.raw" "$work/heard.wav" < /dev/null
     }
     ;;
