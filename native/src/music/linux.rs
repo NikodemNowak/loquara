@@ -231,6 +231,8 @@ pub struct Muffled {
     /// The room, to be torn down.
     module: Option<u32>,
     room: u32,
+    /// The usual output when it began. Another one may be the usual one in the end.
+    usual: Option<u32>,
     /// What plays there, and where it played before.
     homes: HashMap<u32, u32>,
     dial: Arc<Dial>,
@@ -255,10 +257,10 @@ fn tear_down(module: u32, homes: &HashMap<u32, u32>) {
 }
 
 /// Starts `parec` or `pacat`.
-fn carrier(program: &str, device: &str, latency: u32) -> Option<Child> {
+fn carrier(program: &str, device: Option<&str>, latency: u32) -> Option<Child> {
     Command::new(program)
         .args(["--raw", "--format=float32le", "--rate=48000", "--channels=2"])
-        .arg(format!("--device={device}"))
+        .args(device.map(|device| format!("--device={device}")))
         .arg(format!("--latency-msec={latency}"))
         .arg(format!("--client-name={OURS}-{program}"))
         .stdin(Stdio::piped())
@@ -291,7 +293,7 @@ pub fn muffle(rules: &Rules, volumes: &mut Volumes, stop: &Stop) -> Option<Muffl
     if !playing()?.iter().any(|sound| is_allowed(sound, rules)) {
         return None;
     }
-    let output = pactl(&["get-default-sink"])?.trim().to_owned();
+    let usual = output_number(pactl(&["get-default-sink"])?.trim());
     // The room would outlive this program.
     volumes.write_down();
     let settings = "sink_properties='device.description=Loquara priority.session=0 priority.driver=0'";
@@ -299,8 +301,9 @@ pub fn muffle(rules: &Rules, volumes: &mut Volumes, stop: &Stop) -> Option<Muffl
     let module = module.trim().parse().ok()?;
     let build = || {
         let room = output_number(ROOM)?;
-        let mut recorder = carrier("parec", &format!("{ROOM}.monitor"), 10)?;
-        let Some(mut player) = carrier("pacat", &output, 20) else {
+        let mut recorder = carrier("parec", Some(&format!("{ROOM}.monitor")), 10)?;
+        // Without a device it follows the usual output, as other apps do.
+        let Some(mut player) = carrier("pacat", None, 20) else {
             _ = recorder.kill();
             _ = recorder.wait();
             return None;
@@ -311,7 +314,7 @@ pub fn muffle(rules: &Rules, volumes: &mut Volumes, stop: &Stop) -> Option<Muffl
         let for_carrier = dial.clone();
         let carrier = thread::spawn(move || carry(from, to, &for_carrier));
         let homes = HashMap::new();
-        Some(Muffled { module: Some(module), room, homes, dial, recorder, player, carrier: Some(carrier) })
+        Some(Muffled { module: Some(module), room, usual, homes, dial, recorder, player, carrier: Some(carrier) })
     };
     let Some(mut muffled) = build() else {
         tear_down(module, &HashMap::new());
@@ -351,6 +354,8 @@ impl Muffled {
 
     fn leave(&mut self) {
         if let Some(module) = self.module.take() {
+            // What played on the usual output goes to the one that is usual now.
+            self.homes.retain(|_, home| Some(*home) != self.usual);
             tear_down(module, &self.homes);
         }
     }
