@@ -17,9 +17,10 @@ use x11rb::rust_connection::RustConnection;
 
 pub use super::clipboard::{Saved, restore, save};
 use super::home;
-use crate::platform::{Area, Screen, Target};
+use crate::platform::{Area, Field, Screen, Target};
 
 const CONTROL: u32 = 0xffe3;
+const SHIFT: u32 = 0xffe1;
 /// Room for a panel, in points, where nobody tells what is free.
 const BAR: f32 = 48.0;
 
@@ -41,6 +42,9 @@ pub fn target() -> Option<Target> {
         None
     })
 }
+
+/// A menu of the notification area leaves the keys where they are.
+pub use target as target_behind_menu;
 
 fn numbers(x: &RustConnection, window: u32, name: &[u8], kind: AtomEnum) -> Result<Vec<u32>, Box<dyn Error>> {
     let name = x.intern_atom(false, name)?.reply()?.atom;
@@ -137,7 +141,30 @@ pub fn keys_released() -> bool {
     wait().unwrap_or(false)
 }
 
-pub fn press_paste() -> bool {
+/// The desktop and its panels take no text. X11 knows nothing of the parts of a window.
+pub fn field(target: Target) -> Field {
+    let is_desktop = || -> Result<bool, Box<dyn Error>> {
+        let (x, _) = RustConnection::connect(None)?;
+        let kinds = numbers(&x, target.window as u32, b"_NET_WM_WINDOW_TYPE", AtomEnum::ATOM)?;
+        for name in ["_NET_WM_WINDOW_TYPE_DESKTOP", "_NET_WM_WINDOW_TYPE_DOCK"] {
+            if kinds.contains(&x.intern_atom(false, name.as_bytes())?.reply()?.atom) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    };
+    if is_desktop().unwrap_or(false) { Field::None } else { Field::Text }
+}
+
+/// In a terminal Ctrl+V means something else, so they paste with Shift as well.
+fn is_terminal(x: &RustConnection, window: u32) -> Result<bool, Box<dyn Error>> {
+    let class = x.get_property(false, window, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 64)?.reply()?.value;
+    let class = String::from_utf8_lossy(&class).to_lowercase();
+    let names = ["term", "konsole", "kitty", "alacritty", "tilix", "ghostty", "ptyxis", "kgx", "org.gnome.console"];
+    Ok(names.iter().any(|name| class.contains(name)))
+}
+
+pub fn press_paste(target: Target) -> bool {
     let press = || -> Result<(), Box<dyn Error>> {
         let (x, screen) = RustConnection::connect(None)?;
         let root = x.setup().roots[screen].root;
@@ -147,10 +174,12 @@ pub fn press_paste() -> bool {
             let at = map.keysyms.chunks(map.keysyms_per_keycode.into()).position(|key| key.contains(&symbol));
             at.map(|at| first + at as u8).ok_or("no such key on this keyboard")
         };
-        let (control, v) = (key(CONTROL)?, key('v'.into())?);
-        for (kind, key) in
-            [(KEY_PRESS_EVENT, control), (KEY_PRESS_EVENT, v), (KEY_RELEASE_EVENT, v), (KEY_RELEASE_EVENT, control)]
-        {
+        let mut keys = vec![key(CONTROL)?, key('v'.into())?];
+        if is_terminal(&x, target.window as u32)? {
+            keys.insert(1, key(SHIFT)?);
+        }
+        let presses = keys.iter().map(|key| (KEY_PRESS_EVENT, *key));
+        for (kind, key) in presses.chain(keys.iter().rev().map(|key| (KEY_RELEASE_EVENT, *key))) {
             x.xtest_fake_input(kind, key, 0, root, 0, 0, 0)?.check()?;
         }
         Ok(())

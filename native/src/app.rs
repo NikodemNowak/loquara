@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Datelike, Local};
 use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
+use loquara_core::audio::Advice;
 use loquara_core::catalogue;
 use loquara_core::store as packs;
 use slint::platform::WindowEvent;
@@ -21,7 +22,7 @@ use crate::discard::{Answer, Escape};
 use crate::map::Map;
 use crate::music::Music;
 use crate::place::Place;
-use crate::platform::Screen;
+use crate::platform::{Field, Screen};
 use crate::store::{Note, Settings, Store};
 use crate::wave::Wave;
 use crate::worker::{self, Command, Event};
@@ -82,6 +83,8 @@ struct Main {
     started: Instant,
     /// Where the text goes: the window in front when the dictation was finished.
     target: Option<platform::Target>,
+    /// It ends as soon as the dictation is saved.
+    is_quitting: bool,
     /// A discarded dictation that can still be taken back, with the window in front at that moment.
     discarded: Option<Option<platform::Target>>,
     undo_timer: Timer,
@@ -143,6 +146,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     MAIN.set(Some(main));
     later(Main::begin);
     slint::run_event_loop_until_quit()?;
+    platform::give_back();
     MAIN.take();
     Ok(())
 }
@@ -174,7 +178,7 @@ impl Main {
         overlay.window();
         IS_OVERLAY.set(false);
         let tray = Tray::new()?;
-        let commands = worker::spawn(store.models(), |number, event| later(move |main| main.on_event(number, event)));
+        let commands = worker::spawn(store.clone(), |number, event| later(move |main| main.on_event(number, event)));
         let hotkeys = GlobalHotKeyManager::new()?;
         GlobalHotKeyEvent::set_event_handler(Some(|event: GlobalHotKeyEvent| {
             let now = Instant::now();
@@ -249,6 +253,13 @@ impl Main {
                 }
             });
         });
+        tray.on_paste_last(|| {
+            later(|main| {
+                if let Some(newest) = main.notes.first() {
+                    insert(newest.text.clone(), platform::target_behind_menu(), true);
+                }
+            });
+        });
         tray.on_open_settings(|| {
             later(|main| {
                 main.app.set_in_settings(true);
@@ -256,7 +267,8 @@ impl Main {
             });
         });
         tray.on_set_autostart(|is_on| later(move |main| main.set_autostart(is_on)));
-        tray.on_quit(|| _ = slint::quit_event_loop());
+        // The menu may say so at any moment, also in the middle of a sentence.
+        tray.on_quit(|| later(Main::quit));
 
         let mut languages: Vec<_> = catalogue::languages()
             .into_iter()
@@ -286,6 +298,7 @@ impl Main {
             number: 0,
             started: Instant::now(),
             target: None,
+            is_quitting: false,
             discarded: None,
             undo_timer: Timer::default(),
             held_since: None,
@@ -320,12 +333,28 @@ impl Main {
         }
         self.overlay.set_is_small(self.settings.overlay_is_small);
         self.app.set_music(self.settings.music);
+        match self.store.recover(&mut self.notes) {
+            Ok(false) => {}
+            Ok(true) => self.tell(Notice::Interrupted),
+            Err(reason) => eprintln!("the words of the last time were not saved: {reason}"),
+        }
         self.show_notes();
         self.fetch_missing();
         self.register();
         self.show_autostart();
         if !std::env::args().any(|arg| arg == "--hidden") {
             self.open();
+        }
+    }
+
+    /// Whoever asks twice does not want to wait for the words.
+    fn quit(&mut self) {
+        if self.phase == Phase::Idle || self.is_quitting {
+            _ = slint::quit_event_loop();
+        }
+        self.is_quitting = true;
+        if self.phase == Phase::Listening {
+            self.finish(None);
         }
     }
 
@@ -422,10 +451,8 @@ impl Main {
         if ready.is_empty() {
             return self.open();
         }
-        // Too late for the one before.
-        self.discarded = None;
+        // The one before comes back when this one only began by accident.
         self.undo_timer.stop();
-        self.show_discarded();
         self.number += 1;
         _ = self.commands.send(Command::Start(self.number, ready, self.settings.microphone.clone()));
         self.started = Instant::now();
@@ -435,7 +462,9 @@ impl Main {
         self.overlay.set_words("".into());
         self.overlay.set_notice(Notice::None);
         self.app.set_notice(Notice::None);
+        self.show_silence(false);
         self.set_phase(Phase::Listening);
+        self.show_discarded();
         // It may be another screen than for the one before.
         self.screen = None;
         self.show_overlay();
@@ -443,6 +472,11 @@ impl Main {
     }
 
     fn finish(&mut self, target: Option<platform::Target>) {
+        if target.is_some_and(|target| platform::field(target) == Field::Password) {
+            // Neither there nor among the notes.
+            self.discard(None);
+            return self.tell(Notice::Password);
+        }
         self.target = target;
         self.set_phase(Phase::Writing);
         _ = self.commands.send(Command::Finish(self.number));
@@ -469,6 +503,17 @@ impl Main {
         }
     }
 
+    fn show_silence(&mut self, is_silent: bool) {
+        if is_silent == self.overlay.get_is_silent() {
+            return;
+        }
+        self.app.set_is_silent(is_silent);
+        self.overlay.set_is_silent(is_silent);
+        if self.overlay.window().is_visible() {
+            self.place_overlay();
+        }
+    }
+
     fn discard(&mut self, target: Option<platform::Target>) {
         if self.phase != Phase::Listening {
             return;
@@ -476,21 +521,33 @@ impl Main {
         self.set_phase(Phase::Idle);
         if !discard::can_be_restored(self.started.elapsed()) {
             _ = self.commands.send(Command::Discard(self.number));
-            return;
+        } else {
+            _ = self.commands.send(Command::Hold(self.number));
+            self.discarded = Some(target);
         }
-        _ = self.commands.send(Command::Hold(self.number));
-        self.discarded = Some(target);
-        self.show_discarded();
-        self.show_overlay();
-        self.undo_timer.start(TimerMode::SingleShot, discard::UNDO, || with_main(Main::forget));
+        self.offer_discarded();
+    }
+
+    fn offer_discarded(&mut self) {
+        if self.discarded.is_some() {
+            self.show_discarded();
+            self.show_overlay();
+            self.undo_timer.start(TimerMode::SingleShot, discard::UNDO, || with_main(Main::forget));
+        }
     }
 
     /// Goes on as if the dictation had been finished instead of discarded.
     fn restore(&mut self) {
+        if self.phase != Phase::Idle {
+            return;
+        }
         let Some(target) = self.discarded.take() else { return };
         self.undo_timer.stop();
         self.show_discarded();
-        self.finish(target);
+        self.number += 1;
+        _ = self.commands.send(Command::Restore(self.number));
+        self.target = target;
+        self.set_phase(Phase::Writing);
         if self.overlay.window().is_visible() {
             self.place_overlay();
         }
@@ -499,13 +556,14 @@ impl Main {
 
     fn forget(&mut self) {
         self.discarded = None;
-        _ = self.commands.send(Command::Discard(self.number));
+        self.undo_timer.stop();
+        _ = self.commands.send(Command::Forget);
         self.show_discarded();
         self.hide_overlay();
     }
 
     fn show_discarded(&self) {
-        let can_restore = self.discarded.is_some();
+        let can_restore = self.discarded.is_some() && self.phase == Phase::Idle;
         self.app.set_can_restore(can_restore);
         self.overlay.set_can_restore(can_restore);
         self.tray.set_can_restore(can_restore);
@@ -529,6 +587,7 @@ impl Main {
         self.app.set_phase(phase);
         self.app.set_clock("0:00".into());
         self.overlay.set_clock("0:00".into());
+        self.overlay.set_is_long(false);
         self.overlay.set_is_listening(phase == Phase::Listening);
         self.overlay.set_is_writing(phase == Phase::Writing);
         self.tray.set_is_listening(phase == Phase::Listening);
@@ -543,15 +602,12 @@ impl Main {
             Event::Heard(update) if self.phase == Phase::Listening => {
                 self.level = update.level;
                 for phrase in &update.phrases {
-                    if !self.words.is_empty() {
-                        self.words.push(' ');
-                    }
-                    self.words.push_str(phrase);
+                    self.words = worker::join(&self.words, phrase);
                 }
+                self.show_silence(update.advice == Some(Advice::Silent));
                 self.app.set_words(self.words.as_str().into());
                 self.app.set_tentative(update.tentative.as_str().into());
-                let all = format!("{} {}", self.words, update.tentative);
-                self.overlay.set_words(tail(all.trim(), 90).into());
+                self.overlay.set_words(tail(&worker::join(&self.words, &update.tentative), 90).into());
             }
             // Nobody asked for the text just now, so it does not go into whatever is in front.
             Event::Lost if self.phase == Phase::Listening => self.finish(None),
@@ -559,24 +615,48 @@ impl Main {
             Event::Finished(transcript, seconds) => {
                 self.set_phase(Phase::Idle);
                 if transcript.text.is_empty() {
-                    return self.tell(Notice::NoSpeech);
+                    self.store.draft().remove();
+                    self.offer_discarded();
+                    self.tell(Notice::NoSpeech);
+                } else {
+                    if self.discarded.is_some() {
+                        self.forget();
+                    }
+                    let is_saved = self.save(Note::new(transcript.text.clone(), transcript.language, seconds));
+                    if !self.is_quitting {
+                        insert(transcript.text, self.target.take(), is_saved);
+                    }
                 }
-                insert(transcript.text.clone(), self.target.take());
-                if let Err(reason) = self.store.add(&mut self.notes, transcript.text, transcript.language, seconds) {
-                    eprintln!("the note was not saved: {reason}");
-                }
-                self.show_notes();
             }
-            Event::NoMicrophone(reason) => self.fail(Notice::NoMicrophone, &reason),
-            Event::Failed(reason) => self.fail(Notice::Failed, &reason),
+            Event::NoMicrophone(reason) => {
+                eprintln!("no microphone: {reason}");
+                self.set_phase(Phase::Idle);
+                self.offer_discarded();
+                self.tell(Notice::NoMicrophone);
+                self.open();
+            }
+            Event::Failed(reason, words, seconds) => {
+                eprintln!("dictation failed: {reason}");
+                self.set_phase(Phase::Idle);
+                self.offer_discarded();
+                if words.is_empty() {
+                    self.tell(Notice::Failed);
+                } else if self.save(Note::new(words.clone(), String::new(), seconds)) {
+                    self.tell(Notice::Interrupted);
+                } else {
+                    insert(words, None, false);
+                }
+            }
+        }
+        if self.is_quitting && self.phase == Phase::Idle {
+            self.quit();
         }
     }
 
-    fn fail(&mut self, notice: Notice, reason: &str) {
-        eprintln!("dictation failed: {reason}");
-        self.set_phase(Phase::Idle);
-        self.tell(notice);
-        self.open();
+    fn save(&mut self, note: Note) -> bool {
+        let saved = self.store.add(&mut self.notes, note);
+        self.show_notes();
+        saved.inspect_err(|reason| eprintln!("the note was not saved: {reason}")).is_ok()
     }
 
     // Light
@@ -708,8 +788,15 @@ impl Main {
             if clock != self.overlay.get_clock() {
                 self.app.set_clock(clock.clone());
                 self.overlay.set_clock(clock);
-                // The screen may have gone or changed meanwhile.
-                if self.overlay.window().is_visible() && self.drag.is_none() {
+                self.overlay.set_is_long(seconds >= 60);
+                if self.discarded.is_some() && discard::can_be_restored(self.started.elapsed()) {
+                    self.forget();
+                }
+                if !self.overlay.window().is_visible() {
+                    // It began in the window of Loquara, which may no longer be in front.
+                    self.show_overlay();
+                } else if self.drag.is_none() {
+                    // The screen may have gone or changed meanwhile.
                     self.place_overlay();
                 }
             }
@@ -721,7 +808,7 @@ impl Main {
         };
         let (app, overlay) = (&self.app, &self.overlay);
         if overlay.window().is_visible() {
-            let (width, height) = (self.size.0, overlay.get_wave_height());
+            let (width, height) = (overlay.get_wave_width(), overlay.get_wave_height());
             overlay.set_wave(draw(overlay.window(), width, height, overlay.get_wave_inset(), overlay.get_is_dark()));
         }
         if app.window().is_visible() {
@@ -990,11 +1077,13 @@ impl Main {
         if notice == Notice::ShortcutTaken {
             return self.notice_timer.stop();
         }
-        if matches!(notice, Notice::Clipboard | Notice::NoSpeech) {
+        if !matches!(notice, Notice::Copied | Notice::NoMicrophone | Notice::DownloadFailed) {
             self.overlay.set_notice(notice);
             self.show_overlay();
         }
-        self.notice_timer.start(TimerMode::SingleShot, NOTICE, || with_main(Main::clear_notice));
+        // It tells why the dictation was discarded.
+        let time = if notice == Notice::Password { discard::UNDO } else { NOTICE };
+        self.notice_timer.start(TimerMode::SingleShot, time, || with_main(Main::clear_notice));
     }
 
     fn clear_notice(&mut self) {
@@ -1012,11 +1101,13 @@ fn look_for_microphones() {
     });
 }
 
-/// On a thread, because it waits for the keys and for the other app.
-fn insert(text: String, target: Option<platform::Target>) {
+/// On a thread, because it waits for the keys and for the other app. What is not among the notes stays in the
+/// clipboard.
+fn insert(text: String, target: Option<platform::Target>, is_saved: bool) {
     thread::spawn(move || {
-        let was_inserted = platform::insert(&text, target);
+        let was_inserted = platform::insert(&text, target, !is_saved);
         later(move |main| match was_inserted {
+            Ok(_) if !is_saved => main.tell(Notice::NotSaved),
             Ok(true) => {}
             Ok(false) => main.tell(Notice::Clipboard),
             Err(reason) => {

@@ -20,8 +20,8 @@ mod desktop;
 mod desktop;
 
 pub use desktop::{
-    Saved, float, keep_private, keys_released, language_name, locale, pointer, press_paste, restore, save, screens,
-    target,
+    Saved, field, float, keep_private, keys_released, language_name, locale, pointer, press_paste, restore, save,
+    screens, target, target_behind_menu,
 };
 
 /// False when Loquara already runs; that one is asked to show itself. Otherwise calls `on_asked` whenever

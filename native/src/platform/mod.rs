@@ -13,13 +13,26 @@ mod system;
 #[path = "unix.rs"]
 mod system;
 
-pub use system::{autostarts, float, is_first, language_name, locale, pointer, round, screens, set_autostart, target};
+pub use system::{
+    autostarts, field, float, is_first, language_name, locale, pointer, round, screens, set_autostart, target,
+    target_behind_menu,
+};
 
 /// A window that can get text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Target {
     window: usize,
     process: u32,
+}
+
+/// What the system tells of the place where the keys go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    /// A text, or something the system does not know.
+    Text,
+    Password,
+    /// Nothing there takes a text, or not from Loquara.
+    None,
 }
 
 /// A screen or a part of it. In pixels, on macOS in points, as both systems count
@@ -87,7 +100,9 @@ fn has(text: &str) -> bool {
 
 /// Puts the text into the window, if it is still in front, and gives them their clipboard back. False when the
 /// text only waits in the clipboard.
-pub fn insert(text: &str, target: Option<Target>) -> Result<bool, String> {
+///
+/// With `stays` the text is left there as well.
+pub fn insert(text: &str, target: Option<Target>, stays: bool) -> Result<bool, String> {
     {
         let mut before = before();
         // Unless the text of the dictation before is still there.
@@ -98,13 +113,14 @@ pub fn insert(text: &str, target: Option<Target>) -> Result<bool, String> {
         with_clipboard(|clipboard| system::keep_private(clipboard.set()).text(text))?;
         *before = saved.map(|saved| (text.to_owned(), saved));
     }
-    let reason = if target.is_none() {
-        "nothing had the focus at the start"
+    let field = target.map_or(Field::None, system::field);
+    let reason = if field != Field::Text {
+        "nothing there takes a text"
     } else if !system::keys_released() {
         "keys are still pressed"
     } else if self::target() != target {
         "the focus went elsewhere"
-    } else if !system::press_paste() {
+    } else if !target.is_some_and(system::press_paste) {
         "the system refused the keys"
     } else {
         ""
@@ -113,6 +129,10 @@ pub fn insert(text: &str, target: Option<Target>) -> Result<bool, String> {
         eprintln!("the text waits in the clipboard: {reason}");
         *before() = None;
         return Ok(false);
+    }
+    if stays {
+        *before() = None;
+        return Ok(true);
     }
     sleep(PASTING);
     // The next dictation may be there already.

@@ -1,6 +1,5 @@
 //! Records and recognizes on a thread of its own, so that the windows never wait.
 
-use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
@@ -14,7 +13,10 @@ use crate::audio::Downsampler;
 use crate::audio::Microphone;
 #[cfg(feature = "rehearsal")]
 use crate::rehearsal::Microphone;
+use crate::store::{Draft, Store};
 
+/// For the end of the last word, at most.
+const LAST_WORD: Duration = Duration::from_millis(300);
 /// Loading the model again takes a moment that nobody notices, as it happens while they speak.
 const UNLOAD_AFTER: Duration = Duration::from_secs(120);
 
@@ -22,9 +24,12 @@ pub enum Command {
     /// Every dictation has a number, which also comes with its events.
     Start(u32, Vec<String>, Option<String>),
     Finish(u32),
-    /// Stops listening. `Finish` still gives the text, `Discard` or the next `Start` drops the sound.
-    Hold(u32),
     Discard(u32),
+    /// Stops listening, but keeps the sound until `Restore`, `Forget` or the next `Hold`.
+    Hold(u32),
+    /// Gives the text of the one that is held, which has this number from now on.
+    Restore(u32),
+    Forget,
     /// Sound from the microphone with this number.
     Sound(u32, Vec<f32>),
     Lost(u32, String),
@@ -37,17 +42,75 @@ pub enum Event {
     /// The text and the seconds it took to say.
     Finished(Transcript, u32),
     NoMicrophone(String),
-    Failed(String),
+    /// The reason, what had been said until then and for how many seconds.
+    Failed(String, String, u32),
 }
 
 struct Session {
-    /// None when the dictation is held.
+    /// None when the dictation was held.
     microphone: Option<Microphone>,
     downsampler: Downsampler,
     stream: Stream,
     since: Instant,
     /// How long a held one took.
     seconds: Option<u32>,
+    words: String,
+    /// Those that may still change.
+    tentative: String,
+    draft: Draft,
+    pause: Pause,
+}
+
+/// How long nobody has said anything.
+struct Pause {
+    /// The quietest it got, as a level from 0 to 1. It rises again slowly.
+    floor: f32,
+    samples: usize,
+}
+
+impl Pause {
+    /// So much louder than the quietest is a voice; 8 dB.
+    const VOICE: f32 = 0.16;
+    /// How much the floor rises with every sample; 5 dB in a second.
+    const RISE: f32 = 0.1 / 16_000.0;
+    /// Longer than between the sounds of a word.
+    const ENOUGH: usize = 16_000 / 10;
+
+    fn hear(&mut self, level: f32, samples: usize) {
+        self.floor = level.min(self.floor + Self::RISE * samples as f32);
+        self.samples = if level < self.floor + Self::VOICE { self.samples + samples } else { 0 };
+    }
+
+    fn is_long(&self) -> bool {
+        self.samples >= Self::ENOUGH
+    }
+}
+
+impl Session {
+    fn push(&mut self, samples: &[f32]) -> Result<Update, String> {
+        #[cfg(feature = "rehearsal")]
+        crate::rehearsal::fail(self.since)?;
+        let samples = self.downsampler.push(samples);
+        let update = self.stream.push(&samples)?;
+        self.pause.hear(update.level, samples.len());
+        for phrase in &update.phrases {
+            self.words = join(&self.words, phrase);
+        }
+        self.tentative.clone_from(&update.tentative);
+        Ok(update)
+    }
+
+    fn said(&self) -> String {
+        join(&self.words, &self.tentative)
+    }
+
+    fn seconds(&self) -> u32 {
+        self.seconds.unwrap_or_else(|| self.since.elapsed().as_secs() as u32)
+    }
+}
+
+pub fn join(words: &str, more: &str) -> String {
+    [words, more].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
 struct Worker {
@@ -55,18 +118,22 @@ struct Worker {
     commands: Sender<Command>,
     on_event: Box<dyn Fn(u32, Event) + Send>,
     session: Option<Session>,
+    held: Option<Session>,
+    store: Store,
     /// Of the newest dictation. Whatever belongs to an older one is ignored.
     number: u32,
 }
 
 /// Starts the thread. It ends with the program.
-pub fn spawn(models: PathBuf, on_event: impl Fn(u32, Event) + Send + 'static) -> Sender<Command> {
+pub fn spawn(store: Store, on_event: impl Fn(u32, Event) + Send + 'static) -> Sender<Command> {
     let (commands, queue) = channel();
     let mut worker = Worker {
-        recognizer: Arc::new(Mutex::new(Recognizer::new(models, 0))),
+        recognizer: Arc::new(Mutex::new(Recognizer::new(store.models(), 0))),
         commands: commands.clone(),
         on_event: Box::new(on_event),
         session: None,
+        held: None,
+        store,
         number: 0,
     };
     thread::Builder::new()
@@ -80,7 +147,7 @@ impl Worker {
     fn run(&mut self, queue: &Receiver<Command>) {
         let mut is_loaded = false;
         loop {
-            let command = if is_loaded && self.session.is_none() {
+            let command = if is_loaded && self.session.is_none() && self.held.is_none() {
                 match queue.recv_timeout(UNLOAD_AFTER) {
                     Err(RecvTimeoutError::Timeout) => {
                         self.recognizer.lock().unwrap_or_else(PoisonError::into_inner).unload();
@@ -105,13 +172,20 @@ impl Worker {
                 }
                 Command::Sound(number, samples) if number == self.number => self.push(&samples),
                 Command::Finish(number) if number == self.number => self.finish(queue),
+                Command::Discard(number) if number == self.number => _ = self.stop(),
                 Command::Hold(number) if number == self.number => {
-                    if let Some(session) = &mut self.session {
-                        session.microphone = None;
-                        session.seconds = Some(session.since.elapsed().as_secs() as u32);
-                    }
+                    self.held = self.stop().map(|session| Session {
+                        microphone: None,
+                        seconds: Some(session.seconds()),
+                        ..session
+                    });
                 }
-                Command::Discard(number) if number == self.number => self.session = None,
+                Command::Restore(number) => {
+                    self.number = number;
+                    self.session = self.held.take();
+                    self.finish(queue);
+                }
+                Command::Forget => self.held = None,
                 Command::Lost(number, reason) if number == self.number => {
                     eprintln!("microphone lost: {reason}");
                     self.tell(Event::Lost);
@@ -123,6 +197,13 @@ impl Worker {
                 | Command::Lost(..) => {}
             }
         }
+    }
+
+    /// Whoever discards something does not want to find it on the disk.
+    fn stop(&mut self) -> Option<Session> {
+        let session = self.session.take()?;
+        session.draft.remove();
+        Some(session)
     }
 
     fn tell(&self, event: Event) {
@@ -143,30 +224,54 @@ impl Worker {
         Ok(Session {
             downsampler: Downsampler::new(microphone.rate).map_err(Event::NoMicrophone)?,
             microphone: Some(microphone),
-            stream: Stream::start(self.recognizer.clone(), &languages, &[]).map_err(Event::Failed)?,
+            stream: Stream::start(self.recognizer.clone(), &languages, &[])
+                .map_err(|reason| Event::Failed(reason, String::new(), 0))?,
             since: Instant::now(),
             seconds: None,
+            words: String::new(),
+            tentative: String::new(),
+            draft: self.store.draft(),
+            pause: Pause { floor: 1.0, samples: 0 },
         })
     }
 
     fn push(&mut self, samples: &[f32]) {
         let Some(session) = &mut self.session else { return };
-        let samples = session.downsampler.push(samples);
-        match session.stream.push(&samples) {
-            Ok(update) => self.tell(Event::Heard(update)),
+        match session.push(samples) {
+            Ok(update) => {
+                let (said, seconds) = (session.said(), session.seconds());
+                session.draft.update(said, seconds);
+                self.tell(Event::Heard(update));
+            }
             Err(reason) => {
+                let event = Event::Failed(reason, session.said(), session.seconds());
                 self.session = None;
-                self.tell(Event::Failed(reason));
+                self.tell(event);
             }
         }
     }
 
+    /// Whoever finishes may still be saying the last word. Costs nothing when they are not.
+    fn hear_the_end(&self, session: &mut Session, queue: &Receiver<Command>) -> Result<(), String> {
+        let until = Instant::now() + LAST_WORD;
+        while !session.pause.is_long() {
+            match queue.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                Ok(Command::Sound(number, samples)) if number == self.number => _ = session.push(&samples)?,
+                Ok(Command::Lost(..)) | Err(_) => break,
+                Ok(_) => {}
+            }
+        }
+        Ok(())
+    }
+
     fn finish(&mut self, queue: &Receiver<Command>) {
-        let Some(session) = self.session.take() else {
+        let Some(mut session) = self.session.take() else {
             // It failed while nobody waited for it. Otherwise this comes too late to be noticed.
-            return self.tell(Event::Failed("nothing is left of the dictation".to_owned()));
+            return self.tell(Event::Failed("nothing is left of the dictation".to_owned(), String::new(), 0));
         };
-        let Session { microphone, mut downsampler, mut stream, since, seconds } = session;
+        let heard = if session.microphone.is_some() { self.hear_the_end(&mut session, queue) } else { Ok(()) };
+        let (said, seconds) = (session.said(), session.seconds());
+        let Session { microphone, mut downsampler, mut stream, .. } = session;
         drop(microphone);
         let mut rest = Vec::new();
         for command in queue.try_iter() {
@@ -177,11 +282,10 @@ impl Worker {
             }
         }
         rest.extend(downsampler.finish());
-        let seconds = seconds.unwrap_or_else(|| since.elapsed().as_secs() as u32);
-        let result = stream.push(&rest).and_then(|_| stream.finish());
+        let result = heard.and_then(|()| stream.push(&rest)).and_then(|_| stream.finish());
         self.tell(match result {
             Ok(transcript) => Event::Finished(transcript, seconds),
-            Err(reason) => Event::Failed(reason),
+            Err(reason) => Event::Failed(reason, said, seconds),
         });
     }
 }

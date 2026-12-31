@@ -96,7 +96,7 @@ clipboard > "$work/clipboard"
 check "the desktop leaves the text in the clipboard" [ "$(wc -c < "$work/clipboard")" -gt 20 ]
 check "it says so" is_shown
 picture nowhere
-enter
+kill $zenity
 sleep 4
 
 echo "- a silent microphone"

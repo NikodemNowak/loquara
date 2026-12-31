@@ -234,8 +234,10 @@ try {
     '- paste the last one from the menu'
     Set-Clipboard 'copied before'
     $box.Clear()
+    $form.TopMost = $false
     Send-Tray 0x50 # Paste the last note
     Wait-Events 2500
+    $form.TopMost = $true
     Check ($box.Text.Length -gt 20) 'it arrives' $box.Text
     Check ((Get-Text) -eq 'copied before') 'the clipboard comes back' (Get-Text)
     Press 0x1B; Press 0x1B
@@ -282,7 +284,11 @@ try {
     [void](Show-Control $box)
     icacls $env:LOCALAPPDATA /grant "*S-1-5-32-545:(OI)(CI)F" /T /Q | Out-Null
     icacls $env:LOCALAPPDATA /setintegritylevel "(OI)(CI)M" /T /Q | Out-Null
-    runas /trustlevel:0x20000 "`"$App`" --hidden"
+    # A program from such a file may do less than this one.
+    $lower = "$env:LOCALAPPDATA\loquara.exe"
+    Copy-Item $App $lower
+    icacls $lower /setintegritylevel M | Out-Null
+    $loquara = Start-Process $lower --hidden -PassThru
     Wait-Events 5000
     $form.Activate(); [void]$box.Focus()
     Send-Dictation
@@ -290,7 +296,6 @@ try {
     Check (-not $box.Text) 'Windows keeps the keys away' $box.Text
     Check ((Get-Text).Length -gt 20) 'the text waits in the clipboard' (Get-Text)
     Check (Get-Overlay) 'it says so' 'no overlay'
-    Get-Process loquara -ErrorAction SilentlyContinue | Stop-Process -Force
 } finally {
     if (-not $loquara.HasExited) { $loquara.Kill() }
 }

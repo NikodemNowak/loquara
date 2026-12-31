@@ -301,6 +301,7 @@ export component App inherits Window {
     in property <bool> can-restore;
     // Whether Escape was meant.
     in property <bool> asks;
+    in property <bool> is-silent;
     in property <Music> music;
     in property <bool> is-mac;
     in property <bool> autostart;
@@ -664,7 +665,7 @@ export component App inherits Window {
                 spacing: 14px;
                 Text {
                     vertical-alignment: center;
-                    text: @tr("Discarded");
+                    text: root.notice == Notice.password ? @tr("Nothing is written into a password field.") : @tr("Discarded");
                     color: Theme.quiet;
                     font-size: 14px;
                 }
@@ -685,7 +686,7 @@ export component App inherits Window {
                 font-size: 14px;
                 wrap: word-wrap;
                 text: root.asks ? @tr("Esc again to discard")
-                    : root.phase == Phase.listening ? root.clock
+                    : root.phase == Phase.listening ? (root.is-silent ? @tr("The microphone is silent. Is it muted?") : root.clock)
                     : root.phase == Phase.writing ? @tr("Writing")
                     : root.notice == Notice.copied ? @tr("Copied")
                     : root.notice == Notice.clipboard ? @tr("The text waits in the clipboard. Press {}.", root.paste-keys)
@@ -694,6 +695,9 @@ export component App inherits Window {
                     : root.notice == Notice.no-speech ? @tr("Nothing was heard.")
                     : root.notice == Notice.download-failed ? @tr("The language could not be downloaded. Check the connection and choose it again.")
                     : root.notice == Notice.failed ? @tr("That did not work. Try again.")
+                    : root.notice == Notice.interrupted ? @tr("Interrupted. The words so far are in your notes.")
+                    : root.notice == Notice.not-saved ? @tr("Not saved, the disk may be full. The text is in the clipboard.")
+                    : root.notice == Notice.password ? @tr("Nothing is written into a password field.")
                     : root.download >= 0 ? @tr("Downloading, {}%", root.download)
                     : !root.has-language ? @tr("Choose a language in the settings.") : "";
             }
@@ -759,6 +763,7 @@ export component Tray inherits SystemTrayIcon {
     callback toggle;
     callback discard;
     callback restore;
+    callback paste-last;
     callback copy-last;
     callback set-autostart(bool);
     callback quit;
@@ -784,6 +789,11 @@ export component Tray inherits SystemTrayIcon {
         if root.can-restore: MenuItem {
             title: @tr("Restore the discarded one");
             activated => { root.restore(); }
+        }
+        MenuItem {
+            title: @tr("Paste the last note");
+            enabled: root.has-notes;
+            activated => { root.paste-last(); }
         }
         MenuItem {
             title: @tr("Copy the last note");

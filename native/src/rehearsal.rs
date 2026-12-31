@@ -4,7 +4,13 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{sleep, spawn};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// With `LOQUARA_FAIL` the recognition fails that many seconds after it began.
+pub fn fail(since: Instant) -> Result<(), String> {
+    let after = std::env::var("LOQUARA_FAIL").ok().and_then(|seconds| seconds.parse().ok());
+    if after.is_some_and(|after| since.elapsed().as_secs() >= after) { Err("rehearsed".to_owned()) } else { Ok(()) }
+}
 
 pub struct Microphone {
     is_closed: Arc<AtomicBool>,

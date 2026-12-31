@@ -1,4 +1,5 @@
 use std::ffi::c_void;
+use std::iter::successors;
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
 use std::thread::sleep;
@@ -8,28 +9,39 @@ use arboard::{Set, SetExtWindows};
 use clipboard_win::raw;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::winit_030::winit::window::Window;
-use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GetLastError, HWND, LPARAM, POINT, RECT};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GetLastError, HANDLE, HWND, LPARAM, POINT, RECT,
+};
 use windows_sys::Win32::Globalization::{GetLocaleInfoEx, GetUserDefaultLocaleName, LOCALE_SLOCALIZEDLANGUAGENAME};
-use windows_sys::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DwmSetWindowAttribute};
+use windows_sys::Win32::Graphics::Dwm::{
+    DWMWA_CLOAKED, DWMWA_WINDOW_CORNER_PREFERENCE, DwmGetWindowAttribute, DwmSetWindowAttribute,
+};
 use windows_sys::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTOPRIMARY, MONITORINFOEXW, MonitorFromWindow,
+};
+use windows_sys::Win32::Security::{
+    GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
+    TokenIntegrityLevel,
 };
 use windows_sys::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateEventW, GetCurrentProcessId, INFINITE, SetEvent, WaitForSingleObject,
+    CreateEventW, GetCurrentProcess, GetCurrentProcessId, INFINITE, OpenProcess, OpenProcessToken,
+    PROCESS_QUERY_LIMITED_INFORMATION, SetEvent, WaitForSingleObject,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_KEYBOARD, KEYEVENTF_KEYUP, SendInput, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN,
     VK_SHIFT, VK_V,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, SetWindowLongPtrW,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    ES_PASSWORD, GUITHREADINFO, GW_HWNDNEXT, GWL_EXSTYLE, GWL_STYLE, GetCursorPos, GetForegroundWindow,
+    GetGUIThreadInfo, GetParent, GetTopWindow, GetWindow, GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic,
+    IsWindowVisible, RealGetWindowClassW, SetForegroundWindow, SetWindowLongPtrW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST,
 };
 
-use super::{Area, PATIENCE, Screen, Target};
+use super::{Area, Field, PATIENCE, Screen, Target};
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_NAME: &str = if cfg!(feature = "rehearsal") { "io.loquara.rehearsal" } else { "io.loquara.native" };
@@ -191,18 +203,17 @@ const PICTURES: [u32; 2] = [8, 17];
 /// CF_UNICODETEXT, CF_TEXT and CF_OEMTEXT.
 const TEXTS: [u32; 3] = [13, 1, 7];
 
+/// Pointers into the program that copied, and what `restore` adds itself.
+const NOT_KEPT: [&str; 4] =
+    ["DataObject", "Ole Private Data", "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard"];
+
 /// Whether the content is a piece of memory. The rest are drawings, for which there is a picture as well, and
 /// what belongs to the program that copied.
 fn is_memory(kind: u32) -> bool {
     match kind {
         // Bitmaps, metafiles, palettes, what the owner draws, and everything private.
         2 | 3 | 9 | 14 | 0x80..=0x3ff => false,
-        0xc000.. => raw::format_name_big(kind).is_none_or(|name| !{
-            !matches!(
-                &*name,
-                "DataObject" | "Ole Private Data" | "CanIncludeInClipboardHistory" | "CanUploadToCloudClipboard"
-            )
-        }),
+        0xc000.. => raw::format_name_big(kind).is_none_or(|name| !NOT_KEPT.contains(&&*name)),
         _ => true,
     }
 }
@@ -238,6 +249,26 @@ pub fn target() -> Option<Target> {
     }
 }
 
+/// The menu in the notification area took the keys from the window somebody writes in. This gives them back.
+pub fn target_behind_menu() -> Option<Target> {
+    let is_open = |window: HWND| unsafe {
+        let mut cloaked = 0u32;
+        let size = size_of_val(&cloaked) as u32;
+        DwmGetWindowAttribute(window, DWMWA_CLOAKED as u32, (&raw mut cloaked).cast(), size);
+        IsWindowVisible(window) != 0 && IsIconic(window) == 0 && cloaked == 0
+    };
+    let style = |window| unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } as u32;
+    let next = |window: &HWND| Some(unsafe { GetWindow(*window, GW_HWNDNEXT) }).filter(|next| !next.is_null());
+    // From the front to the back.
+    let windows: Vec<HWND> = successors(Some(unsafe { GetTopWindow(null_mut()) }), next)
+        .filter(|window| is_open(*window) && style(*window) & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) == 0)
+        .collect();
+    // Those that are always in front say nothing about where somebody writes.
+    let window = windows.iter().find(|window| style(**window) & WS_EX_TOPMOST == 0).or(windows.first())?;
+    unsafe { SetForegroundWindow(*window) };
+    target()
+}
+
 /// Waits until the keys of the shortcut are up, or Ctrl+V would become something else.
 pub fn keys_released() -> bool {
     let start = Instant::now();
@@ -251,7 +282,63 @@ pub fn keys_released() -> bool {
     true
 }
 
-pub fn press_paste() -> bool {
+/// How much a program may do; Windows keeps the keys of the others away from those that may do more. None when
+/// that is a secret.
+fn integrity(process: HANDLE) -> Option<u32> {
+    unsafe {
+        let mut token = null_mut();
+        if OpenProcessToken(process, TOKEN_QUERY, &mut token) == 0 {
+            return None;
+        }
+        // A label and the identifier it points to.
+        let mut label = [0u64; 16];
+        let mut length = 0;
+        let size = size_of_val(&label) as u32;
+        let is_known =
+            GetTokenInformation(token, TokenIntegrityLevel, label.as_mut_ptr().cast(), size, &mut length) != 0;
+        CloseHandle(token);
+        let identifier = (*label.as_ptr().cast::<TOKEN_MANDATORY_LABEL>()).Label.Sid;
+        is_known.then(|| *GetSidSubAuthority(identifier, u32::from(*GetSidSubAuthorityCount(identifier)) - 1))
+    }
+}
+
+/// What the usual controls of Windows tell of themselves. Browsers and many others draw their own.
+pub fn field(target: Target) -> Field {
+    let class = |window: HWND| {
+        let mut name = [0; 64];
+        let length = unsafe { RealGetWindowClassW(window, name.as_mut_ptr(), name.len() as u32) };
+        String::from_utf16_lossy(&name[..length as usize]).to_lowercase()
+    };
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, target.process);
+        if !process.is_null() {
+            let theirs = integrity(process);
+            CloseHandle(process);
+            if theirs.is_none_or(|theirs| integrity(GetCurrentProcess()).is_some_and(|ours| theirs > ours)) {
+                return Field::None;
+            }
+        }
+        let mut thread: GUITHREADINFO = zeroed();
+        thread.cbSize = size_of::<GUITHREADINFO>() as u32;
+        let window = target.window as HWND;
+        if GetGUIThreadInfo(GetWindowThreadProcessId(window, null_mut()), &mut thread) == 0 {
+            return Field::Text;
+        }
+        let name = class(thread.hwndFocus);
+        let is_password = || GetWindowLongPtrW(thread.hwndFocus, GWL_STYLE) & ES_PASSWORD as isize != 0;
+        match &*name {
+            "edit" if is_password() => Field::Password,
+            _ if name.starts_with("richedit") && is_password() => Field::Password,
+            "button" | "listbox" | "syslistview32" | "systreeview32" => Field::None,
+            // The desktop, the files in a folder and the taskbar.
+            _ if class(GetParent(thread.hwndFocus)) == "shelldll_defview" => Field::None,
+            _ if matches!(&*class(window), "progman" | "workerw" | "shell_traywnd") => Field::None,
+            _ => Field::Text,
+        }
+    }
+}
+
+pub fn press_paste(_: Target) -> bool {
     let key = |key, flags| {
         let mut input: INPUT = unsafe { zeroed() };
         input.r#type = INPUT_KEYBOARD;
@@ -277,4 +364,20 @@ pub fn language_name(tag: &str) -> Option<String> {
     let length =
         unsafe { GetLocaleInfoEx(tag.as_ptr(), LOCALE_SLOCALIZEDLANGUAGENAME, name.as_mut_ptr(), name.len() as i32) };
     (length > 1).then(|| String::from_utf16_lossy(&name[..length as usize - 1]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_what_can_be_copied() {
+        let named = |name| raw::register_format(name).unwrap().get();
+        for kind in [1, 8, 13, 15, 17, named("HTML Format"), named("Rich Text Format"), named("PNG")] {
+            assert!(is_memory(kind), "{kind}");
+        }
+        for kind in [2, 9, 14, 0x82, 0x201, 0x301, named("DataObject"), named("CanUploadToCloudClipboard")] {
+            assert!(!is_memory(kind), "{kind}");
+        }
+    }
 }

@@ -1,9 +1,9 @@
 //! Settings and notes, as plain files that anybody can read.
 
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
@@ -50,8 +50,46 @@ pub struct Note {
     pub seconds: u32,
 }
 
+impl Note {
+    pub fn new(text: String, language: String, seconds: u32) -> Self {
+        let at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs());
+        Self { at, text, language, seconds }
+    }
+}
+
+#[derive(Clone)]
 pub struct Store {
     folder: PathBuf,
+}
+
+/// The words so far, on the disk in case the program or the computer stops before there is a note.
+pub struct Draft {
+    file: PathBuf,
+    saved: Instant,
+    text: String,
+}
+
+impl Draft {
+    /// So much may be lost.
+    const EVERY: Duration = Duration::from_secs(3);
+
+    /// Call it as often as you like.
+    pub fn update(&mut self, text: String, seconds: u32) {
+        if self.saved.elapsed() < Self::EVERY || text == self.text {
+            return;
+        }
+        self.saved = Instant::now();
+        let note = Note::new(text.clone(), String::new(), seconds);
+        let written = serde_json::to_vec(&note).map_err(io::Error::from).and_then(|note| replace(&self.file, &note));
+        match written {
+            Ok(()) => self.text = text,
+            Err(reason) => eprintln!("the words so far were not saved: {reason}"),
+        }
+    }
+
+    pub fn remove(&self) {
+        _ = fs::remove_file(&self.file);
+    }
 }
 
 impl Store {
@@ -106,15 +144,30 @@ impl Store {
         notes
     }
 
-    /// `notes` are those already there, newest first.
-    pub fn add(&self, notes: &mut Vec<Note>, text: String, language: String, seconds: u32) -> io::Result<()> {
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs());
-        let at = notes.first().map_or(now, |newest| now.max(newest.at + 1));
-        let note = Note { at, text, language, seconds };
+    /// `notes` are those already there, newest first. The new one is among them also when it was not saved.
+    pub fn add(&self, notes: &mut Vec<Note>, mut note: Note) -> io::Result<()> {
+        note.at = notes.first().map_or(note.at, |newest| note.at.max(newest.at + 1));
         let mut line = serde_json::to_vec(&note)?;
         line.push(b'\n');
         notes.insert(0, note);
-        private().append(true).open(self.notes_file())?.write_all(&line)
+        let mut file = private().write(true).open(self.notes_file())?;
+        let end = file.seek(SeekFrom::End(0))?;
+        // Half a line would spoil the next one as well.
+        file.write_all(&line).inspect_err(|_| _ = file.set_len(end))?;
+        self.draft().remove();
+        Ok(())
+    }
+
+    /// Of the dictation that begins.
+    pub fn draft(&self) -> Draft {
+        Draft { file: self.folder.join("draft.json"), saved: Instant::now(), text: String::new() }
+    }
+
+    /// Makes a note of the words that were left when the program ended in the middle of a dictation.
+    pub fn recover(&self, notes: &mut Vec<Note>) -> io::Result<bool> {
+        let Ok(file) = fs::read(self.draft().file) else { return Ok(false) };
+        let Ok(note) = serde_json::from_slice(&file) else { return Ok(false) };
+        self.add(notes, note).map(|()| true)
     }
 
     pub fn delete(&self, notes: &mut Vec<Note>, at: u64) -> io::Result<()> {
@@ -165,7 +218,7 @@ mod tests {
         let store = store("notes");
         let mut notes = store.notes();
         for text in ["one", "two\nlines", "three"] {
-            store.add(&mut notes, text.to_owned(), "en".to_owned(), 2).unwrap();
+            store.add(&mut notes, Note::new(text.to_owned(), "en".to_owned(), 2)).unwrap();
         }
         assert_eq!(store.notes(), notes);
         assert_eq!(notes[0].text, "three");
@@ -173,6 +226,38 @@ mod tests {
         store.delete(&mut notes, second).unwrap();
         let left: Vec<String> = store.notes().into_iter().map(|note| note.text).collect();
         assert_eq!(left, ["three", "one"]);
+    }
+
+    #[test]
+    fn words_of_a_dictation_that_never_ended_become_a_note() {
+        let store = store("draft");
+        let mut notes = store.notes();
+        assert!(!store.recover(&mut notes).unwrap());
+        let mut draft = store.draft();
+        draft.update("too early".to_owned(), 1);
+        for text in ["one", "one two"] {
+            draft.saved -= Draft::EVERY;
+            draft.update(text.to_owned(), 4);
+        }
+        assert!(store.recover(&mut notes).unwrap());
+        assert_eq!((&*notes[0].text, notes[0].seconds), ("one two", 4));
+        assert_eq!(store.notes(), notes);
+        assert!(!store.recover(&mut notes).unwrap(), "only once");
+        draft.saved -= Draft::EVERY;
+        draft.update("discarded".to_owned(), 8);
+        draft.remove();
+        assert!(!store.recover(&mut notes).unwrap());
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_full_disk_is_told() {
+        let store = store("full");
+        std::os::unix::fs::symlink("/dev/full", store.notes_file()).unwrap();
+        let mut notes = Vec::new();
+        let error = store.add(&mut notes, Note::new("one".to_owned(), String::new(), 1)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::StorageFull);
+        assert_eq!(notes[0].text, "one");
     }
 
     #[test]
