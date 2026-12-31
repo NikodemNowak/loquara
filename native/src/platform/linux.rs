@@ -30,7 +30,7 @@ pub fn keep_private(set: Set<'_>) -> Set<'_> {
 pub fn target() -> Option<Target> {
     let find = || -> Result<Option<Target>, Box<dyn Error>> {
         let (x, screen) = RustConnection::connect(None)?;
-        let Some(window) = in_front(&x, x.setup().roots[screen].root)? else { return Ok(None) };
+        let Some(window) = in_front(&x, root(&x, screen)?)? else { return Ok(None) };
         let process = numbers(&x, window, b"_NET_WM_PID", AtomEnum::CARDINAL)?.first().copied().unwrap_or(0);
         Ok((process != std::process::id()).then_some(Target { window: window as usize, process }))
     };
@@ -38,6 +38,10 @@ pub fn target() -> Option<Target> {
         eprintln!("the window in front is not known: {reason}");
         None
     })
+}
+
+fn root(x: &RustConnection, screen: usize) -> Result<u32, &'static str> {
+    x.setup().roots.get(screen).map(|screen| screen.root).ok_or("no such screen")
 }
 
 fn numbers(x: &RustConnection, window: u32, name: &[u8], kind: AtomEnum) -> Result<Vec<u32>, Box<dyn Error>> {
@@ -62,7 +66,7 @@ pub fn screens(window: Option<&Window>) -> Vec<Screen> {
     // What the bars leave free of all screens together, and the middle of the window in front.
     let ask = || -> Result<_, Box<dyn Error>> {
         let (x, screen) = RustConnection::connect(None)?;
-        let root = x.setup().roots[screen].root;
+        let root = root(&x, screen)?;
         let desktop = numbers(&x, root, b"_NET_CURRENT_DESKTOP", AtomEnum::CARDINAL)?.first().copied().unwrap_or(0);
         let free = numbers(&x, root, b"_NET_WORKAREA", AtomEnum::CARDINAL)?;
         let free = free.as_chunks().0.get(desktop as usize).map(|free| free.map(|part| part as i32));
@@ -85,7 +89,9 @@ pub fn screens(window: Option<&Window>) -> Vec<Screen> {
         Area { left: at.x, top: at.y, right: at.x + size.width as i32, bottom: at.y + size.height as i32, scale }
     });
     let whole: Vec<Area> = whole.collect();
-    let front = middle.and_then(|middle| (0..whole.len()).min_by_key(|&index| whole[index].distance(middle)));
+    let nearest =
+        |middle| whole.iter().enumerate().min_by_key(|(_, area)| area.distance(middle)).map(|(index, _)| index);
+    let front = middle.and_then(nearest);
     let screens = monitors.iter().zip(&whole).enumerate().map(|(index, (monitor, whole))| {
         let mut area = *whole;
         if let Some([left, top, width, height]) = free {
@@ -109,7 +115,7 @@ pub fn screens(window: Option<&Window>) -> Vec<Screen> {
 /// Where the pointer is among all screens.
 pub fn pointer() -> Option<(i32, i32)> {
     let (x, screen) = RustConnection::connect(None).ok()?;
-    let at = x.query_pointer(x.setup().roots[screen].root).ok()?.reply().ok()?;
+    let at = x.query_pointer(root(&x, screen).ok()?).ok()?.reply().ok()?;
     Some((at.root_x.into(), at.root_y.into()))
 }
 
@@ -135,7 +141,7 @@ pub fn keys_released() -> bool {
 pub fn press_paste() -> bool {
     let press = || -> Result<(), Box<dyn Error>> {
         let (x, screen) = RustConnection::connect(None)?;
-        let root = x.setup().roots[screen].root;
+        let root = root(&x, screen)?;
         let (first, last) = (x.setup().min_keycode, x.setup().max_keycode);
         let map = x.get_keyboard_mapping(first, last - first + 1)?.reply()?;
         let key = |symbol: u32| {
