@@ -20,5 +20,9 @@
     <true/>
     <key>NSMicrophoneUsageDescription</key>
     <string>Loquara turns your speech into text on this computer.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>Loquara muffles the music and videos of other apps while you dictate. Their sound is changed on this computer and never kept.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Loquara pauses Spotify and Music while you dictate, and lets them play on afterwards.</string>
 </dict>
 </plist>

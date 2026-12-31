@@ -17,6 +17,7 @@ use slint::winit_030::winit::window::{WindowAttributes, WindowLevel};
 use slint::winit_030::{WinitWindowAccessor, winit};
 use slint::{CloseRequestResponse, ComponentHandle, Image, LogicalSize, ModelRc, Timer, TimerMode, VecModel};
 
+use crate::music::Music;
 use crate::place::Place;
 use crate::platform::Screen;
 use crate::store::{Note, Settings, Store};
@@ -60,6 +61,8 @@ struct Main {
     query: String,
     commands: Sender<Command>,
     hotkeys: GlobalHotKeyManager,
+    /// Of other apps.
+    music: Music,
     shortcut: Option<HotKey>,
     /// Belongs to Loquara only while somebody speaks.
     escape: HotKey,
@@ -186,6 +189,14 @@ impl Main {
         app.on_choose_shortcut(|keys| later(move |main| main.choose_shortcut(&keys)));
         app.on_choose_microphone(|id| later(move |main| main.choose_microphone(&id)));
         app.on_look_for_microphones(look_for_microphones);
+        app.on_choose_music(|music| {
+            later(move |main| {
+                main.settings.music = music;
+                main.save_settings();
+                main.app.set_music(music);
+            });
+        });
+        app.set_is_mac(cfg!(target_os = "macos"));
         app.on_set_autostart(|is_on| later(move |main| main.set_autostart(is_on)));
         app.set_version(env!("CARGO_PKG_VERSION").into());
         app.window().on_close_requested(|| CloseRequestResponse::HideWindow);
@@ -242,6 +253,7 @@ impl Main {
             tray,
             settings: store.settings(),
             notes: store.notes(),
+            music: Music::new(store.folder()),
             store,
             query: String::new(),
             commands,
@@ -283,6 +295,7 @@ impl Main {
             self.save_settings();
         }
         self.overlay.set_is_small(self.settings.overlay_is_small);
+        self.app.set_music(self.settings.music);
         self.show_notes();
         self.fetch_missing();
         self.register();
@@ -437,6 +450,7 @@ impl Main {
             } else {
                 self.hotkeys.unregister(self.escape)
             };
+            if phase == Phase::Listening { self.music.begin(self.settings.music) } else { self.music.end() }
         }
         self.phase = phase;
         self.level = 0.0;

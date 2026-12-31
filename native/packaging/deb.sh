@@ -18,6 +18,7 @@ Homepage: https://github.com/NikodemNowak/loquara
 Section: utils
 Priority: optional
 Depends: libc6 (>= 2.39), libasound2t64 | libasound2, libfontconfig1, libxkbcommon0, libxkbcommon-x11-0
+Recommends: pulseaudio-utils, dbus-bin
 Description: Private dictation on your own computer
  Press a shortcut anywhere, speak, and the text lands where you type.
  Speech is recognized on the computer; nothing is sent anywhere.
