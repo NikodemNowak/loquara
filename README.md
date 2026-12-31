@@ -46,11 +46,12 @@ There is no browser inside. The interface is [Slint](https://slint.dev), the res
 
 ```bash
 cd native
-cargo test
 cargo run --release
 ```
 
 Rust 1.95 or newer. On Linux also `libasound2-dev libxkbcommon-dev libxkbcommon-x11-0 libfontconfig1-dev`.
+
+`native/check.sh` runs the checks of a pull request.
 
 The recognition core is shared with the phones and lives in [loquara-mobile](https://github.com/NikodemNowak/loquara-mobile).
 

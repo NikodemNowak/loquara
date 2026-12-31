@@ -2,7 +2,8 @@
 # Dictates a recording into another program under X11: tests/linux.sh <rehearsal build> <wav>
 # With a second output, DUMMY1, it tries two screens as well.
 set -eu
-export LOQUARA_SOUND=$2 LANG=pl_PL.UTF-8 XDG_DATA_HOME=$(mktemp -d) WINIT_X11_SCALE_FACTOR=1
+XDG_DATA_HOME=$(mktemp -d)
+export XDG_DATA_HOME LOQUARA_SOUND=$2 LANG=pl_PL.UTF-8 WINIT_X11_SCALE_FACTOR=1
 loquara=$1
 notes=$XDG_DATA_HOME/io.loquara.native/notes.jsonl
 settings=$XDG_DATA_HOME/io.loquara.native/settings.json
