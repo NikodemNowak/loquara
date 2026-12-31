@@ -10,6 +10,12 @@ public static class Hands {
     [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr window, int id);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string type, string title);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect area);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+    public struct Rect { public int Left, Top, Right, Bottom; }
 }
 '@
 function Press([byte[]]$keys) {
@@ -18,6 +24,21 @@ function Press([byte[]]$keys) {
         Start-Sleep -Milliseconds 60
     }
 }
+# Windows brings a program to the front when somebody starts it, but not when a test does.
+function Show-Loquara {
+    $window = (Get-Process loquara | Where-Object MainWindowHandle -ne 0 | Select-Object -Last 1).MainWindowHandle
+    $front = [Hands]::GetForegroundWindow()
+    if ($front -eq $window) { return 'was there' }
+    [void][Hands]::ShowWindow($front, 6)
+    Start-Sleep -Milliseconds 500
+    $area = New-Object Hands+Rect
+    [void][Hands]::GetWindowRect($window, [ref]$area)
+    [void][Hands]::SetCursorPos($area.Left + 300, $area.Top + 16)
+    foreach ($flags in 2, 4) { [Hands]::mouse_event($flags, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60 }
+    [void][Hands]::SetCursorPos(5, 5)
+    Start-Sleep -Milliseconds 300
+    [Hands]::GetForegroundWindow() -eq $window
+}
 while ($line = [Console]::In.ReadLine()) {
     $command, $value = $line -split ' ', 2
     $answer = 'done'
@@ -25,6 +46,7 @@ while ($line = [Console]::In.ReadLine()) {
         'return' { Press 0x0D }
         'shift-tab' { Press 0x10, 0x09 }
         'shortcut' { Press 0x11, 0x20 }
+        'front' { $answer = Show-Loquara }
         'take' { $answer = [Hands]::RegisterHotKey([IntPtr]::Zero, 1, 2, 0x20) }
         'give' { $answer = [Hands]::UnregisterHotKey([IntPtr]::Zero, 1) }
         'overlay' {

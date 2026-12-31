@@ -60,8 +60,17 @@ if (system === "windows") {
   };
 }
 let pictures = 0;
+let window;
 async function picture(language, name) {
   await sleep(700);
+  if (system === "macos") {
+    // Without the menu bar and its clock. No two steps look alike.
+    const file = path.join(work, "window.bmp");
+    execFileSync("screencapture", ["-x", "-t", "bmp", "-R", "150,60,700,540", file]);
+    const now = createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+    assert(now !== window, `nothing was painted for ${name}`);
+    window = now;
+  }
   const number = String(++pictures).padStart(2, "0");
   await hands("picture", path.resolve(`${system}-welcome-${language}-${number}-${name}.png`));
 }
@@ -104,7 +113,8 @@ class Person {
     this.data = path.join(base, "io.loquara.native");
     this.access = path.join(work, `${name}.access`);
     fs.mkdirSync(home, { recursive: true });
-    fs.writeFileSync(this.access, "");
+    // Only macOS asks for both. Windows has a switch for the microphone, and Linux has nothing.
+    this.allow({ windows: "no-microphone typing", macos: "", linux: "microphone typing" }[system]);
     this.environment = {
       ...process.env,
       LOQUARA_SOUND: path.join(sounds, `speech-${language}.wav`),
@@ -132,6 +142,7 @@ class Person {
       this.log += text;
       process.stdout.write(text);
     });
+    this.isInFront = system !== "windows";
     this.gone = new Promise((gone) => this.app.on("exit", gone));
   }
   async kill() {
@@ -164,6 +175,12 @@ class Person {
     }, seconds).catch((reason) => {
       throw new Error(`${reason.message}; now ${JSON.stringify(this.shown)}`);
     });
+    if (!this.isInFront) {
+      await sleep(500);
+      const answer = await hands("front");
+      assert(answer !== "False", "the window does not come to the front");
+      this.isInFront = true;
+    }
   }
   allow(words) {
     fs.writeFileSync(this.access, words);
@@ -202,9 +219,10 @@ async function wholeWay(language) {
   await picture(language, "languages");
   assert(asked.length === 0, "something was downloaded before anybody said yes");
   await hands("return");
-  await person.sees({ step: "Microphone", hearing: "Unasked", fetching: "Offline" });
+  await person.sees({ step: "Microphone", fetching: "Offline" });
   assert(person.settings.languages.join() === language, `languages: ${person.settings.languages}`);
-  await picture(language, "microphone-unasked-offline");
+  if (system === "macos") await person.sees({ hearing: "Unasked" });
+  if (system !== "linux") await picture(language, `microphone-${person.shown.hearing.toLowerCase()}-offline`);
 
   console.log("- the connection comes back and breaks half way");
   mood = 9_000_000;
@@ -212,19 +230,27 @@ async function wholeWay(language) {
   await person.sees({ fetching: "Offline" });
   mood = "down";
 
-  console.log("- the microphone is refused, then allowed");
-  person.allow("no-microphone");
-  await person.sees({ hearing: "Refused" });
-  await picture(language, "microphone-refused");
-  person.allow("microphone");
+  if (system !== "linux") {
+    console.log("- the microphone is refused, then allowed");
+    person.allow("no-microphone");
+    await person.sees({ hearing: "Refused" });
+    await picture(language, "microphone-refused");
+    // Somebody is in the system settings now.
+    if (system === "macos") execFileSync("open", ["-a", "TextEdit"]);
+    if (system === "macos") await sleep(3000);
+    person.allow(system === "macos" ? "microphone" : "microphone typing");
+  }
   await person.sees({ hearing: "Heard" });
   await picture(language, "microphone-heard");
-  await hands("return");
-  await person.sees({ step: "Typing", typing: "asks" });
-  await picture(language, "typing");
-  person.allow("microphone typing");
-  await person.sees({ typing: "types" });
-  await picture(language, "typing-given");
+  if (system === "macos") {
+    execFileSync("killall", ["TextEdit"]);
+    await hands("return");
+    await person.sees({ step: "Typing", typing: "asks" });
+    await picture(language, "typing");
+    person.allow("microphone typing");
+    await person.sees({ typing: "types" });
+    await picture(language, "typing-given");
+  }
   await hands("return");
   await person.sees({ step: "Shortcut", keys: "Untried" });
   await picture(language, "shortcut");
