@@ -117,11 +117,11 @@ impl Store {
         line.push(b'\n');
         notes.insert(0, note);
         let mut file = private().read(true).append(true).open(self.notes_file())?;
-        let mut last = [b'\n'];
+        let mut last = *b"\n";
         if file.seek(SeekFrom::End(-1)).is_ok() {
             file.read_exact(&mut last)?;
         }
-        if last != [b'\n'] {
+        if last != *b"\n" {
             // Somebody was interrupted while writing.
             line.insert(0, b'\n');
         }
