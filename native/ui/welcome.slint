@@ -667,7 +667,8 @@ export component WelcomeWindow inherits Window {
         }
         told := Line {
             x: 0;
-            y: 12px;
+            // On one line with the button.
+            y: repeat.visible ? repeat.y + max(0px, (repeat.height - self.preferred-height) / 2) : 12px;
             width: parent.width - (repeat.visible ? repeat.width + 12px : 0px);
             size: 13px;
             text: root.trouble == "" ? root.progress : root.trouble;
