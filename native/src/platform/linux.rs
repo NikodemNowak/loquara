@@ -22,21 +22,31 @@ pub fn keep_private(set: Set<'_>) -> Set<'_> {
     set.exclude_from_history()
 }
 
-/// The window with the focus, unless it is one of ours.
+/// The window in front, unless it is one of ours.
 pub fn target() -> Option<Target> {
     let find = || -> Result<Option<Target>, Box<dyn Error>> {
-        let (x, _) = RustConnection::connect(None)?;
-        let window = x.get_input_focus()?.reply()?.focus;
+        let (x, screen) = RustConnection::connect(None)?;
+        let number = |window, name: &[u8], kind| -> Result<u32, Box<dyn Error>> {
+            let name = x.intern_atom(false, name)?.reply()?.atom;
+            let property = x.get_property(false, window, name, kind, 0, 1)?.reply()?;
+            Ok(property.value32().and_then(|mut values| values.next()).unwrap_or(0))
+        };
+        // While a grabbed key is down the focus may belong to nobody, so the window manager is asked first.
+        let mut window = number(x.setup().roots[screen].root, b"_NET_ACTIVE_WINDOW", AtomEnum::WINDOW)?;
+        if window == 0 {
+            window = x.get_input_focus()?.reply()?.focus;
+        }
         // Nothing, or whatever is under the pointer.
         if window <= 1 {
             return Ok(None);
         }
-        let name = x.intern_atom(false, b"_NET_WM_PID")?.reply()?.atom;
-        let owner = x.get_property(false, window, name, AtomEnum::CARDINAL, 0, 1)?.reply()?;
-        let process = owner.value32().and_then(|mut values| values.next()).unwrap_or(0);
+        let process = number(window, b"_NET_WM_PID", AtomEnum::CARDINAL)?;
         Ok((process != std::process::id()).then_some(Target { window: window as usize, process }))
     };
-    find().ok().flatten()
+    find().unwrap_or_else(|reason| {
+        eprintln!("the window in front is not known: {reason}");
+        None
+    })
 }
 
 /// Waits until the keys of the shortcut are up, or Ctrl+V would become something else.

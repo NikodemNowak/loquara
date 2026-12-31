@@ -17,6 +17,7 @@ echo "focus: $(xdotool getwindowfocus getwindowname)"
 xdotool key ctrl+space
 sleep 9
 import -window root linux-overlay.png
+echo "focus: $(xdotool getwindowfocus getwindowname), active: $(xdotool getactivewindow getwindowname)"
 xdotool key ctrl+space
 sleep 3
 import -window root linux-inserted.png
