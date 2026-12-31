@@ -2617,8 +2617,10 @@ name = "loquara-native"
 version = "0.15.0"
 dependencies = [
  "arboard",
+ "block2 0.6.2",
  "chrono",
  "cpal",
+ "flate2",
  "global-hotkey",
  "loquara-core",
  "objc2 0.6.5",
@@ -2632,8 +2634,10 @@ dependencies = [
  "rubato",
  "serde",
  "serde_json",
+ "sha2",
  "slint",
  "slint-build",
+ "ureq",
  "windows",
  "windows-core",
  "windows-sys 0.60.2",
