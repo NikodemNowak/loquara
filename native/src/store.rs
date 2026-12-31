@@ -7,12 +7,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::Music;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub shortcut: String,
     /// Codes of the languages somebody speaks, the likeliest first.
     pub languages: Vec<String>,
+    /// What happens to it while somebody dictates.
+    pub music: Music,
     /// The one the system uses, unless somebody chose another.
     pub microphone: Option<String>,
 }
@@ -22,6 +26,7 @@ impl Default for Settings {
         Self {
             shortcut: if cfg!(target_os = "macos") { "Alt+Space" } else { "Ctrl+Space" }.to_owned(),
             languages: Vec::new(),
+            music: Music::Muffle,
             microphone: None,
         }
     }
@@ -63,6 +68,10 @@ impl Store {
             from("XDG_DATA_HOME").or_else(|| from("HOME").map(|home| home.join(".local/share")))
         };
         Some(base?.join("io.loquara.native"))
+    }
+
+    pub fn folder(&self) -> &Path {
+        &self.folder
     }
 
     pub fn models(&self) -> PathBuf {
@@ -124,7 +133,7 @@ fn private() -> fs::OpenOptions {
 }
 
 /// Leaves the old file whole if this is interrupted.
-fn replace(path: &Path, content: &[u8]) -> io::Result<()> {
+pub fn replace(path: &Path, content: &[u8]) -> io::Result<()> {
     let new = path.with_extension("new");
     let mut file = private().write(true).truncate(true).open(&new)?;
     file.write_all(content)?;
@@ -164,6 +173,7 @@ mod tests {
         let settings = Settings {
             shortcut: "F9".to_owned(),
             languages: vec!["pl".to_owned()],
+            music: Music::Pause,
             microphone: Some("a:b".to_owned()),
         };
         store.save_settings(&settings).unwrap();

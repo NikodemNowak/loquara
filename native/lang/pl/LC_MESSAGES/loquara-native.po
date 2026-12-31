@@ -40,6 +40,30 @@ msgstr "Działa w każdej aplikacji. Naciśnij jeszcze raz, a tekst pojawi się 
 msgid "Shortcut"
 msgstr "Skrót"
 
+msgid "Music while dictating"
+msgstr "Muzyka podczas dyktowania"
+
+msgid "Muffle"
+msgstr "Stłum"
+
+msgid "Lower"
+msgstr "Ścisz"
+
+msgid "Pause"
+msgstr "Wstrzymaj"
+
+msgid "Leave as it is"
+msgstr "Nie zmieniaj"
+
+msgid "As if it came from the next room. Calls are left alone."
+msgstr "Jakby grała w pokoju obok. Rozmów Loquara nie rusza."
+
+msgid "Works with Spotify and Music. Everything else is lowered."
+msgstr "Działa ze Spotify i aplikacją Muzyka. Reszta jest ściszana."
+
+msgid "To muffle other apps, Loquara has to hear them, so macOS asks you once. Nothing of it is kept."
+msgstr "Żeby stłumić inne programy, Loquara musi je słyszeć, więc macOS raz zapyta o zgodę. Nic z tego nie jest zapisywane."
+
 msgid "Your languages. Loquara notices which of them you speak."
 msgstr "Twoje języki. Loquara rozpozna, w którym z nich mówisz."
 
