@@ -1,0 +1,718 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { TitleBar } from "titlebar.slint";
+
+// Written down when Loquara is closed in the middle.
+@rust-attr(derive(serde::Serialize, serde::Deserialize))
+@rust-attr(serde(rename_all = "lowercase"))
+export enum Step { hello, languages, microphone, typing, shortcut, start, trial }
+
+// What the microphone does.
+export enum Hearing { unasked, refused, missing, broken, opening, quiet, silent, heard }
+
+// How far the languages are.
+export enum Fetching { nothing, coming, offline, disk-full, broken, storage, ready }
+
+export enum Trial { idle, listening, writing, written, nothing-heard, no-microphone, failed }
+
+export enum Keys { untried, tried, replaced, taken }
+
+export struct Tongue {
+    code: string,
+    name: string,
+    is-chosen: bool,
+}
+
+export struct Device {
+    // Empty for whichever the system uses.
+    id: string,
+    name: string,
+    is-chosen: bool,
+}
+
+export global Letters {
+    // Somebody may want larger text.
+    in-out property <float> scale: 1;
+}
+
+component Line inherits Text {
+    in property <length> size: 16px;
+    color: Theme.quiet;
+    font-size: root.size * Letters.scale;
+    wrap: word-wrap;
+}
+
+/// Takes the keyboard. Shows where it is only to those who use it.
+component Pressable inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <length> radius: self.height / 2;
+    out property <bool> has-hover: touch.has-hover;
+    out property <bool> is-pressed: touch.pressed;
+    out property <bool> has-focus: keys.has-focus;
+    property <bool> by-keyboard;
+    callback clicked;
+    callback focused;
+    forward-focus: keys;
+    border-radius: root.radius;
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        focus-gained(reason) => {
+            root.by-keyboard = reason == FocusReason.tab-navigation;
+            root.focused();
+        }
+        focus-lost => { root.by-keyboard = false; }
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") && !event.repeat && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift && !event.modifiers.meta {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+    Rectangle {
+        visible: keys.has-focus && root.by-keyboard;
+        x: -4px;
+        y: -4px;
+        width: root.width + 8px;
+        height: root.height + 8px;
+        border-radius: root.radius + 4px;
+        border-width: 2px;
+        border-color: Theme.ink;
+    }
+    @children
+}
+
+component Action inherits Pressable {
+    in property <string> text;
+    in property <bool> is-main;
+    height: max(44px, 28px + 16px * Letters.scale);
+    min-width: is-main ? 120px : 0px;
+    horizontal-stretch: 0;
+    background: is-main ? (!root.enabled ? Theme.fill : root.is-pressed ? Theme.ink.with-alpha(80%) : Theme.ink) : root.is-pressed ? Theme.pressed : root.has-hover ? Theme.fill : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: root.is-main ? 22px : 16px;
+        padding-right: self.padding-left;
+        Text {
+            text: root.text;
+            color: root.is-main ? (root.enabled ? Theme.page : Theme.quiet) : Theme.ink;
+            font-size: 15px * Letters.scale;
+            font-weight: 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component Row inherits Pressable {
+    in property <string> text;
+    in property <bool> is-chosen;
+    height: 26px + 18px * Letters.scale;
+    radius: 10px;
+    background: root.is-pressed ? Theme.pressed : root.has-hover ? Theme.fill : transparent;
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-checked: root.is-chosen;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 12px;
+        Text {
+            text: root.text;
+            color: Theme.ink;
+            font-size: 15px * Letters.scale;
+            font-weight: 500;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        if root.is-chosen: VerticalLayout {
+            alignment: center;
+            Path {
+                width: 14px;
+                height: 10px;
+                viewbox-width: 14;
+                viewbox-height: 10;
+                stroke: Theme.ink;
+                stroke-width: 2px;
+                commands: "M 1 5 L 5 9 L 13 1";
+            }
+        }
+    }
+}
+
+/// A key as it lies on the keyboard. Goes down with the real one.
+component KeyCap inherits Rectangle {
+    in property <string> text;
+    in property <bool> is-down;
+    height: 34px + 26px * Letters.scale;
+    min-width: self.height;
+    horizontal-stretch: 0;
+    border-radius: 12px;
+    background: is-down ? Theme.ink : Theme.fill;
+    animate background { duration: 90ms; }
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        Text {
+            text: root.text;
+            color: root.is-down ? Theme.page : Theme.ink;
+            font-size: 20px * Letters.scale;
+            font-weight: 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+/// Words that have just come: sharp at once, with their light still split below them for a moment.
+component Arriving inherits Rectangle {
+    in property <string> text;
+    property <float> light: 0;
+    property <length> size: 22px * Letters.scale;
+    height: said.preferred-height;
+    init => { root.light = 1; }
+    for part in [0, 1, 2, 3, 4, 5]: Text {
+        property <float> share: (part + 1) / 6;
+        x: (part < 3 ? -0.05 : 0.09) * root.size * share * (1 - root.light);
+        y: root.size * 0.36 * share * (1 - root.light);
+        width: root.width;
+        opacity: (1 - root.light) * (0.6 - 0.08 * part);
+        visible: root.light < 0.99;
+        text: root.text;
+        font-size: root.size;
+        font-weight: 500;
+        wrap: word-wrap;
+        color: part < 3 ? (Theme.is-dark ? #ff8a4c : #e0561a) : (Theme.is-dark ? #4c8dff : #1a62e0);
+    }
+    said := Text {
+        width: root.width;
+        text: root.text;
+        color: Theme.ink;
+        font-size: root.size;
+        font-weight: 500;
+        wrap: word-wrap;
+    }
+    animate light { duration: 1100ms; easing: ease-out-quad; }
+}
+
+/// The first start, one thought at a time.
+export component WelcomeWindow inherits Window {
+    in property <Step> step;
+    in property <bool> has-title-bar;
+    in property <bool> is-mac;
+    // Opened from the settings: everything is there already.
+    in property <bool> is-again;
+
+    in property <[Tongue]> tongues;
+    in-out property <string> query;
+    in property <bool> has-tongue;
+    // What is still to be downloaded for the chosen languages.
+    in property <int> megabytes;
+
+    in property <Fetching> fetching;
+    in property <int> percent;
+    // Until the download is done, or -1.
+    in property <int> seconds-left: -1;
+    in property <int> megabytes-left;
+
+    in property <Hearing> hearing;
+    in property <[Device]> devices;
+    in property <image> wave;
+
+    in property <bool> may-type;
+
+    in property <Keys> keys;
+    in property <[string]> caps;
+    in property <bool> is-down;
+    in property <string> shortcut;
+    // The one another app has.
+    in property <string> lost-shortcut;
+    in property <[string]> shortcuts;
+    in property <int> chosen-shortcut: -1;
+    in property <bool> is-wayland;
+
+    in property <bool> autostart;
+
+    in property <Trial> trial;
+    in property <string> text;
+
+    out property <bool> is-dark: Theme.is-dark;
+    out property <length> wave-width: self.width;
+    out property <length> wave-height: 150px;
+
+    callback go-on;
+    callback go-back;
+    // The quiet button next to the main one.
+    callback skip;
+    callback try-again;
+    callback search(string);
+    callback pick-first;
+    callback choose-tongue(string);
+    callback choose-device(string);
+    callback choose-shortcut(int);
+    callback set-autostart(bool);
+    callback drag-window;
+    callback close-window;
+
+    title: "Loquara";
+    icon: @image-url("icons/icon-256.png");
+    preferred-width: 720px;
+    preferred-height: 640px;
+    min-width: 520px;
+    min-height: 440px;
+    no-frame: root.has-title-bar;
+    resize-border-width: root.has-title-bar ? 6px : 0px;
+    background: Theme.page;
+    default-font-family: "Onest";
+
+    property <length> top: has-title-bar ? 40px : 0px;
+    property <length> side: max(40px, (root.width - 592px) / 2);
+    property <length> foot: 52px + main.height;
+    property <bool> is-coming: root.fetching != Fetching.ready && root.fetching != Fetching.nothing;
+    property <bool> shows-status: root.is-coming && root.step != Step.hello && root.step != Step.languages && !root.waits;
+    // The trial cannot begin yet.
+    property <bool> waits: root.step == Step.trial && root.fetching != Fetching.ready && root.trial != Trial.written;
+    property <string> trouble: root.fetching == Fetching.offline ? @tr("No connection. The download goes on by itself as soon as there is one.")
+        : root.fetching == Fetching.disk-full ? @tr("The disk is full. Free {} MB, and the download goes on.", root.megabytes-left * 3)
+        : root.fetching == Fetching.broken ? @tr("The download arrived damaged twice. Loquara will try once more in a minute.")
+        : root.fetching == Fetching.storage ? @tr("Loquara cannot save the download. Check whether it may write to your user folder.") : "";
+    property <string> progress: @tr("Downloading, {}%", root.percent) + (root.seconds-left < 0 ? "" : ". " + (root.seconds-left < 60 ? @tr("Less than a minute left") : @tr("About {n} minute left" | "About {n} minutes left" % ceil(root.seconds-left / 60))));
+
+    property <string> heading: root.step == Step.hello ? @tr("Speak. It becomes text.")
+        : root.step == Step.languages ? @tr("Which languages do you speak?")
+        : root.step == Step.microphone ? (root.hearing == Hearing.unasked || root.hearing == Hearing.refused ? @tr("Allow the microphone")
+            : root.hearing == Hearing.heard ? @tr("Loquara hears you")
+            : root.hearing == Hearing.missing ? @tr("There is no microphone")
+            : root.hearing == Hearing.broken ? @tr("This microphone does not work")
+            : root.hearing == Hearing.silent ? @tr("This microphone is silent")
+            : @tr("Say a few words"))
+        : root.step == Step.typing ? (root.may-type ? @tr("Loquara can type for you") : @tr("Let Loquara type for you"))
+        : root.step == Step.shortcut ? (root.keys == Keys.tried ? @tr("It works") : root.keys == Keys.taken ? @tr("These keys are taken") : @tr("Press these keys"))
+        : root.step == Step.start ? @tr("Always at hand")
+        : root.waits ? (root.fetching == Fetching.nothing ? @tr("Choose a language first") : root.trouble != "" ? @tr("The download is waiting") : @tr("Your language is on its way"))
+        : root.trial == Trial.listening ? @tr("Go ahead, speak")
+        : root.trial == Trial.writing ? @tr("Writing")
+        : root.trial == Trial.written ? @tr("That is all")
+        : root.trial == Trial.nothing-heard ? @tr("Nothing was heard")
+        : root.trial == Trial.no-microphone ? @tr("This microphone does not work")
+        : root.trial == Trial.failed ? @tr("That did not work")
+        : @tr("Now say something");
+    property <string> explanation: root.step == Step.hello ? @tr("Write in any app with your voice. What you say never leaves this computer.")
+        : root.step == Step.languages ? @tr("Loquara downloads a small speech model for each, then works without internet. It notices which of them you speak.")
+        : root.step == Step.microphone ? (root.hearing == Hearing.unasked ? @tr("Loquara listens only while you dictate. macOS will ask you once.")
+            : root.hearing == Hearing.refused ? @tr("The system does not let Loquara hear you. Switch the microphone on for it in the system settings and come back, Loquara will notice.")
+            : root.hearing == Hearing.heard ? @tr("The line follows your voice. This microphone is fine.")
+            : root.hearing == Hearing.missing ? @tr("Connect one, and Loquara will notice.")
+            : root.hearing == Hearing.broken ? @tr("Another app may keep it for itself. Choose another one, or connect it again.")
+            : root.hearing == Hearing.silent ? @tr("No sound comes from it. Check its mute button, or choose another one.")
+            : @tr("The line below moves when Loquara hears you."))
+        : root.step == Step.typing ? (root.may-type ? @tr("The text will appear where your cursor is.") : @tr("Then the text appears where your cursor is, in any app. macOS calls this Accessibility: switch Loquara on there and come back, Loquara will notice. Without it, every text waits in the clipboard."))
+        : root.step == Step.shortcut ? (root.keys == Keys.tried ? @tr("Press them in any app to speak, and again when you are done. You can also hold them while you speak.")
+            : root.keys == Keys.replaced ? @tr("Another app uses {}, so Loquara took these. Try them now.", root.lost-shortcut)
+            : root.keys == Keys.taken ? @tr("Another app uses {}. Choose others below.", root.shortcut)
+            : @tr("They start Loquara in any app. Try them now, nothing is recorded yet."))
+        : root.step == Step.start ? (root.is-mac ? @tr("Loquara waits quietly in the menu bar until you press {}.", root.shortcut) : @tr("Loquara waits quietly next to the clock until you press {}.", root.shortcut))
+        : root.waits ? (root.fetching == Fetching.nothing ? @tr("Loquara needs a small speech model for it.") : root.trouble != "" ? root.trouble : @tr("You can try it as soon as it is here, or close this window and come back."))
+        : root.trial == Trial.listening ? @tr("The small window shows what Loquara hears. Press {} again when you are done.", root.shortcut)
+        : root.trial == Trial.writing ? ""
+        : root.trial == Trial.written ? @tr("In every app the text appears where your cursor is, just like here.")
+        : root.trial == Trial.nothing-heard ? @tr("Try again, a little closer to the microphone.")
+        : root.trial == Trial.no-microphone ? @tr("Go back to the microphone and choose another one.")
+        : root.trial == Trial.failed ? @tr("Loquara checks its files. Try again in a moment.")
+        : root.keys == Keys.taken ? @tr("Press the button below. The text appears here.")
+        : @tr("Press {} and speak. A small window appears, the same as in every app.", root.shortcut);
+
+    property <string> main-text: root.step == Step.languages && root.megabytes > 0 ? @tr("Download {} MB", root.megabytes)
+        : root.step == Step.microphone && root.hearing == Hearing.unasked ? @tr("Allow microphone")
+        : root.step == Step.microphone && root.hearing == Hearing.refused ? @tr("Open the settings")
+        : root.step == Step.typing && !root.may-type ? @tr("Allow typing")
+        : root.step != Step.trial ? @tr("Continue")
+        : root.waits ? (root.fetching == Fetching.nothing ? @tr("Choose a language") : @tr("Later"))
+        : root.trial == Trial.listening ? @tr("Done")
+        : root.trial == Trial.written ? @tr("Start using Loquara")
+        : root.trial == Trial.no-microphone ? @tr("Choose a microphone")
+        : @tr("Dictate");
+    property <string> skip-text: root.step == Step.hello ? (root.is-again ? "" : @tr("Skip the introduction"))
+        : root.step == Step.languages ? (root.is-again ? "" : @tr("Later"))
+        : root.step == Step.microphone ? (root.hearing == Hearing.unasked || root.hearing == Hearing.refused ? @tr("Later") : "")
+        : root.step == Step.typing ? (root.may-type ? "" : @tr("Later"))
+        : root.step != Step.trial || (root.waits && root.fetching != Fetching.nothing) || root.trial == Trial.listening || root.trial == Trial.writing ? ""
+        : root.trial == Trial.written ? @tr("Once more") : @tr("Later");
+
+    // The keyboard always finds the way on.
+    init => { main.focus(); }
+    changed step => {
+        pages.content-y = 0;
+        main.focus();
+    }
+
+    if root.has-title-bar: TitleBar {
+        y: 0;
+        is-maximized: root.maximized;
+        drag => { root.drag-window(); }
+        minimize => { root.minimized = true; }
+        maximize => { root.maximized = !root.maximized; }
+        close => { root.close-window(); }
+    }
+
+    // The light of the voice, over the whole width.
+    pages := ScrollView {
+        y: root.top;
+        width: 100%;
+        height: root.height - root.top - root.foot - (root.shows-status ? status.height : 0px);
+        content-width: self.visible-width;
+        content-height: page.preferred-height;
+        page := VerticalLayout {
+            width: 100%;
+            padding-top: root.height < 560px ? 20px : 44px;
+            padding-bottom: 20px;
+            VerticalLayout {
+                padding-left: root.side;
+                padding-right: root.side;
+                if root.step == Step.hello: HorizontalLayout {
+                    alignment: start;
+                    padding-top: root.height < 560px ? 0px : 60px;
+                    padding-bottom: 28px;
+                    Image {
+                        source: @image-url("icons/icon-256.png");
+                        width: 96px;
+                        height: 96px;
+                        image-rendering: smooth;
+                    }
+                }
+                Text {
+                    text: root.heading;
+                    color: Theme.ink;
+                    font-size: 32px * Letters.scale;
+                    font-weight: 500;
+                    wrap: word-wrap;
+                    accessible-role: AccessibleRole.text;
+                    accessible-label: root.heading + ". " + root.explanation;
+                    accessible-live-region: polite;
+                }
+                Rectangle { height: 10px; }
+                Line {
+                    text: root.explanation;
+                    accessible-role: none;
+                }
+                Rectangle { height: 24px; }
+            }
+
+            if root.step == Step.languages: VerticalLayout {
+                padding-left: root.side - 14px;
+                padding-right: root.side - 14px;
+                spacing: 6px;
+                Rectangle {
+                    height: 26px + 16px * Letters.scale;
+                    border-radius: self.height / 2;
+                    background: Theme.fill;
+                    field := TextInput {
+                        x: 14px;
+                        width: parent.width - 28px;
+                        height: 100%;
+                        vertical-alignment: center;
+                        text <=> root.query;
+                        color: Theme.ink;
+                        font-size: 15px * Letters.scale;
+                        single-line: true;
+                        accessible-role: text-input;
+                        accessible-label: @tr("Search languages");
+                        edited => { root.search(self.text); }
+                        accepted => {
+                            root.pick-first();
+                            main.focus();
+                        }
+                    }
+                    if root.query == "": Text {
+                        x: 14px;
+                        height: 100%;
+                        vertical-alignment: center;
+                        text: @tr("Search languages");
+                        color: Theme.quiet;
+                        font-size: 15px * Letters.scale;
+                        accessible-role: none;
+                    }
+                }
+                rows := VerticalLayout {
+                    for tongue in root.tongues: line := Row {
+                        text: tongue.name;
+                        is-chosen: tongue.is-chosen;
+                        clicked => { root.choose-tongue(tongue.code); }
+                        // Whoever goes through them with the keyboard sees where they are.
+                        focused => {
+                            let at = line.absolute-position.y - pages.absolute-position.y;
+                            if at < 8px {
+                                pages.content-y = min(0px, pages.content-y - at + 8px);
+                            } else if at + line.height > pages.height - 8px {
+                                pages.content-y -= at + line.height - pages.height + 8px;
+                            }
+                        }
+                    }
+                }
+                if root.tongues.length == 0: Line {
+                    height: 80px;
+                    text: @tr("Nothing found");
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            if root.step == Step.microphone && root.hearing != Hearing.unasked && root.hearing != Hearing.refused: VerticalLayout {
+                Image {
+                    height: root.hearing == Hearing.missing || root.hearing == Hearing.broken ? 0px : root.wave-height;
+                    width: root.width;
+                    source: root.wave;
+                }
+                Rectangle { height: 12px; }
+                VerticalLayout {
+                    padding-left: root.side - 14px;
+                    padding-right: root.side - 14px;
+                    // With only one there is nothing to choose.
+                    if root.devices.length > 2: VerticalLayout {
+                        for device in root.devices: Row {
+                            text: device.id == "" ? @tr("The one the system uses") : device.name;
+                            is-chosen: device.is-chosen;
+                            accessible-role: AccessibleRole.radio-button;
+                            clicked => { root.choose-device(device.id); }
+                        }
+                    }
+                }
+            }
+
+            if root.step == Step.shortcut: VerticalLayout {
+                padding-left: root.side;
+                padding-right: root.side;
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 10px;
+                    padding-top: 12px;
+                    padding-bottom: 40px;
+                    opacity: root.keys == Keys.taken ? 0.35 : 1;
+                    for cap in root.caps: KeyCap {
+                        text: cap;
+                        is-down: root.is-down;
+                    }
+                }
+                Line {
+                    size: 14px;
+                    text: root.keys == Keys.taken ? @tr("Other keys") : @tr("Nothing happens, or you like others better?");
+                }
+                Rectangle { height: 8px; }
+                HorizontalLayout {
+                    padding-left: -14px;
+                    alignment: start;
+                    spacing: 4px;
+                    for keys[index] in root.shortcuts: Pressable {
+                        height: 18px + 16px * Letters.scale;
+                        background: index == root.chosen-shortcut ? Theme.ink : self.is-pressed ? Theme.pressed : self.has-hover ? Theme.fill : transparent;
+                        accessible-role: radio-button;
+                        accessible-checkable: true;
+                        accessible-checked: index == root.chosen-shortcut;
+                        accessible-label: keys;
+                        accessible-action-default => { root.choose-shortcut(index); }
+                        clicked => { root.choose-shortcut(index); }
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            Text {
+                                text: keys;
+                                color: index == root.chosen-shortcut ? Theme.page : Theme.ink;
+                                font-size: 14px * Letters.scale;
+                                font-weight: 500;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+                if root.is-wayland: VerticalLayout {
+                    padding-top: 20px;
+                    Line {
+                        size: 14px;
+                        text: @tr("Under Wayland some apps keep these keys to themselves. Then start from the icon of Loquara.");
+                    }
+                }
+            }
+
+            if root.step == Step.start: VerticalLayout {
+                padding-left: root.side - 14px;
+                padding-right: root.side - 14px;
+                Pressable {
+                    height: 34px + 18px * Letters.scale;
+                    radius: 12px;
+                    background: self.is-pressed ? Theme.pressed : Theme.fill;
+                    accessible-role: AccessibleRole.switch;
+                    accessible-checkable: true;
+                    accessible-checked: root.autostart;
+                    accessible-label: @tr("Start with the computer");
+                    accessible-action-default => { root.set-autostart(!root.autostart); }
+                    clicked => { root.set-autostart(!root.autostart); }
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        Text {
+                            text: @tr("Start with the computer");
+                            color: Theme.ink;
+                            font-size: 15px * Letters.scale;
+                            font-weight: 500;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 40px;
+                                height: 24px;
+                                border-radius: 12px;
+                                background: root.autostart ? Theme.ink : Theme.pressed;
+                                Rectangle {
+                                    x: root.autostart ? 19px : 3px;
+                                    width: 18px;
+                                    height: 18px;
+                                    border-radius: 9px;
+                                    background: root.autostart ? Theme.page : Theme.quiet;
+                                    animate x { duration: 140ms; easing: ease-out; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.step == Step.trial: VerticalLayout {
+                padding-left: root.side;
+                padding-right: root.side;
+                if root.waits && root.fetching != Fetching.nothing: VerticalLayout {
+                    spacing: 12px;
+                    Rectangle {
+                        height: 4px;
+                        border-radius: 2px;
+                        background: Theme.fill;
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * clamp(root.percent, 1, 100) / 100;
+                            border-radius: 2px;
+                            background: Theme.ink;
+                            animate width { duration: 300ms; }
+                        }
+                    }
+                    Line {
+                        size: 14px;
+                        text: root.trouble == "" ? root.progress : @tr("{}% is here already", root.percent);
+                        accessible-role: progress-indicator;
+                        accessible-value: root.percent;
+                        accessible-label: self.text;
+                    }
+                    if root.trouble != "": HorizontalLayout {
+                        padding-left: -16px;
+                        alignment: start;
+                        Action {
+                            text: @tr("Try again");
+                            clicked => { root.try-again(); }
+                        }
+                    }
+                }
+                // Stands for the place where somebody writes.
+                if !root.waits: Rectangle {
+                    min-height: 150px;
+                    border-radius: 14px;
+                    background: Theme.fill;
+                    VerticalLayout {
+                        padding: 20px;
+                        alignment: start;
+                        if root.text != "": Arriving { text: root.text; }
+                        if root.text == "": HorizontalLayout {
+                            alignment: start;
+                            Rectangle {
+                                width: 2px;
+                                height: 27px * Letters.scale;
+                                background: Theme.ink;
+                                opacity: root.trial == Trial.writing ? 0.3 : 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // The download goes on while somebody does something else.
+    status := Rectangle {
+        visible: root.shows-status;
+        x: root.side;
+        y: root.height - root.foot - self.height;
+        width: root.width - 2 * root.side;
+        height: max(told.preferred-height, repeat.visible ? repeat.height : 0px) + 16px;
+        Rectangle {
+            y: 0;
+            height: 2px;
+            background: Theme.fill;
+            Rectangle {
+                x: 0;
+                width: parent.width * clamp(root.percent, 0, 100) / 100;
+                background: Theme.ink;
+                animate width { duration: 300ms; }
+            }
+        }
+        told := Line {
+            x: 0;
+            y: 12px;
+            width: parent.width - (repeat.visible ? repeat.width + 12px : 0px);
+            size: 13px;
+            text: root.trouble == "" ? root.progress : root.trouble;
+            accessible-role: AccessibleRole.text;
+        }
+        repeat := Action {
+            visible: root.shows-status && root.trouble != "";
+            enabled: self.visible;
+            x: parent.width - self.width + 16px;
+            y: 8px;
+            width: self.preferred-width;
+            text: @tr("Try again");
+            clicked => { root.try-again(); }
+        }
+    }
+
+    Rectangle {
+        y: root.height - root.foot;
+        height: root.foot;
+        HorizontalLayout {
+            padding-left: root.side - 16px;
+            padding-right: root.side;
+            padding-bottom: 28px;
+            padding-top: 24px;
+            spacing: 8px;
+            Action {
+                text: @tr("Back");
+                enabled: root.step != Step.hello && root.trial != Trial.listening && root.trial != Trial.writing;
+                visible: self.enabled;
+                clicked => { root.go-back(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Action {
+                text: root.skip-text;
+                enabled: root.skip-text != "";
+                visible: self.enabled;
+                clicked => { root.skip(); }
+            }
+            main := Action {
+                text: root.main-text;
+                is-main: true;
+                enabled: !(root.step == Step.languages && !root.has-tongue);
+                accessible-description: root.heading;
+                clicked => { root.go-on(); }
+            }
+        }
+    }
+}

@@ -171,3 +171,225 @@ msgstr "Tam, gdzie piszę"
 
 msgid "Screen {}"
 msgstr "Ekran {}"
+
+msgid "Show the introduction"
+msgstr "Pokaż wprowadzenie"
+
+msgid "Speak. It becomes text."
+msgstr "Mówisz i masz tekst."
+
+msgid "Write in any app with your voice. What you say never leaves this computer."
+msgstr "Pisz głosem w każdej aplikacji. To, co mówisz, nie opuszcza tego komputera."
+
+msgid "Skip the introduction"
+msgstr "Pomiń wprowadzenie"
+
+msgid "Continue"
+msgstr "Dalej"
+
+msgid "Back"
+msgstr "Wstecz"
+
+msgid "Later"
+msgstr "Później"
+
+msgid "Try again"
+msgstr "Spróbuj teraz"
+
+msgid "Which languages do you speak?"
+msgstr "W jakich językach mówisz?"
+
+msgid "Loquara downloads a small speech model for each, then works without internet. It notices which of them you speak."
+msgstr "Loquara pobierze dla każdego mały model mowy, a potem działa bez internetu. Sama rozpozna, w którym z nich mówisz."
+
+msgid "Search languages"
+msgstr "Szukaj języka"
+
+msgid "Download {} MB"
+msgstr "Pobierz {} MB"
+
+msgid "Less than a minute left"
+msgstr "Jeszcze niecała minuta"
+
+msgid "About {n} minute left"
+msgid_plural "About {n} minutes left"
+msgstr[0] "Jeszcze około {n} minuty"
+msgstr[1] "Jeszcze około {n} minut"
+msgstr[2] "Jeszcze około {n} minut"
+
+msgid "{}% is here already"
+msgstr "{}% już jest"
+
+msgid "No connection. The download goes on by itself as soon as there is one."
+msgstr "Brak połączenia. Gdy wróci, pobieranie samo ruszy dalej."
+
+msgid "The disk is full. Free {} MB, and the download goes on."
+msgstr "Dysk jest pełny. Zwolnij {} MB, a pobieranie ruszy dalej."
+
+msgid "The download arrived damaged twice. Loquara will try once more in a minute."
+msgstr "Pobrany plik dwa razy był uszkodzony. Loquara spróbuje ponownie za minutę."
+
+msgid "Loquara cannot save the download. Check whether it may write to your user folder."
+msgstr "Loquara nie może zapisać pobranych plików. Sprawdź, czy ma dostęp do twojego folderu użytkownika."
+
+msgid "Allow the microphone"
+msgstr "Zezwól na mikrofon"
+
+msgid "Allow microphone"
+msgstr "Zezwól na mikrofon"
+
+msgid "Open the settings"
+msgstr "Otwórz ustawienia"
+
+msgid "Loquara hears you"
+msgstr "Loquara cię słyszy"
+
+msgid "There is no microphone"
+msgstr "Nie ma mikrofonu"
+
+msgid "This microphone does not work"
+msgstr "Ten mikrofon nie działa"
+
+msgid "This microphone is silent"
+msgstr "Ten mikrofon milczy"
+
+msgid "Say a few words"
+msgstr "Powiedz kilka słów"
+
+msgid "Loquara listens only while you dictate. macOS will ask you once."
+msgstr "Loquara słucha tylko wtedy, gdy dyktujesz. macOS zapyta o zgodę jeden raz."
+
+msgid "The system does not let Loquara hear you. Switch the microphone on for it in the system settings and come back, Loquara will notice."
+msgstr "System nie pozwala Loquarze cię słyszeć. Włącz jej mikrofon w ustawieniach systemu i wróć tutaj, Loquara sama to zauważy."
+
+msgid "The line follows your voice. This microphone is fine."
+msgstr "Linia podąża za twoim głosem. Ten mikrofon jest w porządku."
+
+msgid "Connect one, and Loquara will notice."
+msgstr "Podłącz go, a Loquara sama to zauważy."
+
+msgid "Another app may keep it for itself. Choose another one, or connect it again."
+msgstr "Być może zajął go inny program. Wybierz inny mikrofon albo podłącz ten jeszcze raz."
+
+msgid "No sound comes from it. Check its mute button, or choose another one."
+msgstr "Nie dochodzi z niego żaden dźwięk. Sprawdź, czy nie jest wyciszony, albo wybierz inny."
+
+msgid "The line below moves when Loquara hears you."
+msgstr "Linia poniżej poruszy się, gdy Loquara cię usłyszy."
+
+msgid "Loquara can type for you"
+msgstr "Loquara może pisać za ciebie"
+
+msgid "Let Loquara type for you"
+msgstr "Pozwól Loquarze pisać za ciebie"
+
+msgid "The text will appear where your cursor is."
+msgstr "Tekst pojawi się tam, gdzie masz kursor."
+
+msgid "Then the text appears where your cursor is, in any app. macOS calls this Accessibility: switch Loquara on there and come back, Loquara will notice. Without it, every text waits in the clipboard."
+msgstr "Wtedy tekst pojawi się tam, gdzie masz kursor, w każdej aplikacji. macOS nazywa to dostępnością: włącz tam Loquarę i wróć tutaj, Loquara sama to zauważy. Bez tego każdy tekst czeka w schowku."
+
+msgid "Allow typing"
+msgstr "Zezwól na pisanie"
+
+msgid "Press these keys"
+msgstr "Naciśnij te klawisze"
+
+msgid "It works"
+msgstr "Działa"
+
+msgid "These keys are taken"
+msgstr "Te klawisze są zajęte"
+
+msgid "They start Loquara in any app. Try them now, nothing is recorded yet."
+msgstr "Uruchamiają Loquarę w każdej aplikacji. Wypróbuj je teraz, nic się jeszcze nie nagrywa."
+
+msgid "Press them in any app to speak, and again when you are done. You can also hold them while you speak."
+msgstr "Naciśnij je w dowolnej aplikacji, żeby mówić, i jeszcze raz, gdy skończysz. Możesz też trzymać je, dopóki mówisz."
+
+msgid "Another app uses {}, so Loquara took these. Try them now."
+msgstr "Skrótu {} używa inny program, więc Loquara wzięła te klawisze. Wypróbuj je teraz."
+
+msgid "Another app uses {}. Choose others below."
+msgstr "Skrótu {} używa inny program. Wybierz poniżej inne klawisze."
+
+msgid "Other keys"
+msgstr "Inne klawisze"
+
+msgid "Nothing happens, or you like others better?"
+msgstr "Nic się nie dzieje albo wolisz inne?"
+
+msgid "Under Wayland some apps keep these keys to themselves. Then start from the icon of Loquara."
+msgstr "W Wayland niektóre programy nie przekazują tych klawiszy. Wtedy zacznij od ikony Loquary."
+
+msgid "Always at hand"
+msgstr "Zawsze pod ręką"
+
+msgid "Loquara waits quietly next to the clock until you press {}."
+msgstr "Loquara czeka po cichu obok zegara, aż naciśniesz {}."
+
+msgid "Loquara waits quietly in the menu bar until you press {}."
+msgstr "Loquara czeka po cichu na pasku menu, aż naciśniesz {}."
+
+msgid "Choose a language first"
+msgstr "Najpierw wybierz język"
+
+msgid "Choose a language"
+msgstr "Wybierz język"
+
+msgid "Loquara needs a small speech model for it."
+msgstr "Loquara potrzebuje do niego małego modelu mowy."
+
+msgid "The download is waiting"
+msgstr "Pobieranie czeka"
+
+msgid "Your language is on its way"
+msgstr "Twój język jest w drodze"
+
+msgid "You can try it as soon as it is here, or close this window and come back."
+msgstr "Gdy tylko tu będzie, wypróbujesz dyktowanie. Możesz też zamknąć to okno i wrócić później."
+
+msgid "Now say something"
+msgstr "Teraz coś powiedz"
+
+msgid "Press {} and speak. A small window appears, the same as in every app."
+msgstr "Naciśnij {} i mów. Pojawi się małe okno, takie samo jak w każdej aplikacji."
+
+msgid "Press the button below. The text appears here."
+msgstr "Naciśnij przycisk poniżej. Tekst pojawi się tutaj."
+
+msgid "Go ahead, speak"
+msgstr "Śmiało, mów"
+
+msgid "The small window shows what Loquara hears. Press {} again when you are done."
+msgstr "Małe okno pokazuje, co Loquara słyszy. Gdy skończysz, naciśnij jeszcze raz {}."
+
+msgid "That is all"
+msgstr "To wszystko"
+
+msgid "In every app the text appears where your cursor is, just like here."
+msgstr "W każdej aplikacji tekst pojawia się tam, gdzie masz kursor, tak jak tutaj."
+
+msgid "Nothing was heard"
+msgstr "Nic nie było słychać"
+
+msgid "Try again, a little closer to the microphone."
+msgstr "Spróbuj jeszcze raz, trochę bliżej mikrofonu."
+
+msgid "Go back to the microphone and choose another one."
+msgstr "Wróć do mikrofonu i wybierz inny."
+
+msgid "Choose a microphone"
+msgstr "Wybierz mikrofon"
+
+msgid "That did not work"
+msgstr "To się nie udało"
+
+msgid "Loquara checks its files. Try again in a moment."
+msgstr "Loquara sprawdza swoje pliki. Za chwilę spróbuj ponownie."
+
+msgid "Start using Loquara"
+msgstr "Zaczynamy"
+
+msgid "Once more"
+msgstr "Jeszcze raz"
