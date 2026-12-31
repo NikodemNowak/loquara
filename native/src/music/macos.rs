@@ -104,6 +104,7 @@ fn processes(property: u32) -> Option<Vec<Process>> {
     let active = list(kAudioHardwarePropertyProcessObjectList)?.into_iter().filter_map(|object| {
         let process = get::<i32>(object, kAudioProcessPropertyPID)?;
         let is_active = get::<u32>(object, property).unwrap_or(0) != 0;
+        eprintln!("TRACE {} {object} {process} {is_active} {}", property.to_be_bytes().escape_ascii(), path(process));
         (is_active && process != own).then(|| Process { object, path: path(process) })
     });
     Some(active.collect())

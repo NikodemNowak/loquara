@@ -95,6 +95,7 @@ fail() {
     echo "FAILED: $*"
     if [ $system = macos ]; then
         screencapture -x failed.png || true
+        ps -axo pid,user,comm | tail -n +1 | grep -i "audio\|speech\|siri\|sound\|provj\|runner" || true
         SwitchAudioSource -c
         ps -axo pid,etime,comm | grep -i "afplay\|loquara\|UserNotif" || true
     fi
