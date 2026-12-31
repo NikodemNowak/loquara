@@ -15,6 +15,8 @@ use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, KEY_PRESS_EVENT, KEY_RELE
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
+mod polish;
+
 use super::home;
 use crate::platform::{Area, Screen, Target};
 
@@ -168,8 +170,11 @@ pub fn locale() -> String {
     set.unwrap_or_default().split('.').next().unwrap_or_default().replace('_', "-")
 }
 
-/// Linux has no such list, so these are the names of the languages in English.
+/// Linux has no such list, so these are the names of the languages in the languages of Loquara.
 pub fn language_name(tag: &str) -> Option<String> {
+    if locale().starts_with("pl") {
+        return polish::language_name(tag).map(Into::into);
+    }
     let name = match tag {
         "af" => "Afrikaans",
         "am" => "Amharic",
@@ -270,6 +275,7 @@ mod tests {
     fn every_language_has_a_name() {
         for language in loquara_core::catalogue::languages() {
             assert!(super::language_name(language.tag).is_some(), "{}", language.tag);
+            assert!(super::polish::language_name(language.tag).is_some(), "{}", language.tag);
         }
     }
 }
