@@ -11,6 +11,9 @@ for _ in $(seq 120); do
 done
 zenity --entry > inserted.txt &
 sleep 3
+xdotool mousemove 640 413 click 1 # Into the field.
+sleep 1
+echo "focus: $(xdotool getwindowfocus getwindowname)"
 xdotool key ctrl+space
 sleep 9
 import -window root linux-overlay.png

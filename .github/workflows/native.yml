@@ -52,8 +52,6 @@ jobs:
 
       - run: cargo test --locked
 
-      - run: cargo build --locked --release
-
       - name: Fetch a recording to dictate
         if: runner.os != 'macOS'
         run: |
@@ -73,6 +71,8 @@ jobs:
         shell: pwsh
         timeout-minutes: 6
         run: ./tests/windows.ps1 "$PWD/target/rehearsal/release/loquara.exe" "$PWD/speech-en.wav"
+
+      - run: cargo build --locked --release
 
       # Only that it starts and draws; nobody speaks here.
       - name: Start it (macOS)

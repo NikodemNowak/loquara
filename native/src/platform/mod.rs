@@ -54,7 +54,19 @@ pub fn insert(text: &str, target: Option<Target>) -> Result<bool, String> {
         system::keep_private(clipboard.set()).text(text)?;
         Ok(before)
     })?;
-    if target.is_none() || !system::keys_released() || self::target() != target || !system::press_paste() {
+    let reason = if target.is_none() {
+        "nothing had the focus at the start"
+    } else if !system::keys_released() {
+        "keys are still pressed"
+    } else if self::target() != target {
+        "the focus went elsewhere"
+    } else if !system::press_paste() {
+        "the system refused the keys"
+    } else {
+        ""
+    };
+    if !reason.is_empty() {
+        eprintln!("the text waits in the clipboard: {reason}");
         return Ok(false);
     }
     if let Some(before) = before {
