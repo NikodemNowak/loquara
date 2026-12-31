@@ -2,7 +2,7 @@ name: checks
 
 on:
   push:
-    branches: [main, native, guards]
+    branches: [main, native]
   pull_request:
   schedule:
     # New vulnerabilities become known without any change here.
