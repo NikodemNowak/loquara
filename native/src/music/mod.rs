@@ -136,6 +136,7 @@ fn give_back(file: &Path, was_just_now: bool) {
 }
 
 fn attend(choice: Choice, file: &Path, stop: &Stop) {
+    eprintln!("TRACE attend {choice:?}");
     // It may be over before the one before it was done.
     if stop.came() {
         return;
@@ -145,7 +146,10 @@ fn attend(choice: Choice, file: &Path, stop: &Stop) {
     if file.exists() {
         volumes.recover(system::everything());
     }
-    let Some(rules) = Rules::new(system::listeners()) else { return };
+    let listeners = system::listeners();
+    eprintln!("TRACE listeners {listeners:?}");
+    let Some(rules) = Rules::new(listeners) else { return };
+    eprintln!("TRACE rules");
     if choice == Choice::Pause {
         volumes.paused = system::pause(&rules);
         if !volumes.paused.is_empty() {

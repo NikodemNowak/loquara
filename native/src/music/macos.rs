@@ -64,12 +64,16 @@ fn set<T>(object: AudioObjectID, property: u32, value: &T) -> bool {
 fn list(property: u32) -> Option<Vec<AudioObjectID>> {
     let (at, mut size) = (address(property), 0);
     let at = NonNull::from(&at);
-    if unsafe { AudioObjectGetPropertyDataSize(SYSTEM, at, 0, null(), NonNull::from(&mut size)) } != 0 {
+    let status = unsafe { AudioObjectGetPropertyDataSize(SYSTEM, at, 0, null(), NonNull::from(&mut size)) };
+    eprintln!("TRACE list {} status {status} size {size}", property.to_be_bytes().escape_ascii());
+    if status != 0 {
         return None;
     }
     let mut objects = vec![0; size as usize / size_of::<AudioObjectID>()];
     let first = NonNull::new(objects.as_mut_ptr())?.cast();
-    if unsafe { AudioObjectGetPropertyData(SYSTEM, at, 0, null(), NonNull::from(&mut size), first) } != 0 {
+    let status = unsafe { AudioObjectGetPropertyData(SYSTEM, at, 0, null(), NonNull::from(&mut size), first) };
+    eprintln!("TRACE listed status {status} size {size} {objects:?}");
+    if status != 0 {
         return None;
     }
     objects.truncate(size as usize / size_of::<AudioObjectID>());
