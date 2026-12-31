@@ -113,7 +113,7 @@ impl Volumes {
         }
         self.write_down();
         for step in 1..=STEPS {
-            for (knob, change) in &self.lowered[first..] {
+            for (knob, change) in self.lowered.iter().skip(first) {
                 knob.turn(&change.after(step));
             }
             if step < STEPS && stop.comes_within(pace) {

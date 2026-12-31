@@ -1,5 +1,6 @@
 //! Records and recognizes on a thread of its own, so that the windows never wait.
 
+use std::io;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -60,7 +61,7 @@ struct Worker {
 }
 
 /// Starts the thread. It ends with the program.
-pub fn spawn(models: PathBuf, on_event: impl Fn(u32, Event) + Send + 'static) -> Sender<Command> {
+pub fn spawn(models: PathBuf, on_event: impl Fn(u32, Event) + Send + 'static) -> io::Result<Sender<Command>> {
     let (commands, queue) = channel();
     let mut worker = Worker {
         recognizer: Arc::new(Mutex::new(Recognizer::new(models, 0))),
@@ -69,11 +70,8 @@ pub fn spawn(models: PathBuf, on_event: impl Fn(u32, Event) + Send + 'static) ->
         session: None,
         number: 0,
     };
-    thread::Builder::new()
-        .name("dictation".to_owned())
-        .spawn(move || worker.run(&queue))
-        .expect("no thread for dictation");
-    commands
+    thread::Builder::new().name("dictation".to_owned()).spawn(move || worker.run(&queue))?;
+    Ok(commands)
 }
 
 impl Worker {

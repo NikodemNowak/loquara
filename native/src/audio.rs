@@ -104,11 +104,9 @@ impl Downsampler {
         let mut out = Vec::new();
         loop {
             let needed = resampler.input_frames_next();
-            if self.waiting.len() < needed {
-                return out;
-            }
-            if let Ok(done) = resampler.process(&[&self.waiting[..needed]], None) {
-                out.extend_from_slice(&done[0]);
+            let Some(part) = self.waiting.get(..needed) else { return out };
+            if let Ok(done) = resampler.process(&[part], None) {
+                out.extend(done.iter().flatten());
             }
             self.waiting.drain(..needed);
         }

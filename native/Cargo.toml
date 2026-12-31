@@ -78,3 +78,16 @@ panic = "abort"
 strip = "symbols"
 
 [workspace]
+
+# What clippy leaves off by default but would end the app or bend a number without a word.
+[lints.clippy]
+dbg_macro = "warn"
+expect_used = "warn"
+indexing_slicing = "warn"
+let_underscore_must_use = "warn"
+mem_forget = "warn"
+panic = "warn"
+significant_drop_in_scrutinee = "warn"
+string_slice = "warn"
+todo = "warn"
+unwrap_used = "warn"

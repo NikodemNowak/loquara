@@ -1,4 +1,5 @@
 //! A voice as a line of light, the same as on the phone. Drawn without the GPU.
+#![expect(clippy::indexing_slicing, reason = "every index comes from the size of the picture or the list")]
 
 use std::collections::VecDeque;
 

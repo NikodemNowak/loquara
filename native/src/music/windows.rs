@@ -142,7 +142,7 @@ fn path(process: u32) -> String {
         let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) else { return String::new() };
         let found = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut length);
         _ = CloseHandle(process);
-        if found.is_ok() { String::from_utf16_lossy(&path[..length as usize]) } else { String::new() }
+        found.ok().and_then(|()| path.get(..length as usize)).map(String::from_utf16_lossy).unwrap_or_default()
     }
 }
 
@@ -255,7 +255,7 @@ fn tappable(sounds: &[u32], others: &[u32], parents: &HashMap<u32, u32>) -> Vec<
     found.dedup();
     let all = found.clone();
     // Otherwise they would be heard twice.
-    found.retain(|&process| !line(process, parents)[1..].iter().any(|parent| all.contains(parent)));
+    found.retain(|&process| !line(process, parents).iter().skip(1).any(|parent| all.contains(parent)));
     found
 }
 
