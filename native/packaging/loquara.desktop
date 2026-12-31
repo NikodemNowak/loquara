@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Loquara
+Comment=Local dictation
+Exec=loquara
+Icon=loquara
+Categories=Utility;AudioVideo;
