@@ -190,11 +190,16 @@ mod tests {
         };
         store.save_settings(&settings).unwrap();
         assert_eq!(store.settings(), settings);
-        // From before the overlay had any.
+        // From before the overlay and the music had any.
         fs::write(store.folder.join("settings.json"), r#"{"shortcut":"F9","languages":["pl"],"microphone":"a:b"}"#)
             .unwrap();
-        let old =
-            Settings { overlay_is_small: false, overlay_place: Place::default(), overlay_screen: None, ..settings };
+        let old = Settings {
+            music: Music::default(),
+            overlay_is_small: false,
+            overlay_place: Place::default(),
+            overlay_screen: None,
+            ..settings
+        };
         assert_eq!(store.settings(), old);
         fs::write(store.folder.join("settings.json"), "{").unwrap();
         assert_eq!(store.settings(), Settings::default());
