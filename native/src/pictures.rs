@@ -14,6 +14,8 @@ use slint::{ComponentHandle, Global, LogicalPosition, ModelRc, PhysicalSize, Vec
 use crate::wave::Wave;
 use crate::{App, LanguageRow, MicrophoneRow, Notice, Overlay, Palette, ScreenRow};
 
+mod welcome;
+
 thread_local! {
     static WINDOWS: RefCell<Vec<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(Vec::new()) };
     static NOW: Cell<Duration> = const { Cell::new(Duration::ZERO) };
