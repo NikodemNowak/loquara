@@ -13,6 +13,8 @@ mod system;
 #[path = "unix.rs"]
 mod system;
 
+#[cfg(windows)]
+pub use system::HeldEscape;
 pub use system::{autostarts, float, is_first, language_name, locale, pointer, round, screens, set_autostart, target};
 
 /// A window that can get text.

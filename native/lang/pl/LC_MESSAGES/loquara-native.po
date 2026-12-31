@@ -35,7 +35,7 @@ msgid "Press {} and speak"
 msgstr "Naciśnij {} i mów"
 
 msgid "Works in any app. Press again and the text appears where you type. Or hold the keys while you speak. Esc discards; a longer recording needs a second press."
-msgstr "Działa w każdej aplikacji. Naciśnij jeszcze raz, a tekst pojawi się tam, gdzie piszesz. Możesz też przytrzymać klawisze na czas mówienia. Esc odrzuca nagranie, a dłuższe dopiero za drugim razem."
+msgstr "Działa w każdej aplikacji. Naciśnij jeszcze raz, a tekst pojawi się tam, gdzie piszesz. Możesz też przytrzymać klawisze na czas mówienia. Esc odrzuca nagranie, dłuższe za drugim razem."
 
 msgid "Shortcut"
 msgstr "Skrót"

@@ -47,6 +47,11 @@ const SAMPLE: f32 = 0.7;
 const LIGHT: f32 = 0.45;
 const MARK: f32 = 0.3;
 
+#[cfg(windows)]
+use platform::HeldEscape;
+#[cfg(not(windows))]
+type HeldEscape = HotKey;
+
 /// Somebody holds the overlay with the pointer.
 struct Drag {
     from: (i32, i32),
@@ -72,7 +77,7 @@ struct Main {
     /// Belongs to Loquara only while somebody speaks.
     escape: HotKey,
     /// The same with the keys of the shortcut, as long as somebody holds them.
-    held_escape: Option<HotKey>,
+    held_escape: Option<HeldEscape>,
     presses: Escape,
     /// The first Escape only asks, for as long as this runs.
     ask_timer: Timer,
@@ -364,16 +369,12 @@ impl Main {
 
     fn on_key(&mut self, event: GlobalHotKeyEvent, now: Instant) {
         let is_pressed = event.state == HotKeyState::Pressed;
-        if event.id == self.escape.id() || self.held_escape.is_some_and(|keys| keys.id() == event.id) {
-            if !is_pressed {
-                self.presses.release(now);
-            } else if self.phase == Phase::Listening {
-                match self.presses.press(now, now.saturating_duration_since(self.started)) {
-                    Answer::Nothing => {}
-                    Answer::Ask => self.ask(),
-                    Answer::Discard => self.discard(platform::target()),
-                }
-            }
+        #[cfg(windows)]
+        let is_escape = event.id == self.escape.id();
+        #[cfg(not(windows))]
+        let is_escape = event.id == self.escape.id() || self.held_escape.is_some_and(|keys| keys.id() == event.id);
+        if is_escape {
+            self.on_escape(is_pressed, now);
         } else if self.shortcut.is_some_and(|keys| keys.id() == event.id) {
             if is_pressed {
                 let was_idle = self.phase == Phase::Idle;
@@ -392,15 +393,38 @@ impl Main {
         }
     }
 
+    fn on_escape(&mut self, is_pressed: bool, now: Instant) {
+        if !is_pressed {
+            self.presses.release(now);
+        } else if self.phase == Phase::Listening {
+            match self.presses.press(now, now.saturating_duration_since(self.started)) {
+                Answer::Nothing => {}
+                Answer::Ask => self.ask(),
+                Answer::Discard => self.discard(platform::target()),
+            }
+        }
+    }
+
     /// Where somebody holds Ctrl+Space to speak, Escape arrives as Ctrl+Escape.
     fn hold_escape(&mut self) {
         let Some(shortcut) = self.shortcut.filter(|keys| !keys.mods.is_empty()) else { return };
-        let keys = HotKey::new(Some(shortcut.mods), self.escape.key);
-        self.held_escape = self.hotkeys.register(keys).is_ok().then_some(keys);
+        #[cfg(windows)]
+        let _ = shortcut;
+        #[cfg(windows)]
+        let held = HeldEscape::new(|is_pressed| {
+            let now = Instant::now();
+            later(move |main| main.on_escape(is_pressed, now));
+        });
+        #[cfg(not(windows))]
+        let held = Some(HotKey::new(Some(shortcut.mods), self.escape.key))
+            .and_then(|keys| self.hotkeys.register(keys).ok().map(|()| keys));
+        self.held_escape = held;
     }
 
     fn release_escape(&mut self) {
-        if let Some(keys) = self.held_escape.take() {
+        let _held = self.held_escape.take();
+        #[cfg(not(windows))]
+        if let Some(keys) = _held {
             _ = self.hotkeys.unregister(keys);
         }
     }

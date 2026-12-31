@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::ffi::c_void;
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
@@ -7,12 +8,15 @@ use std::time::{Duration, Instant};
 use arboard::{Set, SetExtWindows};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::winit_030::winit::window::Window;
-use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GetLastError, HWND, LPARAM, POINT, RECT};
+use windows_sys::Win32::Foundation::{
+    ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GetLastError, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
+};
 use windows_sys::Win32::Globalization::{GetLocaleInfoEx, GetUserDefaultLocaleName, LOCALE_SLOCALIZEDLANGUAGENAME};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTOPRIMARY, MONITORINFOEXW, MonitorFromWindow,
 };
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
 };
@@ -20,18 +24,54 @@ use windows_sys::Win32::System::Threading::{
     CreateEventW, GetCurrentProcessId, INFINITE, SetEvent, WaitForSingleObject,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, INPUT, INPUT_KEYBOARD, KEYEVENTF_KEYUP, SendInput, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN,
-    VK_SHIFT, VK_V,
+    GetAsyncKeyState, INPUT, INPUT_KEYBOARD, KEYEVENTF_KEYUP, SendInput, VK_CONTROL, VK_ESCAPE, VK_LWIN, VK_MENU,
+    VK_RWIN, VK_SHIFT, VK_V,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, SetWindowLongPtrW,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    CallNextHookEx, GWL_EXSTYLE, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, HHOOK,
+    KBDLLHOOKSTRUCT, SetWindowLongPtrW, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN,
+    WM_SYSKEYDOWN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 use super::{Area, Screen, Target};
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_NAME: &str = if cfg!(feature = "rehearsal") { "io.loquara.rehearsal" } else { "io.loquara.native" };
+
+thread_local! {
+    static ON_ESCAPE: Cell<Option<fn(bool)>> = const { Cell::new(None) };
+}
+
+/// Escape while somebody holds other keys. Windows keeps Ctrl+Escape for the start menu and gives it to nobody as a
+/// hotkey, so this looks at the keys before Windows does. Needs a thread with an event loop.
+pub struct HeldEscape(HHOOK);
+
+impl HeldEscape {
+    /// Tells whether the key went down or up.
+    pub fn new(on_escape: fn(bool)) -> Option<Self> {
+        ON_ESCAPE.set(Some(on_escape));
+        let hook = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(on_key), GetModuleHandleW(null()), 0) };
+        (!hook.is_null()).then_some(Self(hook))
+    }
+}
+
+impl Drop for HeldEscape {
+    fn drop(&mut self) {
+        unsafe { UnhookWindowsHookEx(self.0) };
+    }
+}
+
+unsafe extern "system" fn on_key(code: i32, message: WPARAM, key: LPARAM) -> LRESULT {
+    let is_escape = || unsafe { (*(key as *const KBDLLHOOKSTRUCT)).vkCode } == u32::from(VK_ESCAPE);
+    if code >= 0
+        && is_escape()
+        && let Some(on_escape) = ON_ESCAPE.get()
+    {
+        on_escape(matches!(message as u32, WM_KEYDOWN | WM_SYSKEYDOWN));
+        return 1;
+    }
+    unsafe { CallNextHookEx(null_mut(), code, message, key) }
+}
 
 /// Whether Windows starts Loquara when somebody logs in.
 pub fn autostarts() -> bool {

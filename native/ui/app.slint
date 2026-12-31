@@ -681,7 +681,7 @@ export component App inherits Window {
                 horizontal-stretch: 1;
                 horizontal-alignment: center;
                 vertical-alignment: center;
-                color: Theme.quiet;
+                color: root.asks ? Theme.ink : Theme.quiet;
                 font-size: 14px;
                 wrap: word-wrap;
                 text: root.asks ? @tr("Esc again to discard")
