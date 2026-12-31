@@ -23,9 +23,7 @@ use crate::platform::Screen;
 use crate::store::{Note, Settings, Store};
 use crate::wave::Wave;
 use crate::worker::{self, Command, Event};
-use crate::{
-    App, LanguageRow, MicrophoneRow, NoteRow, Notice, Overlay, Phase, ScreenRow, Tray, audio, discard, platform,
-};
+use crate::{App, LanguageRow, MicrophoneRow, NoteRow, Notice, Overlay, Phase, ScreenRow, Tray, audio, platform};
 
 #[cfg(not(target_os = "macos"))]
 const SHORTCUTS: [&str; 4] = ["Ctrl+Space", "Ctrl+Shift+Space", "Ctrl+Alt+Space", "F9"];
@@ -37,6 +35,10 @@ const PASTE: &str = if cfg!(target_os = "macos") { "Cmd+V" } else { "Ctrl+V" };
 const HOLD: Duration = Duration::from_millis(450);
 const FRAME: Duration = Duration::from_millis(16);
 const NOTICE: Duration = Duration::from_secs(5);
+/// Whoever discards sooner started by accident.
+const WORTH_KEEPING: Duration = Duration::from_secs(5);
+/// How long a longer one can be taken back. It stays in memory only.
+const UNDO: Duration = Duration::from_secs(8);
 /// A pointer that moves less than this, in points, only clicks.
 const STILL: f32 = 5.0;
 /// The overlay in the settings is this much smaller than the real one.
@@ -405,7 +407,7 @@ impl Main {
             return;
         }
         self.set_phase(Phase::Idle);
-        if !discard::can_be_restored(self.started.elapsed()) {
+        if self.started.elapsed() < WORTH_KEEPING {
             _ = self.commands.send(Command::Discard(self.number));
             return;
         }
@@ -413,7 +415,7 @@ impl Main {
         self.discarded = Some(target);
         self.show_discarded();
         self.show_overlay();
-        self.undo_timer.start(TimerMode::SingleShot, discard::UNDO, || with_main(Main::forget));
+        self.undo_timer.start(TimerMode::SingleShot, UNDO, || with_main(Main::forget));
     }
 
     /// Goes on as if the dictation had been finished instead of discarded.
