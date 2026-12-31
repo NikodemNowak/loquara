@@ -58,8 +58,8 @@ msgstr "Odrzuć"
 msgid "Copied"
 msgstr "Skopiowano"
 
-msgid "The text waits in the clipboard. Press Ctrl+V."
-msgstr "Tekst czeka w schowku. Naciśnij Ctrl+V."
+msgid "The text waits in the clipboard. Press {}."
+msgstr "Tekst czeka w schowku. Naciśnij {}."
 
 msgid "Another app uses {}. Choose other keys in the settings."
 msgstr "Skrótu {} używa inny program. Wybierz inny w ustawieniach."

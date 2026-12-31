@@ -19,7 +19,11 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { shortcut: "Ctrl+Space".to_owned(), languages: Vec::new(), microphone: None }
+        Self {
+            shortcut: if cfg!(target_os = "macos") { "Alt+Space" } else { "Ctrl+Space" }.to_owned(),
+            languages: Vec::new(),
+            microphone: None,
+        }
     }
 }
 

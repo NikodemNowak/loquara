@@ -2621,6 +2621,8 @@ dependencies = [
  "cpal",
  "global-hotkey",
  "loquara-core",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "raw-window-handle",
  "rubato",
  "serde",
@@ -2629,6 +2631,7 @@ dependencies = [
  "slint-build",
  "windows-sys 0.60.2",
  "winresource",
+ "x11rb",
 ]
 
 [[package]]

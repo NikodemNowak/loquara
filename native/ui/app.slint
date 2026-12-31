@@ -207,7 +207,6 @@ export component App inherits Window {
     in property <[NoteRow]> notes;
     in property <[LanguageRow]> languages;
     in property <[MicrophoneRow]> microphones;
-    in property <bool> can-autostart;
     in property <bool> autostart;
     in property <string> version;
     in property <[string]> shortcuts;
@@ -222,6 +221,7 @@ export component App inherits Window {
     property <bool> shows-all-languages;
     // Windows shows our own bar; elsewhere the system draws one.
     in property <bool> has-title-bar;
+    in property <string> paste-keys;
     property <length> top: has-title-bar ? 40px : 0px;
     // Lines do not get longer in a wide window. Rows reach 14px further than their text.
     property <length> side: max(Theme.margin, (root.width - 720px) / 2);
@@ -397,8 +397,8 @@ export component App inherits Window {
                 is-chosen: microphone.is-chosen;
                 clicked => { root.choose-microphone(microphone.id); }
             }
-            if root.can-autostart: Rectangle { height: 14px; }
-            if root.can-autostart: SwitchRow {
+            Rectangle { height: 14px; }
+            SwitchRow {
                 text: @tr("Start with the computer");
                 is-on: root.autostart;
                 clicked => { root.set-autostart(!root.autostart); }
@@ -477,7 +477,7 @@ export component App inherits Window {
                 text: root.phase == Phase.listening ? root.clock
                     : root.phase == Phase.writing ? @tr("Writing")
                     : root.notice == Notice.copied ? @tr("Copied")
-                    : root.notice == Notice.clipboard ? @tr("The text waits in the clipboard. Press Ctrl+V.")
+                    : root.notice == Notice.clipboard ? @tr("The text waits in the clipboard. Press {}.", root.paste-keys)
                     : root.notice == Notice.shortcut-taken ? @tr("Another app uses {}. Choose other keys in the settings.", root.shortcut)
                     : root.notice == Notice.no-microphone ? @tr("The microphone does not work. Check it in the system settings.")
                     : root.notice == Notice.no-speech ? @tr("Nothing was heard.")
@@ -552,7 +552,6 @@ export component Tray inherits SystemTrayIcon {
     callback quit;
     in property <bool> is-listening;
     in property <bool> has-notes;
-    in property <bool> can-autostart;
     in property <bool> autostart;
     // As the menu shows them, behind the name of the command.
     in property <string> keys;
@@ -583,7 +582,7 @@ export component Tray inherits SystemTrayIcon {
             title: @tr("Settings");
             activated => { root.open-settings(); }
         }
-        if root.can-autostart: MenuItem {
+        MenuItem {
             title: @tr("Start with the computer");
             checkable: true;
             checked: root.autostart;

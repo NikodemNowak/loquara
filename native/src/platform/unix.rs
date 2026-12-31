@@ -1,0 +1,67 @@
+//! What macOS and Linux have in common.
+
+use std::io;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::{env, fs};
+
+use raw_window_handle::HasWindowHandle;
+
+use super::WorkArea;
+use crate::store::Store;
+
+#[cfg(target_os = "macos")]
+#[path = "macos.rs"]
+mod desktop;
+#[cfg(not(target_os = "macos"))]
+#[path = "linux.rs"]
+mod desktop;
+
+pub use desktop::{keep_private, keys_released, language_name, locale, press_paste, target};
+
+/// False when Loquara already runs; that one is asked to show itself. Otherwise calls `on_asked` whenever
+/// another start asks for the same.
+pub fn is_first(on_asked: impl Fn() + Send + 'static) -> bool {
+    let Some(folder) = Store::default_folder() else { return true };
+    // A rehearsal does not get in the way of the real one.
+    let socket = folder.join(if cfg!(feature = "rehearsal") { "rehearsal.socket" } else { "show.socket" });
+    if UnixStream::connect(&socket).is_ok() {
+        return false;
+    }
+    // Left behind by one that did not end well.
+    _ = fs::remove_file(&socket);
+    _ = fs::create_dir_all(&folder);
+    if let Ok(listener) = UnixListener::bind(&socket) {
+        std::thread::spawn(move || listener.incoming().for_each(|_| on_asked()));
+    }
+    true
+}
+
+/// Not told here; the size of the screen has to do.
+pub fn work_area() -> Option<WorkArea> {
+    None
+}
+
+pub fn round(_: &impl HasWindowHandle) {}
+
+pub fn float(_: &impl HasWindowHandle) {}
+
+pub fn autostarts() -> bool {
+    desktop::autostart_file().is_some_and(|file| file.exists())
+}
+
+pub fn set_autostart(is_on: bool) -> Result<(), String> {
+    let write = |file: &Path| -> io::Result<()> {
+        if !is_on {
+            return fs::remove_file(file);
+        }
+        fs::create_dir_all(file.parent().unwrap_or(file))?;
+        fs::write(file, desktop::autostart_entry(&env::current_exe()?.display().to_string()))
+    };
+    let file = desktop::autostart_file().ok_or("no home folder")?;
+    write(&file).map_err(|e| e.to_string())
+}
+
+fn home() -> Option<PathBuf> {
+    env::var_os("HOME").map(PathBuf::from)
+}

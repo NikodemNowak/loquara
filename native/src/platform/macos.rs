@@ -1,0 +1,109 @@
+use std::ffi::c_void;
+use std::path::PathBuf;
+use std::ptr::null;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use arboard::{Set, SetExtApple};
+use objc2_app_kit::NSWorkspace;
+use objc2_foundation::{NSLocale, NSString};
+
+use super::home;
+use crate::platform::Target;
+
+const KEY_V: u16 = 9;
+const COMMAND: u64 = 1 << 20;
+/// Shift, Control, Option and Command.
+const MODIFIERS: u64 = 0b1111 << 17;
+
+#[link(name = "ApplicationServices", kind = "framework")]
+unsafe extern "C" {
+    fn CGPreflightPostEventAccess() -> bool;
+    fn CGRequestPostEventAccess() -> bool;
+    fn CGEventCreateKeyboardEvent(source: *const c_void, key: u16, is_down: bool) -> *mut c_void;
+    fn CGEventSetFlags(event: *mut c_void, flags: u64);
+    fn CGEventPost(tap: u32, event: *mut c_void);
+    fn CGEventSourceFlagsState(state: i32) -> u64;
+    fn CFRelease(object: *const c_void);
+}
+
+/// Clipboard managers leave it alone.
+pub fn keep_private(set: Set<'_>) -> Set<'_> {
+    set.exclude_from_history()
+}
+
+/// The app in front, unless it is Loquara.
+pub fn target() -> Option<Target> {
+    let process = NSWorkspace::sharedWorkspace().frontmostApplication()?.processIdentifier() as u32;
+    (process != std::process::id()).then_some(Target { window: 0, process })
+}
+
+/// Waits until the keys of the shortcut are up, or Cmd+V would become something else.
+pub fn keys_released() -> bool {
+    let start = Instant::now();
+    while unsafe { CGEventSourceFlagsState(0) } & MODIFIERS != 0 {
+        if start.elapsed() > Duration::from_secs(2) {
+            return false;
+        }
+        sleep(Duration::from_millis(5));
+    }
+    true
+}
+
+/// The first time macOS asks whether Loquara may do this.
+pub fn press_paste() -> bool {
+    unsafe {
+        if !CGPreflightPostEventAccess() && !CGRequestPostEventAccess() {
+            return false;
+        }
+        for is_down in [true, false] {
+            let event = CGEventCreateKeyboardEvent(null(), KEY_V, is_down);
+            if event.is_null() {
+                return false;
+            }
+            CGEventSetFlags(event, COMMAND);
+            CGEventPost(0, event);
+            CFRelease(event);
+        }
+    }
+    true
+}
+
+/// Such as `pl-PL`.
+pub fn locale() -> String {
+    NSLocale::preferredLanguages().firstObject().map(|tag| tag.to_string()).unwrap_or_default()
+}
+
+/// In the language of the system.
+pub fn language_name(tag: &str) -> Option<String> {
+    let system = NSLocale::localeWithLocaleIdentifier(&NSString::from_str(&locale()));
+    let name = system.localizedStringForLocaleIdentifier(&NSString::from_str(tag)).to_string();
+    let mut letters = name.chars();
+    letters.next().map(|first| first.to_uppercase().chain(letters).collect())
+}
+
+pub fn autostart_file() -> Option<PathBuf> {
+    Some(home()?.join("Library/LaunchAgents/io.loquara.native.plist"))
+}
+
+pub fn autostart_entry(program: &str) -> String {
+    let program = program.replace('&', "&amp;").replace('<', "&lt;");
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>io.loquara.native</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>{program}</string>
+        <string>--hidden</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+</dict>
+</plist>
+"#
+    )
+}

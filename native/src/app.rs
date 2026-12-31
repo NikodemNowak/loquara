@@ -21,13 +21,20 @@ use crate::wave::Wave;
 use crate::worker::{self, Command, Event};
 use crate::{App, LanguageRow, MicrophoneRow, NoteRow, Notice, Overlay, Phase, Tray, audio, platform};
 
+#[cfg(not(target_os = "macos"))]
 const SHORTCUTS: [&str; 4] = ["Ctrl+Space", "Ctrl+Shift+Space", "Ctrl+Alt+Space", "F9"];
+/// macOS changes the keyboard layout with Ctrl+Space.
+#[cfg(target_os = "macos")]
+const SHORTCUTS: [&str; 4] = ["Alt+Space", "Ctrl+Alt+Space", "Cmd+Shift+Space", "F9"];
+const PASTE: &str = if cfg!(target_os = "macos") { "Cmd+V" } else { "Ctrl+V" };
 /// Whoever holds the shortcut longer than this wants the dictation to end when they let go.
 const HOLD: Duration = Duration::from_millis(450);
 const FRAME: Duration = Duration::from_millis(16);
 const NOTICE: Duration = Duration::from_secs(5);
 /// Between the overlay and the edge of the screen, in points.
 const OVERLAY_RISE: f32 = 28.0;
+/// Room for a dock or a panel whose height nobody tells.
+const BAR: f32 = 64.0;
 
 struct Main {
     app: App,
@@ -129,6 +136,8 @@ impl Main {
         });
         app.on_close_window(|| later(|main| _ = main.app.hide()));
         app.set_has_title_bar(cfg!(windows));
+        app.set_paste_keys(PASTE.into());
+        overlay.set_paste_keys(PASTE.into());
         app.on_copy(|at| later(move |main| main.copy(&at)));
         app.on_delete(|at| later(move |main| main.delete(&at)));
         app.on_search(|query| {
@@ -143,7 +152,6 @@ impl Main {
         app.on_look_for_microphones(look_for_microphones);
         app.on_set_autostart(|is_on| later(move |main| main.set_autostart(is_on)));
         app.set_version(env!("CARGO_PKG_VERSION").into());
-        app.set_can_autostart(platform::CAN_AUTOSTART);
         app.window().on_close_requested(|| CloseRequestResponse::HideWindow);
         overlay.on_clicked(|| {
             later(|main| if main.phase == Phase::Idle { main.clear_notice() } else { main.toggle() });
@@ -168,7 +176,6 @@ impl Main {
             });
         });
         tray.on_set_autostart(|is_on| later(move |main| main.set_autostart(is_on)));
-        tray.set_can_autostart(platform::CAN_AUTOSTART);
         tray.on_quit(|| _ = slint::quit_event_loop());
 
         let mut languages: Vec<_> = catalogue::languages()
@@ -395,7 +402,7 @@ impl Main {
             return;
         }
         let overlay = self.overlay.window();
-        if let Some(area) = platform::work_area() {
+        if let Some(area) = platform::work_area().or_else(|| self.screen()) {
             let (width, height) = (380.0 * area.scale, 84.0 * area.scale);
             let x = area.left + ((area.right - area.left) as f32 - width) as i32 / 2;
             let y = area.bottom - (height + OVERLAY_RISE * area.scale) as i32;
@@ -403,6 +410,18 @@ impl Main {
         }
         _ = self.overlay.show();
         overlay.with_winit_window(platform::float);
+    }
+
+    /// Where the system does not tell the room between its bars.
+    fn screen(&self) -> Option<platform::WorkArea> {
+        let monitor = self.app.window().with_winit_window(winit::window::Window::primary_monitor)??;
+        let (at, size, scale) = (monitor.position(), monitor.size(), monitor.scale_factor() as f32);
+        Some(platform::WorkArea {
+            left: at.x,
+            right: at.x + size.width as i32,
+            bottom: at.y + size.height as i32 - (BAR * scale) as i32,
+            scale,
+        })
     }
 
     /// Paints only while there is something to see.
@@ -469,7 +488,7 @@ impl Main {
 
     fn copy(&mut self, at: &str) {
         let Some(note) = self.notes.iter().find(|note| note.at.to_string() == at) else { return };
-        let copied = arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(note.text.as_str()));
+        let copied = platform::copy(&note.text);
         self.tell(if copied.is_ok() { Notice::Copied } else { Notice::Failed });
     }
 

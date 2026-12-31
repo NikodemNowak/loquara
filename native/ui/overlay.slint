@@ -9,6 +9,7 @@ export component Overlay inherits Window {
     in property <bool> is-writing;
     // Told here when nobody sees the main window.
     in property <Notice> notice;
+    in property <string> paste-keys;
     out property <bool> is-dark: Theme.is-dark;
     callback clicked;
 
@@ -42,7 +43,7 @@ export component Overlay inherits Window {
             height: 100%;
             vertical-alignment: center;
             wrap: no-wrap;
-            text: root.notice == Notice.clipboard ? @tr("The text waits in the clipboard. Press Ctrl+V.")
+            text: root.notice == Notice.clipboard ? @tr("The text waits in the clipboard. Press {}.", root.paste-keys)
                 : root.notice == Notice.no-speech ? @tr("Nothing was heard.")
                 : root.is-writing ? @tr("Writing") : root.words == "" ? @tr("Listening") : root.words;
             color: root.words == "" || root.is-writing ? Theme.quiet : Theme.ink;
