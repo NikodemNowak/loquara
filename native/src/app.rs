@@ -110,6 +110,9 @@ fn floating(attributes: WindowAttributes) -> WindowAttributes {
     let attributes = attributes.with_active(false).with_resizable(false).with_window_level(WindowLevel::AlwaysOnTop);
     #[cfg(windows)]
     let attributes = winit::platform::windows::WindowAttributesExtWindows::with_skip_taskbar(attributes, true);
+    // Otherwise window managers give every new window the focus.
+    #[cfg(target_os = "linux")]
+    let attributes = winit::platform::x11::WindowAttributesExtX11::with_override_redirect(attributes, true);
     attributes
 }
 
@@ -401,6 +404,13 @@ impl Main {
         if window.is_visible() && window.with_winit_window(winit::window::Window::has_focus).unwrap_or(false) {
             return;
         }
+        self.place_overlay();
+        _ = self.overlay.show();
+        // The first time the window comes to be only after this, and only then knows its screen.
+        later(Self::place_overlay);
+    }
+
+    fn place_overlay(&mut self) {
         let overlay = self.overlay.window();
         if let Some(area) = platform::work_area().or_else(|| self.screen()) {
             let (width, height) = (380.0 * area.scale, 84.0 * area.scale);
@@ -408,13 +418,14 @@ impl Main {
             let y = area.bottom - (height + OVERLAY_RISE * area.scale) as i32;
             overlay.set_position(PhysicalPosition::new(x, y));
         }
-        _ = self.overlay.show();
         overlay.with_winit_window(platform::float);
     }
 
     /// Where the system does not tell the room between its bars.
     fn screen(&self) -> Option<platform::WorkArea> {
-        let monitor = self.app.window().with_winit_window(winit::window::Window::primary_monitor)??;
+        let monitor = self.overlay.window().with_winit_window(|window| {
+            window.current_monitor().or_else(|| window.primary_monitor()).or_else(|| window.available_monitors().next())
+        })??;
         let (at, size, scale) = (monitor.position(), monitor.size(), monitor.scale_factor() as f32);
         Some(platform::WorkArea {
             left: at.x,
