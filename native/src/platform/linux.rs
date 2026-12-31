@@ -15,6 +15,7 @@ use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, KEY_PRESS_EVENT, KEY_RELE
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
+pub use super::clipboard::{Saved, restore, save};
 use super::home;
 use crate::platform::{Area, Screen, Target};
 

@@ -6,18 +6,19 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use arboard::{Set, SetExtApple};
-use objc2::runtime::{AnyObject, Bool, Imp, Sel};
+use objc2::rc::{Retained, autoreleasepool};
+use objc2::runtime::{AnyObject, Bool, Imp, ProtocolObject, Sel};
 use objc2::{AnyThread, MainThreadMarker, msg_send, sel};
 use objc2_app_kit::{
-    NSColor, NSEvent, NSNormalWindowLevel, NSScreen, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow,
-    NSWorkspace,
+    NSColor, NSEvent, NSNormalWindowLevel, NSPasteboard, NSPasteboardItem, NSScreen, NSTrackingArea,
+    NSTrackingAreaOptions, NSView, NSWindow, NSWorkspace,
 };
-use objc2_foundation::{NSLocale, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSArray, NSData, NSLocale, NSPoint, NSRect, NSSize, NSString, ns_string};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::winit_030::winit::window::Window;
 
 use super::home;
-use crate::platform::{Area, Screen, Target};
+use crate::platform::{Area, PATIENCE, Screen, Target};
 
 const KEY_V: u16 = 9;
 const COMMAND: u64 = 1 << 20;
@@ -38,6 +39,48 @@ unsafe extern "C" {
 /// Clipboard managers leave it alone.
 pub fn keep_private(set: Set<'_>) -> Set<'_> {
     set.exclude_from_history()
+}
+
+/// Every item with all its kinds of content.
+pub struct Saved(Vec<Vec<(String, Vec<u8>)>>);
+
+/// None when it is not known what is there.
+pub fn save() -> Option<Saved> {
+    let until = Instant::now() + PATIENCE;
+    autoreleasepool(|_| {
+        let items = NSPasteboard::generalPasteboard().pasteboardItems()?;
+        let content = |item: Retained<NSPasteboardItem>| {
+            let types = item.types();
+            // Better a part of it than a long wait.
+            let types = types.iter().take_while(|_| Instant::now() < until);
+            types.filter_map(|kind| Some((kind.to_string(), item.dataForType(&kind)?.to_vec()))).collect()
+        };
+        Some(Saved(items.iter().map(content).collect()))
+    })
+}
+
+pub fn restore(Saved(items): Saved) -> Result<(), String> {
+    autoreleasepool(|_| {
+        let items: Vec<_> = items
+            .into_iter()
+            .map(|content| {
+                let item = NSPasteboardItem::new();
+                for (kind, data) in content {
+                    item.setData_forType(&NSData::from_vec(data), &NSString::from_str(&kind));
+                }
+                ProtocolObject::from_retained(item)
+            })
+            .collect();
+        let pasteboard = NSPasteboard::generalPasteboard();
+        pasteboard.clearContents();
+        if items.is_empty() {
+            return Ok(());
+        }
+        let is_back = pasteboard.writeObjects(&NSArray::from_retained_slice(&items));
+        // It may be a password that was kept out of the history. Otherwise it is there already.
+        pasteboard.setString_forType(ns_string!(""), ns_string!("org.nspasteboard.ConcealedType"));
+        if is_back { Ok(()) } else { Err("macOS refused it".to_owned()) }
+    })
 }
 
 /// The app in front, unless it is Loquara.

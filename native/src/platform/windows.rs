@@ -5,6 +5,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use arboard::{Set, SetExtWindows};
+use clipboard_win::raw;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::winit_030::winit::window::Window;
 use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GetLastError, HWND, LPARAM, POINT, RECT};
@@ -28,7 +29,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
-use super::{Area, Screen, Target};
+use super::{Area, PATIENCE, Screen, Target};
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_NAME: &str = if cfg!(feature = "rehearsal") { "io.loquara.rehearsal" } else { "io.loquara.native" };
@@ -160,6 +161,69 @@ pub fn float(window: &impl HasWindowHandle) {
 /// Leaves no copy in the clipboard history or in the cloud.
 pub fn keep_private(set: Set<'_>) -> Set<'_> {
     set.exclude_from_history().exclude_from_cloud()
+}
+
+/// Every kind of content with its number.
+pub struct Saved(Vec<(u32, Vec<u8>)>);
+
+/// None when it is not known what is there.
+pub fn save() -> Option<Saved> {
+    let _open = clipboard_win::Clipboard::new_attempts(10).ok()?;
+    let until = Instant::now() + PATIENCE;
+    let mut saved: Vec<(u32, Vec<u8>)> = Vec::new();
+    // Better a part of it than a long wait.
+    for kind in raw::EnumFormats::new().take_while(|_| Instant::now() < until) {
+        // Windows makes the others of the same family out of the first one.
+        let has_family = |family: &[u32]| family.contains(&kind) && saved.iter().any(|(kind, _)| family.contains(kind));
+        if !is_memory(kind) || has_family(&PICTURES) || has_family(&TEXTS) {
+            continue;
+        }
+        let mut content = Vec::new();
+        if raw::get_vec(kind, &mut content).is_ok() {
+            saved.push((kind, content));
+        }
+    }
+    Some(Saved(saved))
+}
+
+/// CF_DIB and CF_DIBV5.
+const PICTURES: [u32; 2] = [8, 17];
+/// CF_UNICODETEXT, CF_TEXT and CF_OEMTEXT.
+const TEXTS: [u32; 3] = [13, 1, 7];
+
+/// Whether the content is a piece of memory. The rest are drawings, for which there is a picture as well, and
+/// what belongs to the program that copied.
+fn is_memory(kind: u32) -> bool {
+    match kind {
+        // Bitmaps, metafiles, palettes, what the owner draws, and everything private.
+        2 | 3 | 9 | 14 | 0x80..=0x3ff => false,
+        0xc000.. => raw::format_name_big(kind).is_none_or(|name| !{
+            !matches!(
+                &*name,
+                "DataObject" | "Ole Private Data" | "CanIncludeInClipboardHistory" | "CanUploadToCloudClipboard"
+            )
+        }),
+        _ => true,
+    }
+}
+
+pub fn restore(Saved(content): Saved) -> Result<(), String> {
+    let _open = clipboard_win::Clipboard::new_attempts(10).map_err(|e| e.to_string())?;
+    raw::empty().map_err(|e| e.to_string())?;
+    if content.is_empty() {
+        return Ok(());
+    }
+    // First, as it may be a password that was kept out of the history. Otherwise it is there already.
+    for name in ["CanIncludeInClipboardHistory", "CanUploadToCloudClipboard"] {
+        let kind = raw::register_format(name).ok_or("no way to keep it private")?;
+        raw::set_without_clear(kind.get(), &[0; 4]).map_err(|e| e.to_string())?;
+    }
+    for (kind, content) in content {
+        if let Err(reason) = raw::set_without_clear(kind, &content) {
+            eprintln!("format {kind} of the clipboard is lost: {reason}");
+        }
+    }
+    Ok(())
 }
 
 /// The window in front, unless it is one of ours.

@@ -2618,6 +2618,7 @@ version = "0.15.0"
 dependencies = [
  "arboard",
  "chrono",
+ "clipboard-win",
  "cpal",
  "global-hotkey",
  "loquara-core",

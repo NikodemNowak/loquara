@@ -9,6 +9,9 @@ use raw_window_handle::HasWindowHandle;
 
 use crate::store::Store;
 
+#[cfg(not(target_os = "macos"))]
+#[path = "linux_clipboard.rs"]
+mod clipboard;
 #[cfg(target_os = "macos")]
 #[path = "macos.rs"]
 mod desktop;
@@ -16,7 +19,10 @@ mod desktop;
 #[path = "linux.rs"]
 mod desktop;
 
-pub use desktop::{float, keep_private, keys_released, language_name, locale, pointer, press_paste, screens, target};
+pub use desktop::{
+    Saved, float, keep_private, keys_released, language_name, locale, pointer, press_paste, restore, save, screens,
+    target,
+};
 
 /// False when Loquara already runs; that one is asked to show itself. Otherwise calls `on_asked` whenever
 /// another start asks for the same.
