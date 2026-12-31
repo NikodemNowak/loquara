@@ -781,7 +781,10 @@ impl Main {
     }
 
     fn set_autostart(&mut self, is_on: bool) {
-        if let Err(reason) = platform::set_autostart(is_on) {
+        // Somebody may have done the same in the system meanwhile.
+        if is_on != platform::autostarts()
+            && let Err(reason) = platform::set_autostart(is_on)
+        {
             eprintln!("the start with the computer was not changed: {reason}");
             self.tell(Notice::Failed);
         }
