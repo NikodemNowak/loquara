@@ -13,11 +13,13 @@ pub struct Settings {
     pub shortcut: String,
     /// Codes of the languages somebody speaks, the likeliest first.
     pub languages: Vec<String>,
+    /// The one the system uses, unless somebody chose another.
+    pub microphone: Option<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { shortcut: "Ctrl+Space".to_owned(), languages: Vec::new() }
+        Self { shortcut: "Ctrl+Space".to_owned(), languages: Vec::new(), microphone: None }
     }
 }
 
@@ -155,7 +157,11 @@ mod tests {
     fn settings_survive_and_broken_ones_are_replaced() {
         let store = store("settings");
         assert_eq!(store.settings(), Settings::default());
-        let settings = Settings { shortcut: "F9".to_owned(), languages: vec!["pl".to_owned()] };
+        let settings = Settings {
+            shortcut: "F9".to_owned(),
+            languages: vec!["pl".to_owned()],
+            microphone: Some("a:b".to_owned()),
+        };
         store.save_settings(&settings).unwrap();
         assert_eq!(store.settings(), settings);
         fs::write(store.folder.join("settings.json"), "{").unwrap();

@@ -8,7 +8,7 @@ const RATE: u32 = 16_000;
 /// How many samples the resampler takes at a time; about 10 ms.
 const CHUNK: usize = 480;
 
-/// Records from the default microphone until it is dropped.
+/// Records until it is dropped.
 pub struct Microphone {
     _stream: cpal::Stream,
     pub rate: u32,
@@ -16,11 +16,15 @@ pub struct Microphone {
 
 impl Microphone {
     /// `on_sound` gets mono samples at `rate`, `on_lost` is called when the microphone goes away.
+    /// Without the `chosen` one the microphone of the system does the job.
     pub fn open(
+        chosen: Option<&str>,
         on_sound: impl FnMut(Vec<f32>) + Send + 'static,
         on_lost: impl FnMut(String) + Send + 'static,
     ) -> Result<Self, String> {
-        let device = cpal::default_host().default_input_device().ok_or("no microphone")?;
+        let host = cpal::default_host();
+        let chosen = chosen.and_then(|id| host.device_by_id(&id.parse().ok()?));
+        let device = chosen.or_else(|| host.default_input_device()).ok_or("no microphone")?;
         let supported = device.default_input_config().map_err(|e| e.to_string())?;
         let config = supported.config();
         let rate = config.sample_rate;
@@ -35,6 +39,16 @@ impl Microphone {
         stream.play().map_err(|e| e.to_string())?;
         Ok(Self { _stream: stream, rate })
     }
+}
+
+/// Identifiers and names of all of them.
+pub fn microphones() -> Vec<(String, String)> {
+    let devices = cpal::default_host().input_devices().into_iter().flatten();
+    let mut found: Vec<_> = devices
+        .filter_map(|device| Some((device.id().ok()?.to_string(), device.description().ok()?.name().to_owned())))
+        .collect();
+    found.sort_by_key(|(_, name)| name.to_lowercase());
+    found
 }
 
 fn build<T: SizedSample>(
@@ -111,6 +125,14 @@ impl Downsampler {
 mod tests {
     use super::*;
     use std::f64::consts::TAU;
+
+    #[test]
+    fn microphones_are_found_again() {
+        let host = cpal::default_host();
+        for (id, name) in microphones() {
+            assert!(host.device_by_id(&id.parse().unwrap()).is_some(), "{name}");
+        }
+    }
 
     #[test]
     fn keeps_length_and_pitch() {

@@ -27,17 +27,20 @@ pub struct WorkArea {
 mod windows {
     use std::ffi::c_void;
     use std::mem::{size_of, zeroed};
-    use std::ptr::null;
+    use std::ptr::{null, null_mut};
     use std::thread::sleep;
     use std::time::{Duration, Instant};
 
     use arboard::{Clipboard, SetExtWindows};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND};
+    use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GetLastError, HWND};
     use windows_sys::Win32::Globalization::{GetLocaleInfoEx, GetUserDefaultLocaleName, LOCALE_SLOCALIZEDLANGUAGENAME};
     use windows_sys::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DwmSetWindowAttribute};
     use windows_sys::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromWindow,
+    };
+    use windows_sys::Win32::System::Registry::{
+        HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
     };
     use windows_sys::Win32::System::Threading::{
         CreateEventW, GetCurrentProcessId, INFINITE, SetEvent, WaitForSingleObject,
@@ -52,6 +55,42 @@ mod windows {
     };
 
     use super::{Target, WorkArea};
+
+    pub const CAN_AUTOSTART: bool = true;
+    const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+    const RUN_NAME: &str = if cfg!(feature = "rehearsal") { "io.loquara.rehearsal" } else { "io.loquara.native" };
+
+    /// Whether Windows starts Loquara when somebody logs in.
+    pub fn autostarts() -> bool {
+        let (key, name) = (wide(RUN), wide(RUN_NAME));
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_SZ,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+            )
+        };
+        status == ERROR_SUCCESS
+    }
+
+    pub fn set_autostart(is_on: bool) -> Result<(), String> {
+        let (key, name) = (wide(RUN), wide(RUN_NAME));
+        let status = if is_on {
+            let program = std::env::current_exe().map_err(|e| e.to_string())?;
+            let command = wide(&format!("\"{}\" --hidden", program.display()));
+            let size = size_of_val(command.as_slice()) as u32;
+            unsafe {
+                RegSetKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), REG_SZ, command.as_ptr().cast(), size)
+            }
+        } else {
+            unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr()) }
+        };
+        if status == ERROR_SUCCESS { Ok(()) } else { Err(format!("error {status}")) }
+    }
 
     fn wide(text: &str) -> Vec<u16> {
         text.encode_utf16().chain([0]).collect()
@@ -219,6 +258,16 @@ mod other {
     use raw_window_handle::HasWindowHandle;
 
     use super::{Target, WorkArea};
+
+    pub const CAN_AUTOSTART: bool = false;
+
+    pub fn autostarts() -> bool {
+        false
+    }
+
+    pub fn set_autostart(_: bool) -> Result<(), String> {
+        Err("not here yet".to_owned())
+    }
 
     pub fn is_first(_: impl Fn() + Send + 'static) -> bool {
         true

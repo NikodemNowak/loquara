@@ -13,6 +13,7 @@ pub struct Microphone {
 
 impl Microphone {
     pub fn open(
+        _: Option<&str>,
         mut on_sound: impl FnMut(Vec<f32>) + Send + 'static,
         _: impl FnMut(String) + Send + 'static,
     ) -> Result<Self, String> {

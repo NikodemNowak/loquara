@@ -1,12 +1,10 @@
-import { ListView } from "std-widgets.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme, Label, TextButton } from "theme.slint";
 import { TitleBar } from "titlebar.slint";
-import { Overlay } from "overlay.slint";
-export { Overlay }
+import { Overlay, Notice } from "overlay.slint";
+export { Overlay, Notice }
 
 export enum Phase { idle, listening, writing }
-
-export enum Notice { none, copied, clipboard, shortcut-taken, no-microphone, no-speech, failed, download-failed }
 
 export struct NoteRow {
     at: string,
@@ -24,6 +22,13 @@ export struct LanguageRow {
     is-chosen: bool,
     // Per cent, or -1.
     download: int,
+}
+
+export struct MicrophoneRow {
+    // Empty for whichever the system uses.
+    id: string,
+    name: string,
+    is-chosen: bool,
 }
 
 component NoteItem inherits Rectangle {
@@ -85,30 +90,106 @@ component NoteItem inherits Rectangle {
     }
 }
 
-component LanguageItem inherits Rectangle {
-    in property <LanguageRow> language;
+component Heading inherits HorizontalLayout {
+    in property <string> text;
+    padding-left: 14px;
+    padding-right: 14px;
+    padding-top: 22px;
+    padding-bottom: 8px;
+    Text {
+        text: root.text;
+        color: Theme.quiet;
+        font-size: 14px;
+        wrap: word-wrap;
+    }
+}
+
+/// One of several things to choose.
+component Choice inherits Rectangle {
+    in property <string> name;
+    in property <bool> is-chosen;
+    // Per cent, or -1.
+    in property <int> download: -1;
     callback clicked;
     height: 42px;
     border-radius: 10px;
-    background: touch.has-hover ? Theme.fill : transparent;
+    background: touch.pressed ? Theme.pressed : touch.has-hover ? Theme.fill : transparent;
     accessible-role: checkbox;
     accessible-checkable: true;
-    accessible-checked: root.language.is-chosen;
-    accessible-label: root.language.name;
+    accessible-checked: root.is-chosen;
+    accessible-label: root.name;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 12px;
+        Label {
+            text: root.name;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        if root.download >= 0: Text {
+            vertical-alignment: center;
+            color: Theme.quiet;
+            font-size: 14px;
+            text: @tr("Downloading, {}%", root.download);
+        }
+        if root.download < 0 && root.is-chosen: VerticalLayout {
+            alignment: center;
+            Path {
+                width: 14px;
+                height: 10px;
+                viewbox-width: 14;
+                viewbox-height: 10;
+                stroke: Theme.ink;
+                stroke-width: 2px;
+                commands: "M 1 5 L 5 9 L 13 1";
+            }
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component SwitchRow inherits Rectangle {
+    in property <string> text;
+    in property <bool> is-on;
+    callback clicked;
+    height: 42px;
+    border-radius: 10px;
+    background: touch.pressed ? Theme.pressed : touch.has-hover ? Theme.fill : transparent;
+    accessible-role: switch;
+    accessible-checkable: true;
+    accessible-checked: root.is-on;
+    accessible-label: root.text;
     accessible-action-default => { root.clicked(); }
     HorizontalLayout {
         padding-left: 14px;
         padding-right: 14px;
         Label {
-            text: root.language.name;
+            text: root.text;
             vertical-alignment: center;
             horizontal-stretch: 1;
         }
-        Text {
-            vertical-alignment: center;
-            color: Theme.quiet;
-            font-size: 14px;
-            text: root.language.download >= 0 ? @tr("Downloading, {}%", root.language.download) : root.language.is-chosen ? "✓" : "";
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 40px;
+                height: 24px;
+                border-radius: 12px;
+                background: root.is-on ? Theme.ink : Theme.pressed;
+                Rectangle {
+                    x: root.is-on ? 19px : 3px;
+                    width: 18px;
+                    height: 18px;
+                    border-radius: 9px;
+                    background: root.is-on ? Theme.page : Theme.quiet;
+                    animate x { duration: 140ms; easing: ease-out; }
+                }
+            }
         }
     }
     touch := TouchArea {
@@ -125,6 +206,10 @@ export component App inherits Window {
     in property <string> clock;
     in property <[NoteRow]> notes;
     in property <[LanguageRow]> languages;
+    in property <[MicrophoneRow]> microphones;
+    in property <bool> can-autostart;
+    in property <bool> autostart;
+    in property <string> version;
     in property <[string]> shortcuts;
     in property <string> shortcut;
     in property <Notice> notice;
@@ -134,6 +219,7 @@ export component App inherits Window {
     out property <bool> is-dark: Theme.is-dark;
     out property <length> wave-width: self.width;
     in-out property <bool> in-settings;
+    property <bool> shows-all-languages;
     // Windows shows our own bar; elsewhere the system draws one.
     in property <bool> has-title-bar;
     property <length> top: has-title-bar ? 40px : 0px;
@@ -151,6 +237,16 @@ export component App inherits Window {
     callback search(string);
     callback choose-language(string);
     callback choose-shortcut(string);
+    callback choose-microphone(string);
+    callback set-autostart(bool);
+    // Microphones come and go, so they are looked up every time.
+    callback look-for-microphones;
+    changed in-settings => {
+        if root.in-settings {
+            root.look-for-microphones();
+            root.shows-all-languages = false;
+        }
+    }
 
     title: "Loquara";
     icon: @image-url("icons/icon-256.png");
@@ -215,6 +311,16 @@ export component App inherits Window {
         if root.notes.length == 0: VerticalLayout {
             alignment: center;
             spacing: 10px;
+            if root.query == "": HorizontalLayout {
+                alignment: center;
+                padding-bottom: 18px;
+                Image {
+                    source: @image-url("icons/icon-256.png");
+                    width: 84px;
+                    height: 84px;
+                    image-rendering: smooth;
+                }
+            }
             Text {
                 text: root.query != "" ? @tr("Nothing found") : root.download >= 0 ? @tr("Your language is downloading, {}%", root.download) : @tr("Press {} and speak", root.shortcut);
                 color: Theme.ink;
@@ -263,58 +369,81 @@ export component App inherits Window {
         visible: root.wave.width > 0;
     }
 
-    if root.in-settings && root.phase == Phase.idle: VerticalLayout {
-        padding-left: root.side - 14px;
-        padding-right: root.side - 14px;
-        padding-top: root.top + (root.has-title-bar ? 12px : 24px);
-        padding-bottom: 100px;
-        spacing: 10px;
-        HorizontalLayout {
-            padding-left: 14px;
-            Text {
-                text: @tr("Shortcut");
-                color: Theme.quiet;
-                font-size: 14px;
+    if root.in-settings && root.phase == Phase.idle: ScrollView {
+        y: root.top;
+        width: 100%;
+        height: root.height - root.top - 96px;
+        content-width: self.visible-width;
+        content-height: page.preferred-height;
+        page := VerticalLayout {
+            width: 100%;
+            padding-left: root.side - 14px;
+            padding-right: root.side - 14px;
+            padding-top: root.has-title-bar ? 4px : 16px;
+            padding-bottom: 20px;
+            Heading { text: @tr("Shortcut"); }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                for keys in root.shortcuts: TextButton {
+                    text: keys;
+                    is-strong: keys == root.shortcut;
+                    clicked => { root.choose-shortcut(keys); }
+                }
             }
-        }
-        HorizontalLayout {
-            spacing: 6px;
-            alignment: start;
-            for keys in root.shortcuts: TextButton {
-                text: keys;
-                is-strong: keys == root.shortcut;
-                clicked => { root.choose-shortcut(keys); }
+            Heading { text: @tr("Microphone"); }
+            for microphone in root.microphones: Choice {
+                name: microphone.id == "" ? @tr("The one the system uses") : microphone.name;
+                is-chosen: microphone.is-chosen;
+                clicked => { root.choose-microphone(microphone.id); }
             }
-        }
-        HorizontalLayout {
-            padding-left: 14px;
-            padding-top: 10px;
-            Text {
-                text: @tr("Your languages. Loquara notices which of them you speak.");
-                color: Theme.quiet;
-                font-size: 14px;
-                wrap: word-wrap;
+            if root.can-autostart: Rectangle { height: 14px; }
+            if root.can-autostart: SwitchRow {
+                text: @tr("Start with the computer");
+                is-on: root.autostart;
+                clicked => { root.set-autostart(!root.autostart); }
             }
-        }
-        ListView {
-            for language in root.languages: LanguageItem {
-                language: language;
-                clicked => { root.choose-language(language.code); }
+            Heading { text: @tr("Your languages. Loquara notices which of them you speak."); }
+            for language in root.languages: VerticalLayout {
+                if language.is-chosen || root.shows-all-languages || !root.has-language: Choice {
+                    name: language.name;
+                    is-chosen: language.is-chosen;
+                    download: language.download;
+                    clicked => { root.choose-language(language.code); }
+                }
             }
-        }
-        HorizontalLayout {
-            padding-left: 14px;
-            padding-right: 14px;
-            alignment: space-between;
-            Text {
-                text: @tr("Speech never leaves this computer.");
-                color: Theme.quiet;
-                font-size: 13px;
+            if root.has-language && !root.shows-all-languages: HorizontalLayout {
+                alignment: start;
+                TextButton {
+                    text: @tr("More languages");
+                    is-quiet: true;
+                    clicked => { root.shows-all-languages = true; }
+                }
             }
-            Text {
-                text: "Made with Slint";
-                color: Theme.quiet;
-                font-size: 13px;
+            HorizontalLayout {
+                padding: 14px;
+                padding-top: 36px;
+                spacing: 16px;
+                VerticalLayout {
+                    alignment: center;
+                    Image {
+                        source: @image-url("icons/icon-256.png");
+                        width: 52px;
+                        height: 52px;
+                        image-rendering: smooth;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 4px;
+                    Label { text: "Loquara " + root.version; }
+                    Text {
+                        text: @tr("Speech never leaves this computer.") + " Made with Slint.";
+                        color: Theme.quiet;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                }
             }
         }
     }
@@ -415,21 +544,50 @@ export component App inherits Window {
 
 export component Tray inherits SystemTrayIcon {
     callback open;
+    callback open-settings;
     callback toggle;
+    callback discard;
+    callback copy-last;
+    callback set-autostart(bool);
     callback quit;
     in property <bool> is-listening;
+    in property <bool> has-notes;
+    in property <bool> can-autostart;
+    in property <bool> autostart;
+    // As the menu shows them, behind the name of the command.
+    in property <string> keys;
     icon: @image-url("icons/icon-64.png");
     tooltip: "Loquara";
     title: "Loquara";
     clicked => { root.open(); }
     Menu {
         MenuItem {
-            title: root.is-listening ? @tr("Done") : @tr("Dictate");
+            title: (root.is-listening ? @tr("Done") : @tr("Dictate")) + root.keys;
             activated => { root.toggle(); }
         }
+        if root.is-listening: MenuItem {
+            title: @tr("Discard");
+            activated => { root.discard(); }
+        }
+        MenuItem {
+            title: @tr("Copy the last note");
+            enabled: root.has-notes;
+            activated => { root.copy-last(); }
+        }
+        MenuSeparator { }
         MenuItem {
             title: @tr("Open Loquara");
             activated => { root.open(); }
+        }
+        MenuItem {
+            title: @tr("Settings");
+            activated => { root.open-settings(); }
+        }
+        if root.can-autostart: MenuItem {
+            title: @tr("Start with the computer");
+            checkable: true;
+            checked: root.autostart;
+            activated => { root.set-autostart(!root.autostart); }
         }
         MenuSeparator { }
         MenuItem {

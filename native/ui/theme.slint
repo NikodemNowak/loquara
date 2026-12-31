@@ -23,6 +23,7 @@ export component Label inherits Text {
 export component TextButton inherits Rectangle {
     in property <string> text;
     in property <bool> is-strong;
+    in property <bool> is-quiet;
     callback clicked;
     height: 34px;
     border-radius: 17px;
@@ -36,7 +37,7 @@ export component TextButton inherits Rectangle {
         padding-right: 14px;
         Label {
             text: root.text;
-            color: root.is-strong ? Theme.page : Theme.ink;
+            color: root.is-strong ? Theme.page : root.is-quiet ? Theme.quiet : Theme.ink;
             vertical-alignment: center;
         }
     }

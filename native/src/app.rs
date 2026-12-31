@@ -19,7 +19,7 @@ use slint::{CloseRequestResponse, ComponentHandle, Image, ModelRc, PhysicalPosit
 use crate::store::{Note, Settings, Store};
 use crate::wave::Wave;
 use crate::worker::{self, Command, Event};
-use crate::{App, LanguageRow, NoteRow, Notice, Overlay, Phase, Tray, platform};
+use crate::{App, LanguageRow, MicrophoneRow, NoteRow, Notice, Overlay, Phase, Tray, audio, platform};
 
 const SHORTCUTS: [&str; 4] = ["Ctrl+Space", "Ctrl+Shift+Space", "Ctrl+Alt+Space", "F9"];
 /// Whoever holds the shortcut longer than this wants the dictation to end when they let go.
@@ -139,13 +139,36 @@ impl Main {
         });
         app.on_choose_language(|code| later(move |main| main.choose_language(&code)));
         app.on_choose_shortcut(|keys| later(move |main| main.choose_shortcut(&keys)));
+        app.on_choose_microphone(|id| later(move |main| main.choose_microphone(&id)));
+        app.on_look_for_microphones(look_for_microphones);
+        app.on_set_autostart(|is_on| later(move |main| main.set_autostart(is_on)));
+        app.set_version(env!("CARGO_PKG_VERSION").into());
+        app.set_can_autostart(platform::CAN_AUTOSTART);
         app.window().on_close_requested(|| CloseRequestResponse::HideWindow);
-        overlay.on_clicked(|| later(Main::toggle));
+        overlay.on_clicked(|| {
+            later(|main| if main.phase == Phase::Idle { main.clear_notice() } else { main.toggle() });
+        });
         tray.on_open(|| later(Main::open));
         // The taskbar is in front then, not the window somebody writes in.
         tray.on_toggle(|| {
             later(|main| if main.phase == Phase::Listening { main.finish(None) } else { main.toggle() });
         });
+        tray.on_discard(|| later(Main::discard));
+        tray.on_copy_last(|| {
+            later(|main| {
+                if let Some(newest) = main.notes.first() {
+                    main.copy(&newest.at.to_string());
+                }
+            });
+        });
+        tray.on_open_settings(|| {
+            later(|main| {
+                main.app.set_in_settings(true);
+                main.open();
+            });
+        });
+        tray.on_set_autostart(|is_on| later(move |main| main.set_autostart(is_on)));
+        tray.set_can_autostart(platform::CAN_AUTOSTART);
         tray.on_quit(|| _ = slint::quit_event_loop());
 
         let mut languages: Vec<_> = catalogue::languages()
@@ -199,6 +222,7 @@ impl Main {
         self.show_notes();
         self.fetch_missing();
         self.register();
+        self.show_autostart();
         if !std::env::args().any(|arg| arg == "--hidden") {
             self.open();
         }
@@ -220,6 +244,9 @@ impl Main {
             _ = self.hotkeys.unregister(old);
         }
         self.app.set_shortcut(self.settings.shortcut.as_str().into());
+        // Windows puts what follows a tab at the right edge of the menu.
+        let gap = if cfg!(windows) { "\t" } else { "  " };
+        self.tray.set_keys(format!("{gap}{}", self.settings.shortcut).into());
         self.shortcut =
             self.settings.shortcut.parse::<HotKey>().ok().filter(|keys| self.hotkeys.register(*keys).is_ok());
         if self.shortcut.is_none() {
@@ -271,12 +298,13 @@ impl Main {
             return self.open();
         }
         self.number += 1;
-        _ = self.commands.send(Command::Start(self.number, ready));
+        _ = self.commands.send(Command::Start(self.number, ready, self.settings.microphone.clone()));
         self.started = Instant::now();
         self.words.clear();
         self.app.set_words("".into());
         self.app.set_tentative("".into());
         self.overlay.set_words("".into());
+        self.overlay.set_notice(Notice::None);
         self.app.set_notice(Notice::None);
         self.set_phase(Phase::Listening);
         self.show_overlay();
@@ -388,7 +416,9 @@ impl Main {
         self.drawn = Instant::now();
         if !self.wave.advance(passed, self.level, self.phase != Phase::Idle) {
             self.frames.stop();
-            _ = self.overlay.hide();
+            if self.overlay.get_notice() == Notice::None {
+                _ = self.overlay.hide();
+            }
             self.app.set_wave(Image::default());
             return;
         }
@@ -434,6 +464,7 @@ impl Main {
             })
             .collect();
         self.app.set_notes(ModelRc::new(VecModel::from(rows)));
+        self.tray.set_has_notes(!self.notes.is_empty());
     }
 
     fn copy(&mut self, at: &str) {
@@ -448,6 +479,40 @@ impl Main {
             eprintln!("the note was not deleted: {reason}");
         }
         self.show_notes();
+    }
+
+    // Settings
+
+    fn choose_microphone(&mut self, id: &str) {
+        self.settings.microphone = (!id.is_empty()).then(|| id.to_owned());
+        self.save_settings();
+        look_for_microphones();
+    }
+
+    fn show_microphones(&self, found: Vec<(String, String)>) {
+        let chosen = self.settings.microphone.as_deref().filter(|id| found.iter().any(|(known, _)| known == id));
+        let system = MicrophoneRow { is_chosen: chosen.is_none(), ..Default::default() };
+        let others = found.iter().map(|(id, name)| MicrophoneRow {
+            id: id.into(),
+            name: name.into(),
+            is_chosen: chosen == Some(id),
+        });
+        let rows: Vec<_> = [system].into_iter().chain(others).collect();
+        self.app.set_microphones(ModelRc::new(VecModel::from(rows)));
+    }
+
+    fn set_autostart(&mut self, is_on: bool) {
+        if let Err(reason) = platform::set_autostart(is_on) {
+            eprintln!("the start with the computer was not changed: {reason}");
+            self.tell(Notice::Failed);
+        }
+        self.show_autostart();
+    }
+
+    fn show_autostart(&self) {
+        let is_on = platform::autostarts();
+        self.app.set_autostart(is_on);
+        self.tray.set_autostart(is_on);
     }
 
     // Languages
@@ -539,13 +604,28 @@ impl Main {
         if notice == Notice::ShortcutTaken {
             return self.notice_timer.stop();
         }
-        let app = self.app.as_weak();
-        self.notice_timer.start(TimerMode::SingleShot, NOTICE, move || {
-            if let Some(app) = app.upgrade() {
-                app.set_notice(Notice::None);
-            }
-        });
+        if matches!(notice, Notice::Clipboard | Notice::NoSpeech) {
+            self.overlay.set_notice(notice);
+            self.show_overlay();
+        }
+        self.notice_timer.start(TimerMode::SingleShot, NOTICE, || with_main(Main::clear_notice));
     }
+
+    fn clear_notice(&mut self) {
+        self.app.set_notice(Notice::None);
+        self.overlay.set_notice(Notice::None);
+        if self.phase == Phase::Idle {
+            _ = self.overlay.hide();
+        }
+    }
+}
+
+/// On a thread, because the system may take its time.
+fn look_for_microphones() {
+    thread::spawn(|| {
+        let found = audio::microphones();
+        later(move |main| main.show_microphones(found));
+    });
 }
 
 /// On a thread, because it waits for the keys and for the other app.

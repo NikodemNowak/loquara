@@ -20,7 +20,7 @@ const UNLOAD_AFTER: Duration = Duration::from_secs(120);
 
 pub enum Command {
     /// Every dictation has a number, which also comes with its events.
-    Start(u32, Vec<String>),
+    Start(u32, Vec<String>, Option<String>),
     Finish(u32),
     Discard(u32),
     /// Sound from the microphone with this number.
@@ -89,11 +89,11 @@ impl Worker {
             };
             let Some(command) = command else { return };
             match command {
-                Command::Start(number, languages) => {
+                Command::Start(number, languages, microphone) => {
                     is_loaded = true;
                     self.session = None;
                     self.number = number;
-                    match self.start(&languages) {
+                    match self.start(&languages, microphone.as_deref()) {
                         Ok(session) => self.session = Some(session),
                         Err(event) => self.tell(event),
                     }
@@ -114,11 +114,12 @@ impl Worker {
         (self.on_event)(self.number, event);
     }
 
-    fn start(&mut self, languages: &[String]) -> Result<Session, Event> {
+    fn start(&mut self, languages: &[String], microphone: Option<&str>) -> Result<Session, Event> {
         let number = self.number;
         let (sound, lost) = (self.commands.clone(), self.commands.clone());
         // First, so that no word is missed. The sound waits in the queue.
         let microphone = Microphone::open(
+            microphone,
             move |samples| _ = sound.send(Command::Sound(number, samples)),
             move |reason| _ = lost.send(Command::Lost(number, reason)),
         )

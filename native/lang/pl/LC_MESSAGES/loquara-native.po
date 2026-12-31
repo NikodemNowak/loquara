@@ -102,3 +102,18 @@ msgstr "Przywróć"
 
 msgid "Close"
 msgstr "Zamknij"
+
+msgid "Copy the last note"
+msgstr "Kopiuj ostatnią notatkę"
+
+msgid "Start with the computer"
+msgstr "Uruchamiaj razem z komputerem"
+
+msgid "More languages"
+msgstr "Więcej języków"
+
+msgid "Microphone"
+msgstr "Mikrofon"
+
+msgid "The one the system uses"
+msgstr "Ten, którego używa system"

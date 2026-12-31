@@ -1,10 +1,14 @@
 import { Theme } from "theme.slint";
 
+export enum Notice { none, copied, clipboard, shortcut-taken, no-microphone, no-speech, failed, download-failed }
+
 /// The light of a voice above whatever somebody writes in, with the last words below it.
 export component Overlay inherits Window {
     in property <image> wave;
     in property <string> words;
     in property <bool> is-writing;
+    // Told here when nobody sees the main window.
+    in property <Notice> notice;
     out property <bool> is-dark: Theme.is-dark;
     callback clicked;
 
@@ -18,6 +22,7 @@ export component Overlay inherits Window {
 
     Image {
         source: root.wave;
+        visible: root.notice == Notice.none;
         y: 2px;
         width: 100%;
         height: 54px;
@@ -27,7 +32,7 @@ export component Overlay inherits Window {
     // The newest words stay in sight; older ones leave on the left.
     Rectangle {
         x: 20px;
-        y: 54px;
+        y: root.notice == Notice.none ? 54px : 31px;
         width: root.width - 40px;
         height: 22px;
         clip: true;
@@ -37,7 +42,9 @@ export component Overlay inherits Window {
             height: 100%;
             vertical-alignment: center;
             wrap: no-wrap;
-            text: root.is-writing ? @tr("Writing") : root.words == "" ? @tr("Listening") : root.words;
+            text: root.notice == Notice.clipboard ? @tr("The text waits in the clipboard. Press Ctrl+V.")
+                : root.notice == Notice.no-speech ? @tr("Nothing was heard.")
+                : root.is-writing ? @tr("Writing") : root.words == "" ? @tr("Listening") : root.words;
             color: root.words == "" || root.is-writing ? Theme.quiet : Theme.ink;
             font-size: 14px;
             font-weight: 500;

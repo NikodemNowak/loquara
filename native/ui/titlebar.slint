@@ -41,6 +41,17 @@ export component TitleBar inherits Rectangle {
     }
     HorizontalLayout {
         padding-left: 32px;
+        spacing: 0px;
+        VerticalLayout {
+            alignment: center;
+            Image {
+                source: @image-url("icons/icon-40.png");
+                width: 20px;
+                height: 20px;
+                image-rendering: smooth;
+            }
+        }
+        Rectangle { width: 10px; }
         Label {
             text: "Loquara";
             color: Theme.quiet;
