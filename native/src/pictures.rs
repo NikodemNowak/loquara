@@ -90,7 +90,7 @@ fn pictures() {
     overlay.show().unwrap();
     let [for_app, for_overlay] = &WINDOWS.with_borrow(Clone::clone)[..] else { panic!("two windows") };
 
-    let clicks = Rc::new(Cell::new([0; 3]));
+    let clicks = Rc::new(Cell::new([0; 4]));
     let count = |index: usize| {
         let clicks = clicks.clone();
         move || {
@@ -102,6 +102,7 @@ fn pictures() {
     overlay.on_discarded_it(count(0));
     overlay.on_finished(count(1));
     overlay.on_restored(count(2));
+    overlay.on_dropped(count(3));
 
     for (language, scale, is_dark) in [
         ("pl", 1.0, true),
@@ -142,12 +143,20 @@ fn pictures() {
                 point(for_overlay, Some(at));
                 take(what);
             }
-            clicks.set([0; 3]);
+            clicks.set([0; 4]);
             press(for_overlay, left);
             press(for_overlay, right);
             // The body does nothing by itself.
             press(for_overlay, (width / 2.0, 12.0));
-            assert_eq!(clicks.get(), [1, 1, 0]);
+            assert_eq!(clicks.get(), [1, 1, 0, 1]);
+            // Somebody who holds it lets go of another button first.
+            let position = LogicalPosition::new(width / 2.0, 12.0);
+            for_overlay.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+            for_overlay.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Right });
+            for_overlay.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Right });
+            assert_eq!(clicks.get(), [1, 1, 0, 1]);
+            for_overlay.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+            assert_eq!(clicks.get(), [1, 1, 0, 2]);
             point(for_overlay, None);
             overlay.set_is_listening(false);
             overlay.set_is_writing(true);
@@ -157,7 +166,7 @@ fn pictures() {
             take("discarded");
             press(for_overlay, (overlay.get_box_width() - if is_small { 30.0 } else { 80.0 }, height / 2.0));
             press(for_overlay, left);
-            assert_eq!(clicks.get(), [1, 1, 1]);
+            assert_eq!(clicks.get()[..3], [1, 1, 1]);
             point(for_overlay, None);
             overlay.set_can_restore(false);
             for (what, notice) in [("clipboard", Notice::Clipboard), ("nothing", Notice::NoSpeech)] {

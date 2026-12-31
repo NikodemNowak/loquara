@@ -85,7 +85,9 @@ export component Overlay inherits Window {
             if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
                 root.grabbed(self.mouse-x, self.mouse-y);
             }
-            if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+            // Another button may go up while this one still holds it.
+            if event.kind == PointerEventKind.cancel
+                || (event.button == PointerEventButton.left && event.kind == PointerEventKind.up) {
                 root.dropped();
             }
         }
