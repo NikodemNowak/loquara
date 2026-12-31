@@ -6,6 +6,11 @@ export { Overlay, Notice, Palette }
 
 export enum Phase { idle, listening, writing }
 
+// What happens to it while somebody dictates.
+@rust-attr(derive(serde::Serialize, serde::Deserialize))
+@rust-attr(serde(rename_all = "lowercase"))
+export enum Music { muffle, lower, pause, leave }
+
 export struct NoteRow {
     at: string,
     text: string,
@@ -294,6 +299,8 @@ export component App inherits Window {
     in property <image> large-sample;
     // A discarded dictation can still be taken back.
     in property <bool> can-restore;
+    in property <Music> music;
+    in property <bool> is-mac;
     in property <bool> autostart;
     in property <string> version;
     in property <[string]> shortcuts;
@@ -326,6 +333,7 @@ export component App inherits Window {
     callback choose-language(string);
     callback choose-shortcut(string);
     callback choose-microphone(string);
+    callback choose-music(Music);
     callback set-autostart(bool);
     callback choose-size(bool);
     callback choose-screen(string);
@@ -522,6 +530,27 @@ export component App inherits Window {
                 name: microphone.id == "" ? @tr("The one the system uses") : microphone.name;
                 is-chosen: microphone.is-chosen;
                 clicked => { root.choose-microphone(microphone.id); }
+            }
+            Heading { text: @tr("Music while dictating"); }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                for music in [Music.muffle, Music.lower, Music.pause, Music.leave]: TextButton {
+                    text: music == Music.muffle ? @tr("Muffle") : music == Music.lower ? @tr("Lower") : music == Music.pause ? @tr("Pause") : @tr("Leave as it is");
+                    is-strong: music == root.music;
+                    clicked => { root.choose-music(music); }
+                }
+            }
+            if root.music == Music.muffle || (root.music == Music.pause && root.is-mac): HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                padding-top: 8px;
+                Text {
+                    text: root.music == Music.pause ? @tr("Works with Spotify and Music. Everything else is lowered.") : @tr("As if it came from the next room. Calls are left alone.") + (root.is-mac ? " " + @tr("To muffle other apps, Loquara has to hear them, so macOS asks you once. Nothing of it is kept.") : "");
+                    color: Theme.quiet;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
             }
             Rectangle { height: 14px; }
             SwitchRow {

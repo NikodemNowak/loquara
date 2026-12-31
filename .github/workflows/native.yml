@@ -85,6 +85,39 @@ jobs:
 
       - run: cargo build --locked --release
 
+      - name: Muffle the music of another app (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ffmpeg mpv mpv-mpris pulseaudio pulseaudio-utils libasound2-plugins
+          for server in pulseaudio pipewire; do
+            if [ $server = pipewire ]; then
+              sudo apt-get install -y pipewire pipewire-pulse pipewire-alsa wireplumber
+            fi
+            timeout 600 dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24" \
+              bash tests/music.sh $server target/rehearsal/release/loquara "$PWD/speech-en.wav" target/release/loquara
+          done
+
+      # The runner has no loudspeaker, so it gets one that ends in a microphone.
+      - name: Muffle the music of another app (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 15
+        run: |
+          brew install --quiet ffmpeg switchaudio-osx
+          brew install --quiet --cask blackhole-2ch
+          sudo killall coreaudiod
+          sleep 5
+          bash tests/music.sh macos target/rehearsal/release/loquara "$PWD/speech-en.wav" target/release/loquara
+
+      - uses: LABSN/sound-ci-helpers@19599c3a177e6420c061a473b5aa63d1bc73c925 # v1
+        if: runner.os == 'Windows'
+
+      - name: Muffle the music of another app (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 15
+        run: |
+          choco install ffmpeg -y --no-progress > /dev/null
+          bash tests/music.sh windows target/rehearsal/release/loquara.exe "$PWD/speech-en.wav" target/release/loquara.exe
+
       # Only that it starts and draws; nobody speaks here.
       - name: Start it (macOS)
         if: runner.os == 'macOS'

@@ -5,6 +5,7 @@
 mod app;
 mod audio;
 mod discard;
+mod music;
 #[cfg(test)]
 mod pictures;
 mod place;
@@ -18,6 +19,9 @@ mod worker;
 slint::include_modules!();
 
 fn main() {
+    if std::env::args().any(|argument| argument == music::GIVE_BACK) {
+        return music::guard();
+    }
     if let Err(reason) = app::run() {
         eprintln!("Loquara: {reason}");
         std::process::exit(1);
