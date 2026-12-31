@@ -31,7 +31,7 @@ pub fn target() -> Option<Target> {
             let property = x.get_property(false, window, name, kind, 0, 1)?.reply()?;
             Ok(property.value32().and_then(|mut values| values.next()).unwrap_or(0))
         };
-        // While a grabbed key is down the focus may belong to nobody, so the window manager is asked first.
+        // The focus itself may be on a part of the window.
         let mut window = number(x.setup().roots[screen].root, b"_NET_ACTIVE_WINDOW", AtomEnum::WINDOW)?;
         if window == 0 {
             window = x.get_input_focus()?.reply()?.focus;

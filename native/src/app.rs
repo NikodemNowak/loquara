@@ -1,6 +1,6 @@
 //! Ties the windows, the shortcut and the dictation together. All of it runs on the main thread.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::error::Error;
 use std::sync::mpsc::Sender;
@@ -71,6 +71,8 @@ struct Main {
 
 thread_local! {
     static MAIN: RefCell<Option<Main>> = const { RefCell::new(None) };
+    /// While the window of the overlay is being made; it has no title yet to tell it by.
+    static IS_OVERLAY: Cell<bool> = const { Cell::new(false) };
 }
 
 fn with_main(act: impl FnOnce(&mut Main)) {
@@ -94,7 +96,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         .backend_name("winit".into())
         .renderer_name("software".into())
         .with_winit_window_attributes_hook(|attributes| {
-            if attributes.title == "Loquara overlay" { floating(attributes) } else { shadowed(attributes) }
+            let attributes = shadowed(attributes);
+            if IS_OVERLAY.get() { floating(attributes) } else { attributes }
         })
         .select()?;
     let main = Main::new(Store::open(Store::default_folder().ok_or("no folder for the notes")?)?)?;
@@ -125,7 +128,13 @@ fn shadowed(attributes: WindowAttributes) -> WindowAttributes {
 
 impl Main {
     fn new(store: Store) -> Result<Self, Box<dyn Error>> {
-        let (app, overlay, tray) = (App::new()?, Overlay::new()?, Tray::new()?);
+        let app = App::new()?;
+        app.window();
+        IS_OVERLAY.set(true);
+        let overlay = Overlay::new()?;
+        overlay.window();
+        IS_OVERLAY.set(false);
+        let tray = Tray::new()?;
         let commands = worker::spawn(store.models(), |number, event| later(move |main| main.on_event(number, event)));
         let hotkeys = GlobalHotKeyManager::new()?;
         GlobalHotKeyEvent::set_event_handler(Some(|event: GlobalHotKeyEvent| {
