@@ -32,6 +32,7 @@ Press a shortcut, say it, press again. The text lands where you were typing. Spe
 
 - `Ctrl+Space` starts and ends dictation (`Alt+Space` on macOS). Or hold the keys while you speak. `Esc` discards.
 - Words appear in a small overlay while you speak. The text is inserted once, when you finish, and your clipboard is given back.
+- Music in other apps sounds as if it came from the next room while you dictate. In the settings you can have it lowered, paused or left alone instead. Calls are never touched. On Linux this needs `pactl`, from `pulseaudio-utils`.
 - Speak any of the languages you chose; Loquara tells them apart.
 - Every dictation stays in your notes until you delete it.
 
