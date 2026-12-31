@@ -20,7 +20,8 @@ pub struct Wave {
     smooth: f32,
     /// When and how loud, oldest first.
     history: VecDeque<(f32, f32)>,
-    light: Vec<[f32; 3]>,
+    /// Red, green and blue of one column, apart so that the processor can add up several pixels at once.
+    light: [Vec<f32>; 3],
 }
 
 impl Wave {
@@ -45,30 +46,36 @@ impl Wave {
     pub fn draw(&mut self, width: u32, height: u32, scale: f32, inset: f32, is_dark: bool) -> Image {
         let mut picture = SharedPixelBuffer::<Rgba8Pixel>::new(width, height);
         let (columns, rows) = (width as usize, height as usize);
-        self.light.clear();
-        self.light.resize(columns * rows, [0.0; 3]);
+        let pixels = picture.make_mut_slice();
+        self.light.iter_mut().for_each(|part| part.resize(rows, 0.0));
         let levels = self.recent();
         let open = ease(self.open);
         let (points, middle) = (width as f32 / scale, height as f32 / scale / 2.0);
         let unit = (points * 0.405).min(180.0);
         let line = 1.7 * (0.4 + 0.6 * open);
         let swing = (middle - 4.0) / 1.34 * open;
+        let half = points / 2.0;
+        let shown = if open < 1.0 { half * (open * 1.6).min(1.0) } else { f32::INFINITY };
+        let colours: [_; BANDS] = std::array::from_fn(|band| tint(share(band)));
 
+        let [reds, greens, blues] = &mut self.light;
         let mut before = [0.0; BANDS];
         for column in 0..=columns {
             let d = (column as f32 / scale - points * 0.46) / unit;
             let split = smooth((d + 0.55) / 1.05);
             let swing = swing * (-(d.abs() / 0.95).powf(2.4)).exp() * loudness(&levels, 0.32 + d * 0.3);
             let (slow, fast) = (d * 6.6 - self.now * 5.2, d * 11.3 - self.now * 7.1 + 1.3);
-            let mut neighbour = None;
+            let x = (column as f32 - 0.5) / scale;
+            let ends = smooth((x - inset) / 34.0) * smooth((points - x - inset) / 34.0);
+            let visible = ends * smooth((shown - (x - half).abs()) / 60.0) * (open * 3.0).min(1.0);
+            let (mut neighbour, mut highest, mut lowest) = (None, rows, 0);
             for (band, before) in before.iter_mut().enumerate() {
-                let part = (band as f32 + 0.5) / BANDS as f32;
-                let turn = (part - 0.5) * split;
+                let turn = (share(band) - 0.5) * split;
                 let wave = (slow + turn * (d * 2.772 + 1.5)).sin() + 0.34 * (fast + turn * (d * 3.39 + 1.0)).sin();
                 let y = middle - swing * wave;
                 let steep = (y - *before) * scale;
                 *before = y;
-                if column == 0 {
+                if column == 0 || visible == 0.0 {
                     continue;
                 }
                 let upright = 1.0 / (1.0 + steep * steep).sqrt();
@@ -76,36 +83,30 @@ impl Wave {
                 let apart = neighbour.replace(y).map_or(0.0, |other: f32| (y - other).abs() * upright * 1.3);
                 let soft = apart.max(0.5 / scale);
                 let reach = (line + soft) / upright;
-                let top = ((y - reach) * scale).max(0.0) as usize;
                 let bottom = (((y + reach) * scale).ceil() as usize).min(rows);
-                let colour = tint(part);
-                for row in top..bottom {
+                // A loud voice gets a little out of the picture.
+                let top = (((y - reach) * scale).max(0.0) as usize).min(bottom);
+                (highest, lowest) = (highest.min(top), lowest.max(bottom));
+                let [red, green, blue] = colours[band];
+                let lights = reds[top..bottom].iter_mut().zip(&mut greens[top..bottom]).zip(&mut blues[top..bottom]);
+                for (row, ((reds, greens), blues)) in (top as i32..).zip(lights) {
                     let away = ((row as f32 + 0.5) / scale - y).abs() * upright;
                     let body = 1.0 - smooth((away - line + soft) / (2.0 * soft));
-                    let pixel = &mut self.light[row * columns + column - 1];
-                    for (sum, part) in pixel.iter_mut().zip(colour) {
-                        *sum += part * body;
-                    }
+                    *reds += red * body;
+                    *greens += green * body;
+                    *blues += blue * body;
                 }
             }
-        }
-
-        let half = points / 2.0;
-        let shown = if open < 1.0 { half * (open * 1.6).min(1.0) } else { f32::INFINITY };
-        let visible: Vec<f32> = (0..columns)
-            .map(|column| {
-                let x = (column as f32 + 0.5) / scale;
-                let ends = smooth((x - inset) / 34.0) * smooth((points - x - inset) / 34.0);
-                ends * smooth((shown - (x - half).abs()) / 60.0) * (open * 3.0).min(1.0)
-            })
-            .collect();
-        for (index, (pixel, light)) in picture.make_mut_slice().iter_mut().zip(&self.light).enumerate() {
-            let [red, green, blue] = light.map(|part| part.min(1.0));
-            let alpha = red.max(green).max(blue);
-            // Light shines on a dark page. A light page loses the same light instead, so white turns black.
-            let shine = |part: f32| if is_dark { part } else { alpha - part };
-            let byte = |part: f32| (part * visible[index % columns] * 255.0) as u8;
-            *pixel = Rgba8Pixel::new(byte(shine(red)), byte(shine(green)), byte(shine(blue)), byte(alpha));
+            for row in highest..lowest {
+                let [red, green, blue] =
+                    [&mut *reds, &mut *greens, &mut *blues].map(|part| std::mem::take(&mut part[row]).min(1.0));
+                let alpha = red.max(green).max(blue);
+                // Light shines on a dark page. A light page loses the same light instead, so white turns black.
+                let shine = |part: f32| if is_dark { part } else { alpha - part };
+                let byte = |part: f32| (part * visible * 255.0) as u8;
+                pixels[row * columns + column - 1] =
+                    Rgba8Pixel::new(byte(shine(red)), byte(shine(green)), byte(shine(blue)), byte(alpha));
+            }
         }
         Image::from_rgba8_premultiplied(picture)
     }
@@ -135,6 +136,11 @@ impl Wave {
     }
 }
 
+/// Where a band lies between the warm and the cool side.
+fn share(band: usize) -> f32 {
+    (band as f32 + 0.5) / BANDS as f32
+}
+
 /// Colour at `part` from 0 (warm) to 1 (cool). All bands add up to twice white, which keeps the line solid
 /// where they begin to part.
 fn tint(part: f32) -> [f32; 3] {
@@ -161,4 +167,20 @@ fn smooth(value: f32) -> f32 {
 
 fn ease(part: f32) -> f32 {
     if part < 0.5 { 4.0 * part.powi(3) } else { 1.0 - (2.0 - 2.0 * part).powi(3) / 2.0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_loudest_voice_can_be_drawn() {
+        let mut wave = Wave::default();
+        for step in 0..600 {
+            wave.advance(1.0 / 60.0, 1.0, true);
+            // Of the window, of the small overlay, and of one that is only coming to be.
+            let (width, height) = [(700, 170), (148, 40), (1, 1), (0, 0)][step % 4];
+            wave.draw(width, height, 1.0, 0.0, true);
+        }
+    }
 }
