@@ -549,7 +549,9 @@ impl Main {
             return;
         }
         self.place_overlay();
-        _ = self.overlay.show();
+        if !self.overlay.window().is_visible() {
+            _ = self.overlay.show();
+        }
         // The first time the window comes to be only after this, and only then knows its screen.
         later(Self::place_overlay);
     }
