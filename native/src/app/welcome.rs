@@ -467,7 +467,8 @@ impl Main {
                 later(move |main| main.on_preview(number, news));
             }));
             welcome.drawn = Instant::now();
-            welcome.frames.start(TimerMode::Repeated, FRAME, || {
+            let frame = if tries("slow") { FRAME * 3 } else { FRAME };
+            welcome.frames.start(TimerMode::Repeated, frame, || {
                 with_main(|main| {
                     if let Some(welcome) = &mut main.welcome {
                         welcome.paint();
@@ -652,6 +653,13 @@ impl Welcome {
     fn paint(&mut self) {
         let passed = self.drawn.elapsed().as_secs_f32();
         self.drawn = Instant::now();
+        eprintln!("paint after {passed}");
+        if tries("nopaint") {
+            return;
+        }
+        if tries("kick") {
+            self.window.window().with_winit_window(Window::request_redraw);
+        }
         self.wave.advance(passed, self.level, true);
         let scale = self.window.window().scale_factor();
         let (width, height) = (self.window.get_wave_width() * scale, self.window.get_wave_height() * scale);
@@ -659,7 +667,14 @@ impl Welcome {
     }
 }
 
+fn tries(what: &str) -> bool {
+    std::env::var("LOQUARA_TRY").is_ok_and(|all| all.contains(what))
+}
+
 fn show(window: &WelcomeWindow) {
+    if tries("noshow") && window.window().is_visible() {
+        return;
+    }
     _ = window.show();
     window.window().with_winit_window(|window| {
         platform::round(window);
