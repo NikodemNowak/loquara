@@ -206,7 +206,10 @@ if [ $system = pulseaudio ] || [ $system = pipewire ]; then
     pactl set-default-sink headphones
     output=headphones
     sleep 2
-    is_lowered
+    # Still quieter, and heard there.
+    listen meanwhile
+    within "$low" -30 -5
+    within "$high" -200 -8
     press ctrl+space
     is_as_before
     pactl set-default-sink speakers
