@@ -749,7 +749,7 @@ impl Main {
     fn next_screen(&mut self) {
         let count = self.screens_shown.len();
         let next = self.chosen_screen().map_or(0, |index| index + 1);
-        self.choose_screen(Some(next).filter(|_| next < count && count > 1));
+        self.choose_screen((next < count && count > 1).then_some(next));
     }
 
     /// Among those in the settings.
