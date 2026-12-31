@@ -80,7 +80,9 @@ function Save-Screen($name) {
 
 $env:LOQUARA_SOUND = $Sound
 $env:LOCALAPPDATA = Join-Path $env:TEMP ([Guid]::NewGuid())
-[void](New-Item -ItemType Directory $env:LOCALAPPDATA)
+[void](New-Item -ItemType Directory "$env:LOCALAPPDATA\io.loquara.native")
+# Or the first start would come before.
+'{"languages":["en"]}' | Set-Content "$env:LOCALAPPDATA\io.loquara.native\settings.json"
 $loquara = Start-Process $App --hidden -PassThru
 try {
     foreach ($second in 1..180) {

@@ -59,6 +59,8 @@ case "shortcut":
     option[1].post(tap: .cghidEventTap)
     usleep(60_000)
 case "escape": press(53, [])
+case "return": press(36, [])
+case "shift-tab": press(48, .maskShift)
 case "move": mouse(.mouseMoved, number(2), number(3))
 case "click":
     mouse(.leftMouseDown, number(2), number(3))
