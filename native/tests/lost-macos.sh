@@ -127,7 +127,10 @@ check "the words are a note after that" has_notes $((before + 1))
 kill -9 $app 2> /dev/null
 
 echo "- the recognition fails in the middle"
-LOQUARA_FAIL=8 begin
+# The old bash of macOS does not pass it on otherwise.
+export LOQUARA_FAIL=8
+begin
+unset LOQUARA_FAIL
 before=$(count)
 hands shortcut
 sleep 11
