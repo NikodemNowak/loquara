@@ -137,8 +137,20 @@ pub fn spawn(store: Store, on_event: impl Fn(u32, Event) + Send + 'static) -> io
         store,
         number: 0,
     };
-    thread::Builder::new().name("dictation".to_owned()).spawn(move || worker.run(&queue))?;
+    thread::Builder::new().name("dictation".to_owned()).spawn(move || {
+        #[cfg(target_os = "macos")]
+        choose_kernel(&worker.store);
+        worker.run(&queue);
+    })?;
     Ok(commands)
+}
+
+/// New Macs have a unit that multiplies matrices. A check of a few milliseconds finds out whether it is right and faster.
+#[cfg(target_os = "macos")]
+fn choose_kernel(store: &Store) {
+    if let Some(folder) = store.models().parent() {
+        eprintln!("{}", loquara_core::kernel::choose(folder, env!("CARGO_PKG_VERSION")));
+    }
 }
 
 impl Worker {

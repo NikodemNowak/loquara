@@ -50,7 +50,7 @@ impl Client {
     fn new() -> Result<Self, Box<dyn Error>> {
         let (x, screen) = RustConnection::connect(None)?;
         let window = x.generate_id()?;
-        let root = x.setup().roots[screen].root;
+        let root = x.setup().roots.get(screen).ok_or("no such screen")?.root;
         let events = CreateWindowAux::new().event_mask(EventMask::PROPERTY_CHANGE);
         x.create_window(0, window, root, 0, 0, 1, 1, 0, WindowClass::INPUT_ONLY, 0, &events)?;
         let atom = |name: &[u8]| -> Result<u32, Box<dyn Error>> { Ok(x.intern_atom(false, name)?.reply()?.atom) };
