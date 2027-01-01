@@ -157,7 +157,11 @@ fn attend(choice: Choice, file: &Path, stop: &Stop) {
         // What cannot be paused is lowered.
     }
     let mut muffled = if choice == Choice::Muffle { system::muffle(&rules, &mut volumes, stop) } else { None };
-    volumes.lower(system::knobs(&rules, muffled.as_ref()), LOWERED, volumes::PACE, stop);
+    volumes.lower(system::        let now = system::knobs(&rules, None);
+        // On a Mac there is none as long as somebody listens, which may be over.
+        let may_change = cfg!(target_os = "macos") && now.is_empty();
+        if !may_change && now.iter().all(|knob| volumes.has(&**knob)) {
+s(&rules, muffled.as_ref()), LOWERED, volumes::PACE, stop);
     while !stop.comes_within(LOOK) {
         if let Some(room) = &mut muffled {
             // The headphones may have been pulled out.
