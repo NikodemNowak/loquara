@@ -14,11 +14,30 @@
 
 Press a shortcut, say it, press again. The text lands where you were typing. Speech is recognized on your computer or phone and is never sent anywhere: no account, no ads, no analytics. The internet is used only to download a language, 30–40 MB each. About 75 are available.
 
-## Coming soon
+## Download
 
-Loquara for Windows, macOS, Linux, Android and iOS is being finished. It works, it will be free, and all of its code is already here: this repository holds the desktop app, [loquara-mobile](https://github.com/NikodemNowak/loquara-mobile) the phones. Watch the releases of this repository to hear when it is ready, or [build it yourself](#build).
+| | |
+|---|---|
+| **Windows** 10 and 11 | [Installer](https://github.com/NikodemNowak/loquara/releases/latest/download/Loquara-Windows-x64-setup.exe), or [one file](https://github.com/NikodemNowak/loquara/releases/latest/download/Loquara-Windows-x64.exe) to run without installing |
+| **macOS**, Apple silicon | [Loquara-macOS-arm64.dmg](https://github.com/NikodemNowak/loquara/releases/latest/download/Loquara-macOS-arm64.dmg) |
+| **Arch Linux, Omarchy** | [Loquara-Arch-x64.pkg.tar.zst](https://github.com/NikodemNowak/loquara/releases/latest/download/Loquara-Arch-x64.pkg.tar.zst), see below |
+| **Ubuntu 24.04** or newer, **Debian 13** | [Loquara-Linux-x64.deb](https://github.com/NikodemNowak/loquara/releases/latest/download/Loquara-Linux-x64.deb) |
+| Other Linux, with glibc 2.39 or newer | [Loquara-Linux-x64.tar.gz](https://github.com/NikodemNowak/loquara/releases/latest/download/Loquara-Linux-x64.tar.gz) |
+| **Android** | [in testing on Google Play](#android-test) |
+| **iPhone** | being finished in [loquara-mobile](https://github.com/NikodemNowak/loquara-mobile) |
 
-What you find under Releases today is the previous app.
+Windows and macOS do not know the app yet and ask before its first start. On Windows press *More info*, then *Run anyway*. On macOS open it once, then press *Open Anyway* in *System Settings → Privacy & Security*, and allow the microphone and Accessibility when Loquara asks.
+
+On Arch Linux and Omarchy:
+
+```bash
+curl -LO https://github.com/NikodemNowak/loquara/releases/latest/download/Loquara-Arch-x64.pkg.tar.zst
+sudo pacman -U Loquara-Arch-x64.pkg.tar.zst
+```
+
+### Wayland
+
+In Hyprland, Omarchy included, the shortcut works at once. In Sway, bind a key to `loquara --toggle` and install `wtype`, which inserts the text; niri should work the same way but was not tested. Under Wayland GNOME and KDE let no app press keys in others. Bind a key to `loquara --toggle` in the system settings; if the text does not get into your program, it is in your notes, ready to copy. In an X11 session everything works.
 
 ## Android test
 

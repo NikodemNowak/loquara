@@ -5,12 +5,13 @@ on:
     branches: [native]
     paths: ["native/**", ".github/workflows/native.yml"]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: native-${{ github.ref }}
+  group: native-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -208,3 +209,36 @@ jobs:
             native/Loquara-*
             native/*.png
             native/pictures
+
+  arch:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: loquara-native-linux-x64
+          path: native/packed
+      - name: Pack (Arch Linux)
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          mkdir arch
+          cp packaging/PKGBUILD "$(find packed -name Loquara-Linux-x64.tar.gz)" arch
+          docker run --rm -v "$PWD/arch:/arch" -w /arch -e VERSION="$VERSION" archlinux:latest bash -c '
+            set -e
+            pacman -Syu --noconfirm --needed base-devel > /dev/null
+            useradd -m person
+            chown -R person /arch
+            # Everything it needs comes with the installation below.
+            su person -c "VERSION=$VERSION PKGEXT=.pkg.tar.zst makepkg --nodeps"
+            pacman -U --noconfirm loquara-*.pkg.tar.zst
+            ! ldd /usr/bin/loquara | grep "not found"'
+          sudo mv arch/loquara-*.pkg.tar.zst Loquara-Arch-x64.pkg.tar.zst
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: loquara-native-arch-x64
+          path: native/Loquara-Arch-x64.pkg.tar.zst
+          if-no-files-found: error

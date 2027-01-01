@@ -57,6 +57,19 @@ pub fn keep_to_x11() -> bool {
     wayland::is_here() && env::var_os("DISPLAY").is_some_and(|display| !display.is_empty())
 }
 
+/// Omarchy leaves the size of X11 windows to themselves, and nothing tells them what it should be. For the beginning,
+/// before there are threads.
+pub fn learn_scale() {
+    const NAME: &str = "WINIT_X11_SCALE_FACTOR";
+    if env::var_os(NAME).is_none()
+        && keep_to_x11()
+        && let Some(scale) = hyprland::scale()
+    {
+        // SAFETY: nothing else runs yet.
+        unsafe { env::set_var(NAME, scale.to_string()) };
+    }
+}
+
 /// Clipboard managers leave it alone.
 pub fn keep_private(set: Set<'_>) -> Set<'_> {
     set.exclude_from_history()

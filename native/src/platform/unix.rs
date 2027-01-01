@@ -26,7 +26,7 @@ pub use desktop::{
     screens, target, target_behind_menu,
 };
 #[cfg(target_os = "linux")]
-pub use desktop::{hyprland, keep_to_x11};
+pub use desktop::{hyprland, keep_to_x11, learn_scale};
 
 /// False when Loquara already runs; that one gets the order. Otherwise calls `on_asked` whenever another start
 /// brings one.

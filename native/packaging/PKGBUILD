@@ -1,0 +1,20 @@
+# Packs the release build for Arch Linux and Omarchy. VERSION comes from native.yml, next to Loquara-Linux-x64.tar.gz.
+pkgname=loquara
+pkgver=$VERSION
+pkgrel=1
+pkgdesc="Private dictation on your own computer: press a shortcut, speak, and the text lands where you type"
+arch=(x86_64)
+url="https://loquara.app"
+license=(Apache-2.0)
+depends=(alsa-lib fontconfig gcc-libs glibc hicolor-icon-theme libxkbcommon libxkbcommon-x11 xorg-xwayland)
+optdepends=("wtype: to insert the text in Sway and niri" "libpulse: to muffle other apps while you dictate")
+source=(Loquara-Linux-x64.tar.gz)
+sha256sums=(SKIP)
+options=(!strip !debug)
+
+package() {
+    install -Dm755 loquara/loquara "$pkgdir/usr/bin/loquara"
+    install -Dm644 loquara/loquara.desktop "$pkgdir/usr/share/applications/loquara.desktop"
+    install -Dm644 loquara/loquara.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/loquara.png"
+    install -Dm644 loquara/LICENSE "$pkgdir/usr/share/licenses/loquara/LICENSE"
+}

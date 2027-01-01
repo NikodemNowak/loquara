@@ -4,6 +4,7 @@ name: wayland
 on:
   push:
     branches: [linux-wayland]
+  workflow_call:
   pull_request:
     paths: ["native/src/platform/**", "native/tests/wayland.sh", ".github/workflows/wayland.yml"]
   schedule:
@@ -14,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: wayland-${{ github.ref }}
+  group: wayland-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

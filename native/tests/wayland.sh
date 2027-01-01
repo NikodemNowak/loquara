@@ -59,6 +59,7 @@ case $compositor in
     hyprland)
         # Without the picture at the start, and like Omarchy.
         cat > "$XDG_DATA_HOME/hyprland.lua" <<'LUA'
+hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 2 })
 hl.config({ xwayland = { force_zero_scaling = true }, misc = { disable_hyprland_logo = true } })
 LUA
         Hyprland -c "$XDG_DATA_HOME/hyprland.lua" --i-am-really-stupid > "$log" 2>&1 &

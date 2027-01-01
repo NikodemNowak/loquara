@@ -144,6 +144,8 @@ fn later(act: impl FnOnce(&mut Main) + Send + 'static) {
 }
 
 pub fn run() -> Result<(), Box<dyn Error>> {
+    #[cfg(target_os = "linux")]
+    platform::learn_scale();
     let order = Order::from_arguments();
     if !platform::is_first(order, |order| later(move |main| main.obey(order))) || order == Order::Discard {
         return Ok(());

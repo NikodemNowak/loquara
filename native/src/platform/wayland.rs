@@ -94,11 +94,12 @@ pub fn press_paste(is_terminal: bool) -> bool {
         return pressed.inspect_err(|e| eprintln!("Hyprland did not press the keys: {e}")).is_ok();
     }
     let keys: &[&str] = if is_terminal {
-        &["-M", "ctrl", "-M", "shift", "-k", "v", "-m", "shift", "-m", "ctrl"]
+        &["-M", "ctrl", "-M", "shift", "-s", "30", "-k", "v", "-s", "30", "-m", "shift", "-m", "ctrl"]
     } else {
-        &["-M", "ctrl", "-k", "v", "-m", "ctrl"]
+        &["-M", "ctrl", "-s", "30", "-k", "v", "-s", "30", "-m", "ctrl"]
     };
-    run("wtype", keys).is_some()
+    // Every time it is a new keyboard, which the program in front has to get to know first.
+    run("wtype", &[&["-s", "100"], keys, &["-s", "100"]].concat()).is_some()
 }
 
 /// All kinds of what is in the clipboard.

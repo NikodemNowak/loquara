@@ -38,6 +38,15 @@ impl Window {
 struct Monitor {
     name: String,
     focused: bool,
+    scale: f32,
+}
+
+#[derive(Deserialize)]
+struct Setting {
+    #[serde(default)]
+    bool: bool,
+    #[serde(default)]
+    int: i64,
 }
 
 #[derive(Deserialize)]
@@ -81,10 +90,20 @@ pub fn window() -> Option<Window> {
     serde_json::from_str(&ask("j/activewindow").ok()?).ok()
 }
 
+fn monitor() -> Option<Monitor> {
+    let monitors: Vec<Monitor> = serde_json::from_str(&ask("j/monitors").ok()?).ok()?;
+    monitors.into_iter().find(|monitor| monitor.focused)
+}
+
 /// The name of the screen with the focus.
 pub fn screen() -> Option<String> {
-    let monitors: Vec<Monitor> = serde_json::from_str(&ask("j/monitors").ok()?).ok()?;
-    monitors.into_iter().find(|monitor| monitor.focused).map(|monitor| monitor.name)
+    monitor().map(|monitor| monitor.name)
+}
+
+/// How much larger windows of X11 have to draw themselves. None when Hyprland enlarges them.
+pub fn scale() -> Option<f32> {
+    let setting: Setting = serde_json::from_str(&ask("j/getoption xwayland:force_zero_scaling").ok()?).ok()?;
+    (setting.bool || setting.int != 0).then(monitor)?.map(|monitor| monitor.scale)
 }
 
 /// Presses keys in the window in front, whatever somebody holds down meanwhile.
