@@ -296,7 +296,7 @@ impl Room {
             if free == 0 {
                 continue;
             }
-            let mix = &mut mix[..free as usize * CHANNELS];
+            let Some(mix) = mix.get_mut(..free as usize * CHANNELS) else { continue };
             mix.fill(0.0);
             for input in self.inputs.iter_mut().filter(|input| input.is_ready) {
                 has_sound.store(true, Relaxed);

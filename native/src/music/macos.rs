@@ -98,7 +98,8 @@ fn processes(property: u32) -> Option<Vec<Process>> {
     let path = |process: i32| {
         let mut path = vec![0u8; 4096];
         let length = unsafe { proc_pidpath(process, path.as_mut_ptr().cast(), path.len() as u32) };
-        String::from_utf8_lossy(&path[..length.max(0) as usize]).into_owned()
+        path.truncate(length.max(0) as usize);
+        String::from_utf8_lossy(&path).into_owned()
     };
     let own = std::process::id() as i32;
     let active = list(kAudioHardwarePropertyProcessObjectList)?.into_iter().filter_map(|object| {

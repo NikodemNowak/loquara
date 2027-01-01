@@ -1,3 +1,5 @@
+#![allow(clippy::expect_used)]
+
 use std::env;
 
 use slint_build::{CompilerConfiguration, DefaultTranslationContext};

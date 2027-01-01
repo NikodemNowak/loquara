@@ -1,7 +1,7 @@
 //! Settings and notes, as plain files that anybody can read.
 
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -108,8 +108,10 @@ impl Store {
 
     /// Newest first.
     pub fn notes(&self) -> Vec<Note> {
-        let file = fs::read_to_string(self.notes_file()).unwrap_or_default();
-        let mut notes: Vec<Note> = file.lines().filter_map(|line| serde_json::from_str(line).ok()).collect();
+        // Not as one text: a single broken letter would hide all notes.
+        let file = fs::read(self.notes_file()).unwrap_or_default();
+        let lines = file.split(|&byte| byte == b'\n');
+        let mut notes: Vec<Note> = lines.filter_map(|line| serde_json::from_slice(line).ok()).collect();
         notes.reverse();
         notes
     }
@@ -122,7 +124,16 @@ impl Store {
         let mut line = serde_json::to_vec(&note)?;
         line.push(b'\n');
         notes.insert(0, note);
-        private().append(true).open(self.notes_file())?.write_all(&line)
+        let mut file = private().read(true).append(true).open(self.notes_file())?;
+        let mut last = *b"\n";
+        if file.seek(SeekFrom::End(-1)).is_ok() {
+            file.read_exact(&mut last)?;
+        }
+        if last != *b"\n" {
+            // Somebody was interrupted while writing.
+            line.insert(0, b'\n');
+        }
+        file.write_all(&line)
     }
 
     pub fn delete(&self, notes: &mut Vec<Note>, at: u64) -> io::Result<()> {
@@ -160,7 +171,28 @@ pub fn replace(path: &Path, content: &[u8]) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
+
+    proptest! {
+        #![proptest_config(ProptestConfig { cases: 64, failure_persistence: None, ..ProptestConfig::default() })]
+
+        /// As after the power went off while a note was written.
+        #[test]
+        fn a_damaged_line_costs_only_itself(damage in prop::collection::vec(any::<u8>(), 1..40)) {
+            let store = store("damaged");
+            let mut notes = Vec::new();
+            store.add(&mut notes, "zażółć".to_owned(), "pl".to_owned(), 1).unwrap();
+            let mut file = fs::read(store.notes_file()).unwrap();
+            file.extend(damage);
+            fs::write(store.notes_file(), file).unwrap();
+            let mut notes = store.notes();
+            store.add(&mut notes, "jaźń".to_owned(), "pl".to_owned(), 1).unwrap();
+            let texts: Vec<String> = store.notes().into_iter().map(|note| note.text).collect();
+            prop_assert_eq!(texts, ["jaźń", "zażółć"]);
+        }
+    }
 
     fn store(name: &str) -> Store {
         let folder = std::env::temp_dir().join(format!("loquara-{name}-{}", std::process::id()));

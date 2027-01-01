@@ -251,7 +251,8 @@ unsafe extern "C-unwind" fn carry(
     let outputs = unsafe { buffers(output) };
     let channels = |buffer: &AudioBuffer| buffer.mNumberChannels.max(1) as usize;
     let frames = |buffer: &AudioBuffer| buffer.mDataByteSize as usize / size_of::<f32>() / channels(buffer);
-    let sound = &mut carrier.samples[..outputs.iter().map(frames).min().unwrap_or(0).min(MOST) * 2];
+    let length = outputs.iter().map(frames).min().unwrap_or(0).min(MOST) * 2;
+    let Some(sound) = carrier.samples.get_mut(..length) else { return 0 };
     sound.fill(0.0);
     // The tap comes last, behind whatever the output itself hears.
     if let Some(tap) = unsafe { buffers(input) }.last().filter(|tap| channels(tap) == 2) {

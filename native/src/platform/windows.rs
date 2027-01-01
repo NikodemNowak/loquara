@@ -101,6 +101,11 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }
 
+/// Up to the zero at its end.
+fn narrow(text: &[u16]) -> String {
+    String::from_utf16_lossy(text.split(|&letter| letter == 0).next().unwrap_or_default())
+}
+
 /// False when Loquara already runs; that one is asked to show itself. Otherwise calls `on_asked` whenever
 /// another start asks for the same.
 pub fn is_first(on_asked: impl Fn() + Send + 'static) -> bool {
@@ -144,9 +149,8 @@ pub fn screens(_: Option<&Window>) -> Vec<Screen> {
         let mut dpi = [96u32; 2];
         GetDpiForMonitor(monitor, 0, &mut dpi[0], &mut dpi[1]);
         let area = |RECT { left, top, right, bottom }| Area { left, top, right, bottom, scale: dpi[0] as f32 / 96.0 };
-        let name = info.szDevice.split(|&letter| letter == 0).next().unwrap_or_default();
         Some(Screen {
-            id: String::from_utf16_lossy(name),
+            id: narrow(&info.szDevice),
             bounds: area(info.monitorInfo.rcMonitor),
             area: area(info.monitorInfo.rcWork),
             is_front: monitor == front,
@@ -242,8 +246,8 @@ pub fn press_paste() -> bool {
 /// Such as `pl-PL`.
 pub fn locale() -> String {
     let mut name = [0; 85];
-    let length = unsafe { GetUserDefaultLocaleName(name.as_mut_ptr(), name.len() as i32) };
-    String::from_utf16_lossy(&name[..(length.max(1) - 1) as usize])
+    unsafe { GetUserDefaultLocaleName(name.as_mut_ptr(), name.len() as i32) };
+    narrow(&name)
 }
 
 /// In the language of the system.
@@ -252,5 +256,5 @@ pub fn language_name(tag: &str) -> Option<String> {
     let tag = wide(tag);
     let length =
         unsafe { GetLocaleInfoEx(tag.as_ptr(), LOCALE_SLOCALIZEDLANGUAGENAME, name.as_mut_ptr(), name.len() as i32) };
-    (length > 1).then(|| String::from_utf16_lossy(&name[..length as usize - 1]))
+    (length > 1).then(|| narrow(&name))
 }

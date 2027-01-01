@@ -83,11 +83,13 @@ impl Muffler {
     pub fn new(rate: u32, channels: usize) -> Self {
         let rate = rate.max(8_000) as f32;
         let samples = |milliseconds: f32| (rate * milliseconds / 1000.0) as usize;
-        let channels = (0..channels)
-            .map(|channel| Channel {
+        let channels = std::iter::repeat_n(ECHOES, channels.div_ceil(2))
+            .flatten()
+            .take(channels)
+            .map(|echoes| Channel {
                 memories: Default::default(),
                 past: vec![0.0; samples(LONGEST_ECHO) + 1],
-                echoes: ECHOES[channel % 2].map(|(delay, strength)| (samples(delay), strength)),
+                echoes: echoes.map(|(delay, strength)| (samples(delay), strength)),
             })
             .collect();
         let mut muffler =
@@ -105,6 +107,7 @@ impl Muffler {
     }
 
     /// `samples` has one sample of every channel after the other.
+    #[expect(clippy::indexing_slicing, reason = "the place in a ring is always taken modulo its length")]
     pub fn process(&mut self, samples: &mut [f32], dial: &Dial) {
         let aim = |is_on: &AtomicBool| f32::from(u8::from(is_on.load(Ordering::Relaxed)));
         let (door, volume) = (aim(&dial.is_muffled), aim(&dial.is_audible));

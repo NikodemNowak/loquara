@@ -20,7 +20,12 @@ mod store;
 mod wave;
 mod worker;
 
-slint::include_modules!();
+/// Made from `ui/*.slint`.
+mod ui {
+    #![allow(clippy::restriction)]
+    slint::include_modules!();
+}
+use ui::*;
 
 fn main() {
     if std::env::args().any(|argument| argument == music::GIVE_BACK) {

@@ -31,7 +31,9 @@ jobs:
           - { name: macos-arm64, os: macos-15 }
           - { name: windows-x64, os: windows-latest }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Linux dependencies
         if: runner.os == 'Linux'
@@ -40,17 +42,13 @@ jobs:
           sudo apt-get install -y libasound2-dev libxkbcommon-dev libxkbcommon-x11-0 libfontconfig1-dev \
             xserver-xorg-core xserver-xorg-video-dummy x11-xserver-utils imagemagick dbus-x11 openbox zenity xdotool
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          components: clippy
+          toolchain: stable
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: native -> target
-
-      - run: cargo clippy --locked --all-targets -- -D warnings
-
-      - run: cargo test --locked
 
       - name: Pictures of the interface
         if: runner.os == 'Linux'
@@ -181,7 +179,7 @@ jobs:
           Start-Process "$folder\Uninstall.exe" "/S _?=$folder" -Wait
           if (Test-Path "$folder\Loquara.exe") { throw 'not removed' }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: loquara-native-${{ matrix.name }}

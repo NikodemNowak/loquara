@@ -65,10 +65,11 @@ static CLIPBOARD: Mutex<Option<Clipboard>> = Mutex::new(None);
 
 fn with_clipboard<T>(act: impl FnOnce(&mut Clipboard) -> Result<T, arboard::Error>) -> Result<T, String> {
     let mut held = CLIPBOARD.lock().map_err(|e| e.to_string())?;
-    if held.is_none() {
-        *held = Some(Clipboard::new().map_err(|e| e.to_string())?);
-    }
-    act(held.as_mut().expect("opened above")).map_err(|e| e.to_string())
+    let clipboard = match &mut *held {
+        Some(clipboard) => clipboard,
+        none => none.insert(Clipboard::new().map_err(|e| e.to_string())?),
+    };
+    act(clipboard).map_err(|e| e.to_string())
 }
 
 pub fn copy(text: &str) -> Result<(), String> {

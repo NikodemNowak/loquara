@@ -5,6 +5,7 @@ description = "Local dictation without a browser inside"
 edition = "2024"
 rust-version = "1.95"
 license = "Apache-2.0"
+publish = false
 build = "build.rs"
 
 [[bin]]
@@ -69,6 +70,7 @@ x11rb = { version = "0.13", features = ["randr", "xtest"] }
 
 [dev-dependencies]
 png = "0.18"
+proptest = { version = "1", default-features = false, features = ["std"] }
 
 [build-dependencies]
 slint-build = "1.19.1"
@@ -82,3 +84,16 @@ panic = "abort"
 strip = "symbols"
 
 [workspace]
+
+# What clippy leaves off by default but would end the app or bend a number without a word.
+[lints.clippy]
+dbg_macro = "warn"
+expect_used = "warn"
+indexing_slicing = "warn"
+let_underscore_must_use = "warn"
+mem_forget = "warn"
+panic = "warn"
+significant_drop_in_scrutinee = "warn"
+string_slice = "warn"
+todo = "warn"
+unwrap_used = "warn"

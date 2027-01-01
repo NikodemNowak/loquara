@@ -187,7 +187,7 @@ impl Main {
         overlay.window();
         IS_OVERLAY.set(false);
         let tray = Tray::new()?;
-        let commands = worker::spawn(store.models(), |number, event| later(move |main| main.on_event(number, event)));
+        let commands = worker::spawn(store.models(), |number, event| later(move |main| main.on_event(number, event)))?;
         let hotkeys = GlobalHotKeyManager::new()?;
         GlobalHotKeyEvent::set_event_handler(Some(|event: GlobalHotKeyEvent| {
             let now = Instant::now();
@@ -1055,10 +1055,8 @@ fn insert(text: String, target: Option<platform::Target>) {
 
 /// At most the last `count` characters, from the beginning of a word.
 fn tail(text: &str, count: usize) -> &str {
-    match text.char_indices().rev().nth(count) {
-        Some((at, _)) => text[at..].split_once(' ').map_or(&text[at..], |(_, rest)| rest),
-        None => text,
-    }
+    let end = text.char_indices().rev().nth(count).and_then(|(at, _)| text.get(at..));
+    end.map_or(text, |end| end.split_once(' ').map_or(end, |(_, rest)| rest))
 }
 
 #[cfg(test)]
