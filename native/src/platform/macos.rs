@@ -17,7 +17,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::winit_030::winit::window::Window;
 
 use super::home;
-use crate::platform::{Area, Screen, Target};
+use crate::platform::{Area, Screen, Target, may_type};
 
 const KEY_V: u16 = 9;
 const COMMAND: u64 = 1 << 20;
@@ -26,7 +26,6 @@ const MODIFIERS: u64 = 0b1111 << 17;
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
-    fn CGPreflightPostEventAccess() -> bool;
     fn CGRequestPostEventAccess() -> bool;
     fn CGEventCreateKeyboardEvent(source: *const c_void, key: u16, is_down: bool) -> *mut c_void;
     fn CGEventSetFlags(event: *mut c_void, flags: u64);
@@ -150,7 +149,7 @@ pub fn keys_released() -> bool {
 /// The first time macOS asks whether Loquara may do this.
 pub fn press_paste() -> bool {
     unsafe {
-        if !CGPreflightPostEventAccess() && !CGRequestPostEventAccess() {
+        if !may_type() && !CGRequestPostEventAccess() {
             return false;
         }
         for is_down in [true, false] {

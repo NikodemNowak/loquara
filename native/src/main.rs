@@ -5,14 +5,17 @@
 mod app;
 mod audio;
 mod discard;
+mod fetch;
 mod map;
 mod music;
 #[cfg(test)]
 mod pictures;
 mod place;
 mod platform;
+mod preview;
 #[cfg(feature = "rehearsal")]
 mod rehearsal;
+mod steps;
 mod store;
 mod wave;
 mod worker;

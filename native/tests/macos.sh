@@ -29,6 +29,8 @@ point() {
 click() { hands click $((x + $1)) $((y + $2)); }
 
 echo "may post events: $(hands may-post)"
+mkdir -p "$data"
+echo '{"languages":["en"]}' > "$data/settings.json" # Or the first start would come before.
 "$loquara" --hidden 2> loquara.log &
 app=$!
 trap 'cat loquara.log' EXIT

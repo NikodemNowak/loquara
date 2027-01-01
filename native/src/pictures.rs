@@ -16,6 +16,8 @@ use crate::platform::{Area, Screen};
 use crate::wave::Wave;
 use crate::{App, LanguageRow, MicrophoneRow, Notice, Overlay, Palette, Phase};
 
+mod welcome;
+
 thread_local! {
     static WINDOWS: RefCell<Vec<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(Vec::new()) };
     static NOW: Cell<Duration> = const { Cell::new(Duration::ZERO) };

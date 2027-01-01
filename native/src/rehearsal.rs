@@ -1,10 +1,20 @@
 //! Plays a recording instead of listening, to try the whole app without a voice: 16-bit mono 16 kHz WAV files
 //! named in `LOQUARA_SOUND`. With `LOQUARA_QUIT` the program ends that many seconds after it began to listen.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread::{sleep, spawn};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// Tells a test what the window of the first start shows, whenever that changes.
+pub fn report(shown: String) {
+    static LAST: Mutex<String> = Mutex::new(String::new());
+    let mut last = LAST.lock().unwrap();
+    if *last != shown {
+        eprintln!("welcome: {shown}");
+        *last = shown;
+    }
+}
 
 pub struct Microphone {
     is_closed: Arc<AtomicBool>,
@@ -30,12 +40,14 @@ impl Microphone {
         let is_closed = Arc::new(AtomicBool::new(false));
         let closed = is_closed.clone();
         spawn(move || {
-            for part in samples.chunks(320) {
+            let begun = Instant::now();
+            for (part, end) in samples.chunks(320).zip(1..) {
                 if closed.load(Ordering::Relaxed) {
                     return;
                 }
                 on_sound(part.to_vec());
-                sleep(Duration::from_millis(20));
+                // Some systems wake it up late, and a voice does not wait.
+                sleep((begun + Duration::from_millis(20 * end)).saturating_duration_since(Instant::now()));
             }
         });
         Ok(Self { is_closed, rate: 16_000 })

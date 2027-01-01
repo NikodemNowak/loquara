@@ -75,6 +75,8 @@ case "held":
     press(53, .maskAlternate)
     turn(49, .maskAlternate, false)
     turn(58, [], false)
+case "return": press(36, [])
+case "shift-tab": press(48, .maskShift)
 case "move": mouse(.mouseMoved, number(2), number(3))
 case "click":
     mouse(.leftMouseDown, number(2), number(3))

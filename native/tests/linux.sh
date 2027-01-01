@@ -68,6 +68,8 @@ end() {
     wait $app || true
 }
 
+mkdir -p "$(dirname "$settings")"
+echo '{"languages":["pl","en"]}' > "$settings" # Or the first start would come before.
 openbox &
 begin
 for _ in $(seq 120); do
