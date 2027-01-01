@@ -37,7 +37,7 @@ pub enum Saved {
 pub fn save() -> Option<Saved> {
     if wayland::is_here() {
         match wayland::save() {
-            Ok(content) => return Some(Saved::Wayland(content)),
+            Ok(content) => return content.map(Saved::Wayland),
             Err(reason) => eprintln!("the clipboard of X11 instead: {reason}"),
         }
     }

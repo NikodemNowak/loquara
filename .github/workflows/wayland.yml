@@ -64,10 +64,9 @@ jobs:
           path: native
       - name: A graphics card that shows nothing
         run: |
-          sudo apt-get update
-          sudo apt-get install -y "linux-modules-extra-$(uname -r)"
-          sudo modprobe vgem
-          ls -l /dev/dri
+          find "/lib/modules/$(uname -r)" -name 'vgem*' -o -name 'vkms*' -o -name 'virtio-gpu*'
+          sudo modprobe vgem || sudo modprobe vkms || true
+          ls -l /dev/dri /dev/kvm || true
       - name: Dictate
         env:
           COMPOSITOR: ${{ matrix.compositor }}
@@ -77,7 +76,7 @@ jobs:
             pacman -Syu --noconfirm --needed hyprland sway xorg-xwayland foot zenity wtype wl-clipboard grim jq dbus \
               mesa alsa-lib fontconfig libxkbcommon-x11 ttf-dejavu > /dev/null
             useradd -m person
-            chmod 666 /dev/dri/*
+            chmod 666 /dev/dri/* || true
             chown -R person /work/native
             su person -c "timeout 600 dbus-run-session -- bash tests/wayland.sh $COMPOSITOR target/rehearsal/release/loquara speech-pl.wav"'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

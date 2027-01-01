@@ -5,6 +5,7 @@ use std::io::{ErrorKind, Read};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::channel;
 use std::thread::spawn;
+use std::time::Instant;
 
 use serde_json::Value;
 use wl_clipboard_rs::copy::{MimeSource, MimeType as Offered, Options, Source};
@@ -108,12 +109,15 @@ const PRIVATE: &str = "x-kde-passwordManagerHint";
 /// Kinds of X11, which mean nothing here.
 const NO_CONTENT: [&str; 5] = [PRIVATE, "TARGETS", "TIMESTAMP", "MULTIPLE", "SAVE_TARGETS"];
 
-fn read(kind: &str) -> Option<Vec<u8>> {
-    let (mut pipe, _) = get_contents(ClipboardType::Regular, Seat::Unspecified, MimeType::Specific(kind)).ok()?;
+/// More than this is not given back.
+const MOST: usize = 64 << 20;
+
+fn read(kind: &str, room: usize, until: Instant) -> Option<Vec<u8>> {
+    let (pipe, _) = get_contents(ClipboardType::Regular, Seat::Unspecified, MimeType::Specific(kind)).ok()?;
     let (done, content) = channel();
     // The other program may never answer.
     spawn(move || {
-        let mut bytes = Vec::new();
+        let (mut bytes, mut pipe) = (Vec::new(), pipe.take(room as u64 + 1));
         let read = loop {
             match pipe.read_to_end(&mut bytes) {
                 Err(reason) if reason.kind() == ErrorKind::Interrupted => {}
@@ -122,14 +126,15 @@ fn read(kind: &str) -> Option<Vec<u8>> {
         };
         _ = done.send(read.is_ok().then_some(bytes));
     });
-    content.recv_timeout(PATIENCE).ok().flatten()
+    content.recv_timeout(until.saturating_duration_since(Instant::now())).ok().flatten()
 }
 
-/// Err when this compositor gives the clipboard only to the window in front, or none at all.
-pub fn save() -> Result<Content, String> {
+/// Err when this compositor gives the clipboard only to the window in front, or none at all. None when there is too
+/// much in it.
+pub fn save() -> Result<Option<Content>, String> {
     let kinds = match get_mime_types_ordered(ClipboardType::Regular, Seat::Unspecified) {
         Ok(kinds) => kinds,
-        Err(Error::ClipboardEmpty | Error::NoMimeType) => return Ok(Vec::new()),
+        Err(Error::ClipboardEmpty | Error::NoMimeType) => return Ok(Some(Vec::new())),
         Err(reason) => return Err(reason.to_string()),
     };
     // Many programs turn a picture into every other kind on request, which takes them long.
@@ -138,7 +143,16 @@ pub fn save() -> Result<Content, String> {
     let is_wanted = |kind: &String| {
         !NO_CONTENT.contains(&kind.as_str()) && (!kind.starts_with("image/") || Some(kind) == picture.as_ref())
     };
-    Ok(kinds.into_iter().filter(is_wanted).filter_map(|kind| read(&kind).map(|bytes| (kind, bytes))).collect())
+    let (until, mut room, mut content) = (Instant::now() + PATIENCE, MOST, Content::new());
+    for kind in kinds.into_iter().filter(is_wanted) {
+        let Some(bytes) = read(&kind, room, until) else { continue };
+        if bytes.len() > room {
+            return Ok(None);
+        }
+        room -= bytes.len();
+        content.push((kind, bytes));
+    }
+    Ok(Some(content))
 }
 
 pub fn restore(content: Content) -> Result<(), String> {
