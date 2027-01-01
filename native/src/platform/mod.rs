@@ -18,12 +18,14 @@ mod welcome;
 pub use keys::Shortcuts;
 #[cfg(windows)]
 pub use system::HeldEscape;
+#[cfg(target_os = "linux")]
+pub use system::keep_to_x11;
+#[cfg(any(windows, target_os = "linux"))]
+pub use system::prepare;
 pub use system::{
     autostarts, field, float, is_first, language_name, locale, pointer, round, screens, set_autostart, target,
     target_behind_menu,
 };
-#[cfg(target_os = "linux")]
-pub use system::{keep_to_x11, learn_scale};
 pub use welcome::{
     Access, Permission, ask_for, may_type, microphone_access, open_settings, preferred_languages, text_scale,
 };

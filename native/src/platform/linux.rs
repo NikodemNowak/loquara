@@ -59,7 +59,7 @@ pub fn keep_to_x11() -> bool {
 
 /// Omarchy leaves the size of X11 windows to themselves, and nothing tells them what it should be. For the beginning,
 /// before there are threads.
-pub fn learn_scale() {
+pub fn prepare() {
     const NAME: &str = "WINIT_X11_SCALE_FACTOR";
     if env::var_os(NAME).is_none()
         && keep_to_x11()
