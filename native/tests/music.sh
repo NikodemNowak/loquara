@@ -225,6 +225,18 @@ if [ $system = pulseaudio ] || [ $system = pipewire ]; then
     sleep 1
 fi
 
+echo "- muffle what starts in the middle of a dictation"
+kill $player
+sleep 1
+press ctrl+space
+sleep 2
+play
+player=$!
+sleep 3
+is_muffled
+press ctrl+space
+is_as_before
+
 echo "- muffle, and end badly"
 dictate
 is_muffled
@@ -247,6 +259,18 @@ end
 echo "- lower"
 begin "$rehearsal" lower
 dictate
+is_lowered
+press ctrl+space
+is_as_before
+
+echo "- lower what starts in the middle of a dictation"
+kill $player
+sleep 1
+press ctrl+space
+sleep 2
+play
+player=$!
+sleep 3
 is_lowered
 press ctrl+space
 is_as_before

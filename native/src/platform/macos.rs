@@ -1,23 +1,24 @@
 use std::ffi::c_void;
 use std::path::PathBuf;
-use std::ptr::null;
+use std::ptr::{null, null_mut};
 use std::sync::Once;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use arboard::{Set, SetExtApple};
-use objc2::runtime::{AnyObject, Bool, Imp, Sel};
+use objc2::rc::{Retained, autoreleasepool};
+use objc2::runtime::{AnyObject, Bool, Imp, ProtocolObject, Sel};
 use objc2::{AnyThread, MainThreadMarker, msg_send, sel};
 use objc2_app_kit::{
-    NSColor, NSEvent, NSNormalWindowLevel, NSScreen, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow,
-    NSWorkspace,
+    NSColor, NSEvent, NSNormalWindowLevel, NSPasteboard, NSPasteboardContentsOptions, NSPasteboardItem, NSScreen,
+    NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow, NSWorkspace,
 };
-use objc2_foundation::{NSLocale, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSArray, NSData, NSLocale, NSPoint, NSRect, NSSize, NSString, ns_string};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::winit_030::winit::window::Window;
 
 use super::home;
-use crate::platform::{Area, Screen, Target, may_type};
+use crate::platform::{Area, Field, PATIENCE, Screen, Target, may_type};
 
 const KEY_V: u16 = 9;
 const COMMAND: u64 = 1 << 20;
@@ -32,6 +33,9 @@ unsafe extern "C" {
     fn CGEventPost(tap: u32, event: *mut c_void);
     fn CGEventSourceFlagsState(state: i32) -> u64;
     fn CFRelease(object: *const c_void);
+    fn AXUIElementCreateApplication(process: i32) -> *mut AnyObject;
+    fn AXUIElementSetMessagingTimeout(element: &AnyObject, seconds: f32) -> i32;
+    fn AXUIElementCopyAttributeValue(element: &AnyObject, name: &NSString, value: *mut *mut AnyObject) -> i32;
 }
 
 /// Clipboard managers leave it alone.
@@ -39,11 +43,58 @@ pub fn keep_private(set: Set<'_>) -> Set<'_> {
     set.exclude_from_history()
 }
 
+/// Every item with all its kinds of content.
+pub struct Saved(Vec<Vec<(String, Vec<u8>)>>);
+
+/// None when it is not known what is there.
+pub fn save() -> Option<Saved> {
+    let until = Instant::now() + PATIENCE;
+    autoreleasepool(|_| {
+        let items = NSPasteboard::generalPasteboard().pasteboardItems()?;
+        let content = |item: Retained<NSPasteboardItem>| {
+            let types = item.types();
+            // Better a part of it than a long wait.
+            let types = types.iter().take_while(|_| Instant::now() < until);
+            types.filter_map(|kind| Some((kind.to_string(), item.dataForType(&kind)?.to_vec()))).collect()
+        };
+        Some(Saved(items.iter().map(content).collect()))
+    })
+}
+
+pub fn restore(Saved(items): Saved) -> Result<(), String> {
+    autoreleasepool(|_| {
+        let items: Vec<_> = items
+            .into_iter()
+            .map(|content| {
+                let item = NSPasteboardItem::new();
+                for (kind, data) in content {
+                    item.setData_forType(&NSData::from_vec(data), &NSString::from_str(&kind));
+                }
+                ProtocolObject::from_retained(item)
+            })
+            .collect();
+        let pasteboard = NSPasteboard::generalPasteboard();
+        if items.is_empty() {
+            pasteboard.clearContents();
+            return Ok(());
+        }
+        // Whoever copied it may have kept it from their other devices, which nobody can ask.
+        pasteboard.prepareForNewContentsWithOptions(NSPasteboardContentsOptions::CurrentHostOnly);
+        let is_back = pasteboard.writeObjects(&NSArray::from_retained_slice(&items));
+        // It may be a password that was kept out of the history. Otherwise it is there already.
+        pasteboard.setString_forType(ns_string!(""), ns_string!("org.nspasteboard.ConcealedType"));
+        if is_back { Ok(()) } else { Err("macOS refused it".to_owned()) }
+    })
+}
+
 /// The app in front, unless it is Loquara.
 pub fn target() -> Option<Target> {
     let process = NSWorkspace::sharedWorkspace().frontmostApplication()?.processIdentifier() as u32;
     (process != std::process::id()).then_some(Target { window: 0, process })
 }
+
+/// A menu of the menu bar leaves the keys where they are.
+pub use target as target_behind_menu;
 
 /// macOS counts from the bottom of the first screen, everything else here from its top.
 fn first_height(mtm: MainThreadMarker) -> Option<f64> {
@@ -146,8 +197,38 @@ pub fn keys_released() -> bool {
     true
 }
 
+/// One of the attributes of a part of another app, which is nothing when that app does not tell it.
+fn attribute(of: &AnyObject, name: &str) -> Option<Retained<AnyObject>> {
+    let mut value = null_mut();
+    unsafe {
+        // An app that hangs must not hold up Loquara.
+        AXUIElementSetMessagingTimeout(of, 0.1);
+        let status = AXUIElementCopyAttributeValue(of, &NSString::from_str(name), &mut value);
+        if status == 0 { Retained::from_raw(value) } else { None }
+    }
+}
+
+/// What the app tells of the part with the focus. Not a table: those of spreadsheets take a text.
+pub fn field(target: Target) -> Field {
+    let Some(app) = (unsafe { Retained::from_raw(AXUIElementCreateApplication(target.process as i32)) }) else {
+        return Field::Text;
+    };
+    let Some(focused) = attribute(&app, "AXFocusedUIElement") else { return Field::Text };
+    let is = |name: &str, values: &[&str]| {
+        let value = attribute(&focused, name).and_then(|value| value.downcast::<NSString>().ok());
+        value.is_some_and(|value| values.contains(&&*value.to_string()))
+    };
+    if is("AXSubrole", &["AXSecureTextField"]) {
+        Field::Password
+    } else if is("AXRole", &["AXButton", "AXCheckBox", "AXRadioButton", "AXImage", "AXList", "AXOutline"]) {
+        Field::None
+    } else {
+        Field::Text
+    }
+}
+
 /// The first time macOS asks whether Loquara may do this.
-pub fn press_paste() -> bool {
+pub fn press_paste(_: Target) -> bool {
     unsafe {
         if !may_type() && !CGRequestPostEventAccess() {
             return false;

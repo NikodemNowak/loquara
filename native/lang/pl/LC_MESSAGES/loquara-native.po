@@ -417,3 +417,18 @@ msgstr "Zaczynamy"
 
 msgid "Once more"
 msgstr "Jeszcze raz"
+
+msgid "The microphone is silent. Is it muted?"
+msgstr "Mikrofon milczy. Czy nie jest wyciszony?"
+
+msgid "Interrupted. The words so far are in your notes."
+msgstr "Przerwano. Dotychczasowe słowa są w notatkach."
+
+msgid "Not saved, the disk may be full. The text is in the clipboard."
+msgstr "Nie zapisano, dysk może być pełny. Tekst jest w schowku."
+
+msgid "Nothing is written into a password field."
+msgstr "Loquara nie pisze w polu hasła."
+
+msgid "Paste the last note"
+msgstr "Wklej ostatnią notatkę"

@@ -213,11 +213,13 @@ picture small-asks
 xdotool key Escape
 sleep 1
 picture small-discarded
-xdotool key ctrl+space # A new one takes its place.
+xdotool key ctrl+space # A new one by accident.
 sleep 1
 is_at "16 16 148 40"
 xdotool key Escape
 sleep 1.5
+is_shown "to restore the one before"
+sleep 8
 is_gone "after both"
 has_notes 3
 

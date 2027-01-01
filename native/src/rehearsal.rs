@@ -16,6 +16,12 @@ pub fn report(shown: String) {
     }
 }
 
+/// With `LOQUARA_FAIL` the recognition fails that many seconds after it began.
+pub fn fail(since: Instant) -> Result<(), String> {
+    let after = std::env::var("LOQUARA_FAIL").ok().and_then(|seconds| seconds.parse().ok());
+    if after.is_some_and(|after| since.elapsed().as_secs() >= after) { Err("rehearsed".to_owned()) } else { Ok(()) }
+}
+
 pub struct Microphone {
     is_closed: Arc<AtomicBool>,
     pub rate: u32,

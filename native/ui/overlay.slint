@@ -1,6 +1,6 @@
 import { Theme, Label, TextButton } from "theme.slint";
 
-export enum Notice { none, copied, clipboard, shortcut-taken, no-microphone, no-speech, failed, download-failed }
+export enum Notice { none, copied, clipboard, shortcut-taken, no-microphone, no-speech, failed, download-failed, interrupted, not-saved, password }
 
 component RoundButton inherits Rectangle {
     in property <string> label;
@@ -40,12 +40,15 @@ export component Overlay inherits Window {
     in property <image> wave;
     in property <string> words;
     in property <string> clock;
-    // Only the wave.
+    // Only the wave, and after a while the clock.
     in property <bool> is-small;
+    in property <bool> is-long;
     in property <bool> is-listening;
     in property <bool> is-writing;
     // Whether Escape was meant. The dictation goes on.
     in property <bool> asks;
+    // The microphone delivers nothing at all.
+    in property <bool> is-silent;
     // A discarded dictation can still be taken back.
     in property <bool> can-restore;
     // Told here when nobody sees the main window.
@@ -57,9 +60,11 @@ export component Overlay inherits Window {
     out property <length> box-width: max(is-small ? 148px : 300px,
         can-restore ? discarded.preferred-width : notice != Notice.none ? message.preferred-width + 36px
             // With room for the buttons.
-            : asks && is-small ? question.preferred-width + 80px : 0px);
+            : asks && is-small ? question.preferred-width + 80px : shows-silence ? silence.preferred-width + 36px
+            : has-clock-beside ? 184px : 0px);
     out property <length> box-height: is-small ? 40px : 60px;
     out property <length> wave-height: is-small ? 40px : 38px;
+    out property <length> wave-width: has-clock-beside && !is-over ? 148px : box-width;
     // Its ends make room for the buttons.
     out property <length> wave-inset: !is-over ? 0px : is-small ? 34px : 48px;
     animate wave-inset { duration: 120ms; }
@@ -68,6 +73,8 @@ export component Overlay inherits Window {
     property <bool> is-over: is-listening && (body.has-hover || discard.has-hover || finish.has-hover);
     property <string> hint: !is-over ? "" : discard.has-hover ? discard.label : finish.has-hover ? finish.label : "";
     property <bool> shows-question: asks && shows-wave && hint == "";
+    property <bool> has-clock-beside: is-small && is-long && is-listening;
+    property <bool> shows-silence: is-silent && is-listening && !asks;
 
     callback finished;
     callback discarded-it;
@@ -103,14 +110,15 @@ export component Overlay inherits Window {
         source: root.wave;
         visible: root.shows-wave;
         y: root.is-small ? 0px : 1px;
-        width: 100%;
+        x: 0px;
+        width: root.wave-width;
         height: root.wave-height;
-        opacity: root.is-writing ? 0.35 : root.is-small && (root.hint != "" || root.shows-question) ? 0 : 1;
+        opacity: root.is-writing ? 0.35 : root.is-small && (root.hint != "" || root.shows-question || root.shows-silence) ? 0 : 1;
         animate opacity { duration: 120ms; }
     }
 
     // The newest words stay in sight; older ones leave on the left.
-    if root.shows-wave && !root.is-small && !root.is-over && !root.asks: Rectangle {
+    if root.shows-wave && !root.is-small && !root.is-over && !root.asks && !root.is-silent: Rectangle {
         x: 18px;
         y: 36px;
         width: root.width - 36px;
@@ -133,6 +141,18 @@ export component Overlay inherits Window {
             width: 20px;
             background: @linear-gradient(90deg, Theme.page 0%, Theme.page.with-alpha(0%) 100%);
         }
+    }
+
+    // For how long somebody speaks.
+    if root.is-listening && !root.is-over && (!root.is-small || (root.is-long && !root.asks && !root.is-silent)): Text {
+        x: root.width - self.width - (root.is-small ? 12px : 16px);
+        y: root.is-small ? 0px : 3px;
+        height: root.is-small ? root.height : 14px;
+        vertical-alignment: center;
+        text: root.clock;
+        color: Theme.quiet;
+        font-size: 11px;
+        font-weight: 500;
     }
 
     // What a button does, or for how long somebody speaks.
@@ -164,6 +184,20 @@ export component Overlay inherits Window {
         font-weight: 500;
     }
 
+    silence := Text {
+        visible: root.shows-silence && !root.is-over;
+        y: root.is-small ? 0px : 36px;
+        width: 100%;
+        height: root.is-small ? parent.height : 18px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: no-wrap;
+        text: @tr("The microphone is silent. Is it muted?");
+        color: Theme.ink;
+        font-size: 13px;
+        font-weight: 500;
+    }
+
     message := Text {
         visible: root.notice != Notice.none && !root.can-restore;
         width: 100%;
@@ -172,7 +206,11 @@ export component Overlay inherits Window {
         vertical-alignment: center;
         wrap: no-wrap;
         text: root.notice == Notice.clipboard ? @tr("The text waits in the clipboard. Press {}.", root.paste-keys)
-            : root.notice == Notice.no-speech ? @tr("Nothing was heard.") : "";
+            : root.notice == Notice.no-speech ? @tr("Nothing was heard.")
+            : root.notice == Notice.failed ? @tr("That did not work. Try again.")
+            : root.notice == Notice.interrupted ? @tr("Interrupted. The words so far are in your notes.")
+            : root.notice == Notice.not-saved ? @tr("Not saved, the disk may be full. The text is in the clipboard.")
+            : root.notice == Notice.password ? @tr("Nothing is written into a password field.") : "";
         color: Theme.ink;
         font-size: 13px;
         font-weight: 500;
@@ -187,7 +225,7 @@ export component Overlay inherits Window {
         padding-right: 8px;
         spacing: 14px;
         Label {
-            text: @tr("Discarded");
+            text: root.notice == Notice.password ? @tr("Nothing is written into a password field.") : @tr("Discarded");
             font-size: 13px;
             vertical-alignment: center;
         }

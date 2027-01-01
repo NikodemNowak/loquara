@@ -79,7 +79,7 @@ fn fit(overlay: &Overlay, window: &MinimalSoftwareWindow, scale: f32) {
     for step in 0..100 {
         wave.advance(0.016, 0.55 + 0.3 * (step as f32 * 0.1).sin(), true);
     }
-    let (width, height) = ((width * scale) as u32, (overlay.get_wave_height() * scale) as u32);
+    let (width, height) = ((overlay.get_wave_width() * scale) as u32, (overlay.get_wave_height() * scale) as u32);
     overlay.set_wave(wave.draw(width, height, scale, overlay.get_wave_inset(), overlay.get_is_dark()));
 }
 
@@ -241,6 +241,15 @@ fn pictures() {
             };
             overlay.set_is_listening(true);
             take("listening");
+            overlay.set_is_long(true);
+            take("long");
+            point(for_overlay, Some((width / 2.0, 12.0)));
+            take("long-hover");
+            point(for_overlay, None);
+            overlay.set_is_long(false);
+            overlay.set_is_silent(true);
+            take("silent");
+            overlay.set_is_silent(false);
             for (what, at) in [("hover", (width / 2.0, 12.0)), ("hover-discard", left), ("hover-finish", right)] {
                 point(for_overlay, Some(at));
                 take(what);
@@ -277,8 +286,17 @@ fn pictures() {
             press(for_overlay, left);
             assert_eq!(clicks.get()[..3], [1, 1, 1]);
             point(for_overlay, None);
+            overlay.set_notice(Notice::Password);
+            take("discarded-password");
             overlay.set_can_restore(false);
-            for (what, notice) in [("clipboard", Notice::Clipboard), ("nothing", Notice::NoSpeech)] {
+            for (what, notice) in [
+                ("clipboard", Notice::Clipboard),
+                ("nothing", Notice::NoSpeech),
+                ("failed", Notice::Failed),
+                ("interrupted", Notice::Interrupted),
+                ("not-saved", Notice::NotSaved),
+                ("password", Notice::Password),
+            ] {
                 overlay.set_notice(notice);
                 take(what);
             }
@@ -303,7 +321,15 @@ fn pictures() {
         settle();
         save(for_app, folder, &name("window-asks"));
         app.set_asks(false);
+        app.set_is_silent(true);
+        settle();
+        save(for_app, folder, &name("window-silent"));
+        app.set_is_silent(false);
         app.set_phase(Phase::Idle);
+        app.set_notice(Notice::NotSaved);
+        settle();
+        save(for_app, folder, &name("window-not-saved"));
+        app.set_notice(Notice::None);
         app.set_in_settings(true);
         app.set_overlay_was_moved(true);
         let sample = |width: f32, height: f32| {

@@ -22,7 +22,7 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -40,7 +40,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libxkbcommon-dev libxkbcommon-x11-0 libfontconfig1-dev \
-            xserver-xorg-core xserver-xorg-video-dummy x11-xserver-utils imagemagick dbus-x11 openbox zenity xdotool
+            xserver-xorg-core xserver-xorg-video-dummy x11-xserver-utils imagemagick dbus-x11 openbox zenity xdotool \
+            xclip x11-utils xfce4-terminal
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
@@ -92,6 +93,24 @@ jobs:
           else
             node tests/welcome.mjs target/rehearsal/release/loquara .
           fi
+
+      - name: When something goes wrong (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo Xorg :8 -config "$PWD/tests/two-screens.conf" -noreset -ac -logfile /tmp/xorg-8.log > /dev/null 2>&1 &
+          for _ in $(seq 20); do DISPLAY=:8 xrandr > /dev/null 2>&1 && break; sleep 0.5; done
+          DISPLAY=:8 timeout 600 dbus-run-session -- bash tests/lost.sh target/rehearsal/release/loquara "$PWD/speech-en.wav"
+
+      - name: When something goes wrong (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 12
+        run: ./tests/lost.ps1 "$PWD/target/rehearsal/release/loquara.exe" "$PWD/speech-en.wav"
+
+      - name: When something goes wrong (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 12
+        run: bash tests/lost-macos.sh target/rehearsal/release/loquara "$PWD/speech-en.wav"
 
       - run: cargo build --locked --release
 

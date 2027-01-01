@@ -83,6 +83,17 @@ impl Volumes {
         !self.waiting.is_empty()
     }
 
+    /// Whether nothing is lowered now.
+    pub fn is_untouched(&self) -> bool {
+        self.lowered.is_empty()
+    }
+
+    /// Whether this one is lowered already. Some systems give the next sound of an app the volume of the last one.
+    pub fn has(&self, knob: &dyn Knob) -> bool {
+        let key = knob.key();
+        self.lowered.iter().any(|(_, change)| change.key == key)
+    }
+
     /// Has to come before every change.
     pub fn write_down(&mut self) {
         if self.guard.is_none() && !cfg!(test) {
@@ -242,6 +253,18 @@ mod tests {
         volumes.restore();
         assert_eq!(*player.borrow(), Some(vec![0.8, 0.6]));
         assert!(!file.exists());
+    }
+
+    #[test]
+    fn knows_what_is_lowered() {
+        let (file, player, (_dictation, stop)) = (file("known"), app(&[0.8]), stop());
+        let mut volumes = Volumes::open(&file);
+        assert!(volumes.is_untouched() && !volumes.has(&Fake("a", player.clone())));
+        volumes.lower(knobs(&[("a", &player)]), 0.25, Duration::ZERO, &stop);
+        assert!(!volumes.is_untouched() && volumes.has(&Fake("a", app(&[0.2]))));
+        assert!(!volumes.has(&Fake("b", player)));
+        volumes.restore();
+        assert!(volumes.is_untouched());
     }
 
     #[test]

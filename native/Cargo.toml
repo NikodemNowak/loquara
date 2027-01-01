@@ -35,6 +35,8 @@ slint = { version = "1.19.1", default-features = false, features = [
 ureq = { version = "2", features = ["tls"] }
 
 [target.'cfg(windows)'.dependencies]
+# The one arboard brings.
+clipboard-win = "5"
 windows-sys = { version = "0.60", features = [
     "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_Registry",
     "Win32_System_LibraryLoader", "Win32_System_Threading",
@@ -52,11 +54,11 @@ windows-core = "0.62"
 block2 = "0.6"
 objc2 = { version = "0.6", default-features = false, features = ["std"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = [
-    "std", "libc", "objc2-core-foundation", "NSColor", "NSEvent", "NSGraphics", "NSResponder", "NSRunningApplication", "NSScreen",
+    "std", "libc", "objc2-core-foundation", "NSColor", "NSEvent", "NSGraphics", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSRunningApplication", "NSScreen",
     "NSTrackingArea", "NSView", "NSWindow", "NSWorkspace",
 ] }
 objc2-foundation = { version = "0.3", default-features = false, features = [
-    "std", "objc2-core-foundation", "NSArray", "NSDictionary", "NSEnumerator", "NSGeometry", "NSLocale", "NSString",
+    "std", "objc2-core-foundation", "NSArray", "NSData", "NSDictionary", "NSEnumerator", "NSGeometry", "NSLocale", "NSString",
 ] }
 # To muffle other apps, in the versions cpal brings.
 objc2-core-audio = { version = "0.3", default-features = false, features = [

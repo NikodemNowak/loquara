@@ -145,7 +145,7 @@ fn attend(choice: Choice, file: &Path, stop: &Stop) {
     if file.exists() {
         volumes.recover(system::everything());
     }
-    let Some(rules) = Rules::new(system::listeners()) else { return };
+    let Some(mut rules) = Rules::new(system::listeners()) else { return };
     if choice == Choice::Pause {
         volumes.paused = system::pause(&rules);
         if !volumes.paused.is_empty() {
@@ -159,12 +159,28 @@ fn attend(choice: Choice, file: &Path, stop: &Stop) {
     let mut muffled = if choice == Choice::Muffle { system::muffle(&rules, &mut volumes, stop) } else { None };
     volumes.lower(system::knobs(&rules, muffled.as_ref()), LOWERED, volumes::PACE, stop);
     while !stop.comes_within(LOOK) {
-        // The headphones may have been pulled out.
-        if muffled.as_mut().is_some_and(|muffled| !muffled.look(&rules, &mut volumes, stop)) {
-            muffled = None;
-            volumes.restore();
-            volumes.lower(system::knobs(&rules, None), LOWERED, volumes::PACE, stop);
+        if let Some(room) = &mut muffled {
+            // The headphones may have been pulled out.
+            if !room.look(&rules, &mut volumes, stop) {
+                muffled = None;
+                volumes.restore();
+                volumes.lower(system::knobs(&rules, None), LOWERED, volumes::PACE, stop);
+            }
+            continue;
         }
+        // Somebody may start the music only now, or an app its next song.
+        if system::knobs(&rules, None).iter().all(|knob| volumes.has(&**knob)) {
+            continue;
+        }
+        // By now it may also be a call.
+        let Some(newest) = Rules::new(system::listeners()) else { continue };
+        rules = newest;
+        if choice == Choice::Muffle && volumes.is_untouched() {
+            muffled = system::muffle(&rules, &mut volumes, stop);
+        }
+        let mut new = system::knobs(&rules, muffled.as_ref());
+        new.retain(|knob| !volumes.has(&**knob));
+        volumes.lower(new, LOWERED, volumes::PACE, stop);
     }
     if let Some(muffled) = &mut muffled {
         muffled.open();

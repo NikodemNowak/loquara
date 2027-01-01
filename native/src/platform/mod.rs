@@ -1,6 +1,6 @@
 //! What the operating system has to do for us.
 
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::sleep;
 use std::time::Duration;
 
@@ -16,7 +16,10 @@ mod welcome;
 
 #[cfg(windows)]
 pub use system::HeldEscape;
-pub use system::{autostarts, float, is_first, language_name, locale, pointer, round, screens, set_autostart, target};
+pub use system::{
+    autostarts, field, float, is_first, language_name, locale, pointer, round, screens, set_autostart, target,
+    target_behind_menu,
+};
 pub use welcome::{
     Access, Permission, ask_for, may_type, microphone_access, open_settings, preferred_languages, text_scale,
 };
@@ -26,6 +29,16 @@ pub use welcome::{
 pub struct Target {
     window: usize,
     process: u32,
+}
+
+/// What the system tells of the place where the keys go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    /// A text, or something the system does not know.
+    Text,
+    Password,
+    /// Nothing there takes a text, or not from Loquara.
+    None,
 }
 
 /// A screen or a part of it. In pixels, on macOS in points, as both systems count
@@ -76,40 +89,72 @@ pub fn copy(text: &str) -> Result<(), String> {
     with_clipboard(|clipboard| clipboard.set_text(text))
 }
 
+/// How long to wait for a program that turns its content into many kinds when somebody asks for them.
+const PATIENCE: Duration = Duration::from_millis(300);
+/// The other program reads the clipboard only when it gets to it.
+const PASTING: Duration = Duration::from_secs(1);
+
+/// What was in the clipboard before Loquara put this text there, until it is given back.
+static BEFORE: Mutex<Option<(String, system::Saved)>> = Mutex::new(None);
+
+fn before() -> MutexGuard<'static, Option<(String, system::Saved)>> {
+    BEFORE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn has(text: &str) -> bool {
+    with_clipboard(|clipboard| clipboard.get_text()).is_ok_and(|now| now == text)
+}
+
 /// Puts the text into the window, if it is still in front, and gives them their clipboard back. False when the
 /// text only waits in the clipboard.
-pub fn insert(text: &str, target: Option<Target>) -> Result<bool, String> {
-    let before = with_clipboard(|clipboard| {
-        let before = clipboard.get_text().ok();
-        system::keep_private(clipboard.set()).text(text)?;
-        Ok(before)
-    })?;
-    let reason = if target.is_none() {
-        "nothing had the focus at the start"
+///
+/// With `stays` the text is left there as well.
+pub fn insert(text: &str, target: Option<Target>, stays: bool) -> Result<bool, String> {
+    {
+        let mut before = before();
+        // Unless the text of the dictation before is still there.
+        let saved = match before.take() {
+            Some((ours, saved)) if has(&ours) => Some(saved),
+            _ => system::save(),
+        };
+        with_clipboard(|clipboard| system::keep_private(clipboard.set()).text(text))?;
+        *before = saved.map(|saved| (text.to_owned(), saved));
+    }
+    let field = target.map_or(Field::None, system::field);
+    let reason = if field != Field::Text {
+        "nothing there takes a text"
     } else if !system::keys_released() {
         "keys are still pressed"
     } else if self::target() != target {
         "the focus went elsewhere"
-    } else if !system::press_paste() {
+    } else if !target.is_some_and(system::press_paste) {
         "the system refused the keys"
     } else {
         ""
     };
     if !reason.is_empty() {
         eprintln!("the text waits in the clipboard: {reason}");
+        *before() = None;
         return Ok(false);
     }
-    if let Some(before) = before {
-        // The other program reads the clipboard only when it gets to it.
-        sleep(Duration::from_millis(400));
-        with_clipboard(|clipboard| {
-            // Somebody may have copied something else meanwhile.
-            if clipboard.get_text().is_ok_and(|now| now == text) {
-                // It may be a password that was kept out of the history. Otherwise it is there already.
-                _ = system::keep_private(clipboard.set()).text(before);
-            }
-            Ok(())
-        })?;
+    if stays {
+        *before() = None;
+        return Ok(true);
+    }
+    sleep(PASTING);
+    // The next dictation may be there already.
+    if before().as_ref().is_some_and(|(ours, _)| ours == text) {
+        give_back();
     }
     Ok(true)
+}
+
+/// The clipboard, unless somebody copied something else meanwhile.
+pub fn give_back() {
+    let Some((text, saved)) = before().take() else { return };
+    if has(&text)
+        && let Err(reason) = system::restore(saved)
+    {
+        eprintln!("the clipboard was not given back: {reason}");
+    }
 }

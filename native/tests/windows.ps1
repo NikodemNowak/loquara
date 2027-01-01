@@ -205,9 +205,11 @@ try {
     Save-Screen windows-small-asks
     Send-Escape; Wait-Events 1000
     Save-Screen windows-small-discarded
-    Send-Shortcut; Wait-Events 1000 # A new one takes its place.
+    Send-Shortcut; Wait-Events 1000 # A new one by accident.
     Assert-At 16 16 148 40
     Send-Escape; Wait-Events 1500
+    Assert (Get-Overlay) 'the one before cannot be restored'
+    Wait-Events 8000
     Assert (-not (Get-Overlay)) 'still an overlay after both'
     Assert-Notes 3
 
