@@ -1,4 +1,4 @@
-//! X11, also under Wayland for the apps that use XWayland. Elsewhere the text waits in the clipboard.
+//! X11, and Wayland where the compositor lets somebody else press keys. Elsewhere the text waits in the clipboard.
 
 use std::env;
 use std::error::Error;
@@ -15,9 +15,11 @@ use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, KEY_PRESS_EVENT, KEY_RELE
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
+pub mod hyprland;
 mod polish;
+mod wayland;
 
-pub use super::clipboard::{Saved, restore, save};
+use super::clipboard;
 use super::home;
 use crate::platform::{Area, Field, Screen, Target};
 
@@ -26,6 +28,35 @@ const SHIFT: u32 = 0xffe1;
 /// Room for a panel, in points, where nobody tells what is free.
 const BAR: f32 = 48.0;
 
+/// What was in the clipboard. Under Wayland the one of X11 belongs to whoever uses XWayland.
+pub enum Saved {
+    X11(clipboard::Saved),
+    Wayland(wayland::Content),
+}
+
+pub fn save() -> Option<Saved> {
+    if wayland::is_here() {
+        match wayland::save() {
+            Ok(content) => return Some(Saved::Wayland(content)),
+            Err(reason) => eprintln!("the clipboard of X11 instead: {reason}"),
+        }
+    }
+    clipboard::save().map(Saved::X11)
+}
+
+pub fn restore(saved: Saved) -> Result<(), String> {
+    match saved {
+        Saved::X11(saved) => clipboard::restore(saved),
+        Saved::Wayland(content) => wayland::restore(content),
+    }
+}
+
+/// Whether the windows of Loquara have to use XWayland: under Wayland itself no window knows its place, and the
+/// overlay would take the focus.
+pub fn keep_to_x11() -> bool {
+    wayland::is_here() && env::var_os("DISPLAY").is_some_and(|display| !display.is_empty())
+}
+
 /// Clipboard managers leave it alone.
 pub fn keep_private(set: Set<'_>) -> Set<'_> {
     set.exclude_from_history()
@@ -33,6 +64,10 @@ pub fn keep_private(set: Set<'_>) -> Set<'_> {
 
 /// The window in front, unless it is one of ours.
 pub fn target() -> Option<Target> {
+    if wayland::is_talkative() {
+        let window = wayland::window().filter(|window| window.process != std::process::id())?;
+        return Some(Target { window: window.number, process: window.process });
+    }
     let find = || -> Result<Option<Target>, Box<dyn Error>> {
         let (x, screen) = RustConnection::connect(None)?;
         let Some(window) = in_front(&x, root(&x, screen)?)? else { return Ok(None) };
@@ -108,9 +143,11 @@ pub fn screens(window: Option<&Window>) -> Vec<Screen> {
             let at = x.translate_coordinates(front, root, half(size.width), half(size.height))?.reply()?;
             Ok(Some((at.dst_x.into(), at.dst_y.into())))
         };
+        // XWayland has the same names for the screens.
+        let named = wayland::screen().and_then(|name| screens.iter().position(|screen| screen.id == name));
         let middle = middle().ok().flatten();
         let nearest = |at| screens.iter().enumerate().min_by_key(|(_, screen)| screen.area.distance(at));
-        let front = middle.and_then(nearest).map(|(index, _)| index);
+        let front = named.or_else(|| middle.and_then(nearest).map(|(index, _)| index));
         if let Some(screen) = screens.get_mut(front.unwrap_or(primary)) {
             screen.is_front = true;
         }
@@ -134,6 +171,10 @@ pub fn float(_: &impl HasWindowHandle) {}
 
 /// Waits until the keys of the shortcut are up, or Ctrl+V would become something else.
 pub fn keys_released() -> bool {
+    // XWayland knows only of the keys in its own windows.
+    if wayland::is_talkative() {
+        return true;
+    }
     let wait = || -> Result<bool, Box<dyn Error>> {
         let (x, _) = RustConnection::connect(None)?;
         let start = Instant::now();
@@ -150,6 +191,9 @@ pub fn keys_released() -> bool {
 
 /// The desktop and its panels take no text. X11 knows nothing of the parts of a window.
 pub fn field(target: Target) -> Field {
+    if wayland::is_talkative() {
+        return Field::Text;
+    }
     let is_desktop = || -> Result<bool, Box<dyn Error>> {
         let (x, _) = RustConnection::connect(None)?;
         let kinds = numbers(&x, target.window as u32, b"_NET_WM_WINDOW_TYPE", AtomEnum::ATOM)?;
@@ -164,14 +208,22 @@ pub fn field(target: Target) -> Field {
 }
 
 /// In a terminal Ctrl+V means something else, so they paste with Shift as well.
-fn is_terminal(x: &RustConnection, window: u32) -> Result<bool, Box<dyn Error>> {
+fn is_terminal(app: &str) -> bool {
+    let app = app.to_lowercase();
+    let names =
+        ["term", "konsole", "kitty", "alacritty", "tilix", "ghostty", "ptyxis", "kgx", "org.gnome.console", "foot"];
+    names.iter().any(|name| app.contains(name))
+}
+
+fn is_x11_terminal(x: &RustConnection, window: u32) -> Result<bool, Box<dyn Error>> {
     let class = x.get_property(false, window, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 64)?.reply()?.value;
-    let class = String::from_utf8_lossy(&class).to_lowercase();
-    let names = ["term", "konsole", "kitty", "alacritty", "tilix", "ghostty", "ptyxis", "kgx", "org.gnome.console"];
-    Ok(names.iter().any(|name| class.contains(name)))
+    Ok(is_terminal(&String::from_utf8_lossy(&class)))
 }
 
 pub fn press_paste(target: Target) -> bool {
+    if wayland::is_talkative() {
+        return wayland::window().is_some_and(|window| wayland::press_paste(is_terminal(&window.app)));
+    }
     let press = || -> Result<(), Box<dyn Error>> {
         let (x, screen) = RustConnection::connect(None)?;
         let root = root(&x, screen)?;
@@ -182,7 +234,7 @@ pub fn press_paste(target: Target) -> bool {
             at.map(|at| first + at as u8).ok_or("no such key on this keyboard")
         };
         let mut keys = vec![key(CONTROL)?, key('v'.into())?];
-        if is_terminal(&x, target.window as u32)? {
+        if is_x11_terminal(&x, target.window as u32)? {
             keys.insert(1, key(SHIFT)?);
         }
         let presses = keys.iter().map(|key| (KEY_PRESS_EVENT, *key));

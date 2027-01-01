@@ -43,7 +43,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_SYSKEYDOWN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 
-use super::{Area, Field, PATIENCE, Screen, Target};
+use super::{Area, Field, Order, PATIENCE, Screen, Target};
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_NAME: &str = if cfg!(feature = "rehearsal") { "io.loquara.rehearsal" } else { "io.loquara.native" };
@@ -118,7 +118,7 @@ fn narrow(text: &[u16]) -> String {
 
 /// False when Loquara already runs; that one is asked to show itself. Otherwise calls `on_asked` whenever
 /// another start asks for the same.
-pub fn is_first(on_asked: impl Fn() + Send + 'static) -> bool {
+pub fn is_first(_: Order, on_asked: impl Fn(Order) + Send + 'static) -> bool {
     // A rehearsal does not get in the way of the real one.
     let kind = if cfg!(feature = "rehearsal") { "rehearsal" } else { "show" };
     let name = wide(&format!("Local\\io.loquara.native.{kind}"));
@@ -134,7 +134,7 @@ pub fn is_first(on_asked: impl Fn() + Send + 'static) -> bool {
     let event = event as usize;
     std::thread::spawn(move || {
         while unsafe { WaitForSingleObject(event as *mut c_void, INFINITE) } == 0 {
-            on_asked();
+            on_asked(Order::Show);
         }
     });
     true

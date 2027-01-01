@@ -343,8 +343,8 @@ msgstr "Inne klawisze"
 msgid "Nothing happens, or you like others better?"
 msgstr "Nic się nie dzieje albo wolisz inne?"
 
-msgid "Under Wayland some apps keep these keys to themselves. Then start from the icon of Loquara."
-msgstr "W Wayland niektóre programy nie przekazują tych klawiszy. Wtedy zacznij od ikony Loquary."
+msgid "Under Wayland these keys may not reach Loquara. Then add a shortcut in the settings of your system for the command loquara --toggle."
+msgstr "W Wayland te klawisze mogą nie docierać do Loquary. Dodaj wtedy w ustawieniach systemu skrót do polecenia loquara --toggle."
 
 msgid "Always at hand"
 msgstr "Zawsze pod ręką"

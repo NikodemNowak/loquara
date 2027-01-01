@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Datelike, Local};
 use global_hotkey::hotkey::HotKey;
-use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
+use global_hotkey::{GlobalHotKeyEvent, HotKeyState};
 use loquara_core::audio::Advice;
 use loquara_core::catalogue;
 use loquara_core::store as packs;
@@ -23,7 +23,7 @@ use crate::discard::{Answer, Escape};
 use crate::map::Map;
 use crate::music::Music;
 use crate::place::Place;
-use crate::platform::{Field, Screen};
+use crate::platform::{Field, Order, Screen, Shortcuts};
 use crate::store::{Note, Settings, Store};
 use crate::wave::Wave;
 use crate::worker::{self, Command, Event};
@@ -76,7 +76,7 @@ struct Main {
     notes: Vec<Note>,
     query: String,
     commands: Sender<Command>,
-    hotkeys: GlobalHotKeyManager,
+    hotkeys: Shortcuts,
     /// Of other apps.
     music: Music,
     shortcut: Option<HotKey>,
@@ -144,10 +144,20 @@ fn later(act: impl FnOnce(&mut Main) + Send + 'static) {
 }
 
 pub fn run() -> Result<(), Box<dyn Error>> {
-    if !platform::is_first(|| later(Main::open)) {
+    let order = Order::from_arguments();
+    if !platform::is_first(order, |order| later(move |main| main.obey(order))) || order == Order::Discard {
         return Ok(());
     }
-    slint::BackendSelector::new()
+    let selector = slint::BackendSelector::new();
+    #[cfg(target_os = "linux")]
+    let selector = if platform::keep_to_x11() {
+        let mut builder = winit::event_loop::EventLoop::with_user_event();
+        winit::platform::x11::EventLoopBuilderExtX11::with_x11(&mut builder);
+        selector.with_winit_event_loop_builder(builder)
+    } else {
+        selector
+    };
+    selector
         .backend_name("winit".into())
         .renderer_name("software".into())
         .with_winit_window_attributes_hook(|attributes| {
@@ -171,7 +181,11 @@ fn floating(attributes: WindowAttributes) -> WindowAttributes {
     let attributes = winit::platform::windows::WindowAttributesExtWindows::with_skip_taskbar(attributes, true);
     // Otherwise window managers give every new window the focus.
     #[cfg(target_os = "linux")]
-    let attributes = winit::platform::x11::WindowAttributesExtX11::with_override_redirect(attributes, true);
+    let attributes = {
+        use winit::platform::x11::{WindowAttributesExtX11, WindowType};
+        // Hyprland gives the focus to the others.
+        attributes.with_override_redirect(true).with_x11_window_type(vec![WindowType::Notification])
+    };
     attributes
 }
 
@@ -192,11 +206,10 @@ impl Main {
         IS_OVERLAY.set(false);
         let tray = Tray::new()?;
         let commands = worker::spawn(store.clone(), |number, event| later(move |main| main.on_event(number, event)))?;
-        let hotkeys = GlobalHotKeyManager::new()?;
-        GlobalHotKeyEvent::set_event_handler(Some(|event: GlobalHotKeyEvent| {
+        let hotkeys = Shortcuts::new(|event| {
             let now = Instant::now();
             later(move |main| main.on_key(event, now));
-        }));
+        })?;
 
         app.on_toggle(|| later(Main::toggle));
         app.on_discard(|| later(|main| main.discard(platform::target())));
@@ -356,8 +369,20 @@ impl Main {
         self.fetch_missing();
         self.register();
         self.show_autostart();
-        if !std::env::args().any(|arg| arg == "--hidden") {
-            self.open();
+        match Order::from_arguments() {
+            Order::Show if std::env::args().any(|arg| arg == "--hidden") => {}
+            order => self.obey(order),
+        }
+    }
+
+    fn obey(&mut self, order: Order) {
+        match order {
+            Order::Show => self.open(),
+            // The first start comes before anything else.
+            Order::Toggle if self.settings.welcome.is_some() => self.open(),
+            Order::Toggle => self.toggle(),
+            Order::Discard if self.phase == Phase::Listening => self.discard(platform::target()),
+            Order::Discard => {}
         }
     }
 
@@ -391,14 +416,13 @@ impl Main {
 
     fn register(&mut self) {
         if let Some(old) = self.shortcut.take() {
-            _ = self.hotkeys.unregister(old);
+            self.hotkeys.unregister(old);
         }
         self.app.set_shortcut(self.settings.shortcut.as_str().into());
         // Windows puts what follows a tab at the right edge of the menu.
         let gap = if cfg!(windows) { "\t" } else { "  " };
         self.tray.set_keys(format!("{gap}{}", self.settings.shortcut).into());
-        self.shortcut =
-            self.settings.shortcut.parse::<HotKey>().ok().filter(|keys| self.hotkeys.register(*keys).is_ok());
+        self.shortcut = self.settings.shortcut.parse::<HotKey>().ok().filter(|keys| self.hotkeys.register(*keys));
         if self.shortcut.is_none() {
             self.tell(Notice::ShortcutTaken);
         }
@@ -462,8 +486,7 @@ impl Main {
             later(move |main| main.on_escape(is_pressed, now));
         });
         #[cfg(not(windows))]
-        let held = Some(HotKey::new(Some(shortcut.mods), self.escape.key))
-            .and_then(|keys| self.hotkeys.register(keys).ok().map(|()| keys));
+        let held = Some(HotKey::new(Some(shortcut.mods), self.escape.key)).filter(|keys| self.hotkeys.register(*keys));
         self.held_escape = held;
     }
 
@@ -471,7 +494,7 @@ impl Main {
         let _held = self.held_escape.take();
         #[cfg(not(windows))]
         if let Some(keys) = _held {
-            _ = self.hotkeys.unregister(keys);
+            self.hotkeys.unregister(keys);
         }
     }
 
@@ -614,11 +637,11 @@ impl Main {
     fn set_phase(&mut self, phase: Phase) {
         if (phase == Phase::Listening) != (self.phase == Phase::Listening) {
             // Escape belongs to the other apps the rest of the time.
-            _ = if phase == Phase::Listening {
-                self.hotkeys.register(self.escape)
+            if phase == Phase::Listening {
+                self.hotkeys.register(self.escape);
             } else {
-                self.hotkeys.unregister(self.escape)
-            };
+                self.hotkeys.unregister(self.escape);
+            }
             self.release_escape();
             self.presses = Escape::default();
             self.stop_asking();

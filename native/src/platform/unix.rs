@@ -1,12 +1,14 @@
 //! What macOS and Linux have in common.
 
-use std::io;
+use std::io::{self, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use std::{env, fs};
 
 use raw_window_handle::HasWindowHandle;
 
+use crate::platform::Order;
 use crate::store::Store;
 
 #[cfg(not(target_os = "macos"))]
@@ -23,21 +25,34 @@ pub use desktop::{
     Saved, field, float, keep_private, keys_released, language_name, locale, pointer, press_paste, restore, save,
     screens, target, target_behind_menu,
 };
+#[cfg(target_os = "linux")]
+pub use desktop::{hyprland, keep_to_x11};
 
-/// False when Loquara already runs; that one is asked to show itself. Otherwise calls `on_asked` whenever
-/// another start asks for the same.
-pub fn is_first(on_asked: impl Fn() + Send + 'static) -> bool {
+/// False when Loquara already runs; that one gets the order. Otherwise calls `on_asked` whenever another start
+/// brings one.
+pub fn is_first(order: Order, on_asked: impl Fn(Order) + Send + 'static) -> bool {
     let Some(folder) = Store::default_folder() else { return true };
     // A rehearsal does not get in the way of the real one.
     let socket = folder.join(if cfg!(feature = "rehearsal") { "rehearsal.socket" } else { "show.socket" });
-    if UnixStream::connect(&socket).is_ok() {
+    if let Ok(mut stream) = UnixStream::connect(&socket) {
+        _ = stream.write_all(&[order as u8]);
         return false;
     }
     // Left behind by one that did not end well.
     _ = fs::remove_file(&socket);
     _ = fs::create_dir_all(&folder);
     if let Ok(listener) = UnixListener::bind(&socket) {
-        std::thread::spawn(move || listener.incoming().for_each(|_| on_asked()));
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                // One that says nothing is an older version.
+                let mut order = [Order::Show as u8];
+                if let Ok(mut stream) = stream {
+                    _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
+                    _ = stream.read_exact(&mut order);
+                }
+                on_asked(Order::ALL.into_iter().find(|known| [*known as u8] == order).unwrap_or(Order::Show));
+            }
+        });
     }
     true
 }

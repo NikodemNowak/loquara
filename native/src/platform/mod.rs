@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use arboard::Clipboard;
 
+mod keys;
 #[cfg(windows)]
 #[path = "windows.rs"]
 mod system;
@@ -14,8 +15,11 @@ mod system;
 mod system;
 mod welcome;
 
+pub use keys::Shortcuts;
 #[cfg(windows)]
 pub use system::HeldEscape;
+#[cfg(target_os = "linux")]
+pub use system::keep_to_x11;
 pub use system::{
     autostarts, field, float, is_first, language_name, locale, pointer, round, screens, set_autostart, target,
     target_behind_menu,
@@ -23,6 +27,30 @@ pub use system::{
 pub use welcome::{
     Access, Permission, ask_for, may_type, microphone_access, open_settings, preferred_languages, text_scale,
 };
+
+/// What another start of Loquara wants from the one that runs: `loquara --toggle`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Order {
+    Show,
+    Toggle,
+    Discard,
+}
+
+impl Order {
+    #[cfg(unix)]
+    const ALL: [Self; 3] = [Self::Show, Self::Toggle, Self::Discard];
+
+    pub fn from_arguments() -> Self {
+        let has = |order| std::env::args().skip(1).any(|argument| argument == order);
+        if has("--toggle") {
+            Self::Toggle
+        } else if has("--discard") {
+            Self::Discard
+        } else {
+            Self::Show
+        }
+    }
+}
 
 /// A window that can get text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

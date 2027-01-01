@@ -145,7 +145,9 @@ impl Main {
         window.set_is_mac(cfg!(target_os = "macos"));
         window.set_is_again(is_again);
         window.set_is_wayland(
-            cfg!(target_os = "linux") && std::env::var("XDG_SESSION_TYPE").is_ok_and(|kind| kind == "wayland"),
+            cfg!(target_os = "linux")
+                && !self.hotkeys.reach_everywhere()
+                && std::env::var("XDG_SESSION_TYPE").is_ok_and(|kind| kind == "wayland"),
         );
         Letters::get(&window).set_scale(platform::text_scale());
         window.set_shortcuts(ModelRc::new(VecModel::from_iter(SHORTCUTS.map(|keys| named(keys).into()))));
