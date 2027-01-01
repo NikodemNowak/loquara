@@ -1,6 +1,6 @@
 #!/bin/bash
 # Dictates a recording into other programs under Wayland: tests/wayland.sh <hyprland|sway> <rehearsal build> <wav>
-# The compositor shows nothing; it only needs a graphics card, which vgem can play.
+# Hyprland needs a graphics card with a screen, which vkms can play, and a seat, given by seatd.
 set -eu
 compositor=$1
 loquara=$(realpath "$2")
@@ -45,6 +45,8 @@ close() {
 shortcut() {
     if [ "$compositor" = hyprland ]; then wtype -M ctrl -k space -m ctrl; else "$loquara" --toggle; fi
 }
+# With a pause, because a program first has to learn the keys of a new keyboard.
+enter() { wtype -s 500 -k Return -s 500; }
 wait_for() {
     for _ in $(seq "$1"); do
         if eval "$2"; then return; fi
@@ -59,12 +61,13 @@ case $compositor in
         cat > "$XDG_DATA_HOME/hyprland.lua" <<'LUA'
 hl.config({ xwayland = { force_zero_scaling = true }, misc = { disable_hyprland_logo = true } })
 LUA
-        HYPRLAND_HEADLESS_ONLY=1 Hyprland -c "$XDG_DATA_HOME/hyprland.lua" --i-am-really-stupid > "$log" 2>&1 &
+        Hyprland -c "$XDG_DATA_HOME/hyprland.lua" --i-am-really-stupid > "$log" 2>&1 &
         wait_for 30 'ls "$XDG_RUNTIME_DIR"/hypr/*/.socket.sock > /dev/null 2>&1'
         HYPRLAND_INSTANCE_SIGNATURE=$(ls "$XDG_RUNTIME_DIR/hypr")
         export HYPRLAND_INSTANCE_SIGNATURE
         sleep 3
-        hyprctl output create headless || true
+        hyprctl monitors -j | jq -e length > /dev/null || fail "no screen"
+        [ "$(hyprctl monitors -j | jq length)" != 0 ] || hyprctl output create headless
         ;;
     sway)
         WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 sway -c /dev/null > "$log" 2>&1 &
@@ -102,9 +105,8 @@ picture inserted
 has_notes 1
 keeps_focus "$front"
 [ "$(wl-paste -n)" = "what was there" ] || fail "the clipboard has $(wl-paste -n)"
-wtype -k Return
-sleep 1
-grep -q "Jakiekolwiek korekty" entry.txt || fail "the entry got $(cat entry.txt)"
+enter
+wait_for 5 'grep -q "Jakiekolwiek korekty" entry.txt'
 
 echo "- into a terminal"
 foot -e bash -c "read -r line; echo \"\$line\" > $PWD/terminal.txt" &
@@ -114,9 +116,8 @@ sleep 9
 shortcut
 sleep 4
 picture terminal
-wtype -k Return
-sleep 1
-grep -q "Jakiekolwiek korekty" terminal.txt || fail "the terminal got $(cat terminal.txt)"
+enter
+wait_for 5 'grep -q "Jakiekolwiek korekty" terminal.txt'
 has_notes 2
 
 echo "- into a program of X11"

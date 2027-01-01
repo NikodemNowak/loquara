@@ -64,19 +64,24 @@ jobs:
           path: native
       - name: A graphics card that shows nothing
         run: |
-          find "/lib/modules/$(uname -r)" -name 'vgem*' -o -name 'vkms*' -o -name 'virtio-gpu*'
-          sudo modprobe vgem || sudo modprobe vkms || true
-          ls -l /dev/dri /dev/kvm || true
+          sudo modprobe vkms
+          sudo udevadm settle
+          ls -l /dev/dri
+          for card in /sys/class/drm/card?; do echo "$card $(readlink -f "$card")"; done
+          card=$(basename "$(ls -d /sys/devices/platform/vkms/drm/card? /sys/devices/faux/vkms/drm/card? 2> /dev/null | head -1)")
+          echo "CARD=/dev/dri/$card" >> "$GITHUB_ENV"
       - name: Dictate
         env:
           COMPOSITOR: ${{ matrix.compositor }}
         run: |
           chmod +x native/target/rehearsal/release/loquara
-          docker run --rm --privileged -v "$PWD:/work" -w /work/native -e COMPOSITOR archlinux:latest bash -c '
+          docker run --rm --privileged -v /run/udev:/run/udev:ro -v "$PWD:/work" -w /work/native \
+            -e COMPOSITOR -e AQ_DRM_DEVICES="$CARD" -e LIBSEAT_BACKEND=seatd archlinux:latest bash -c '
             pacman -Syu --noconfirm --needed hyprland sway xorg-xwayland foot zenity wtype wl-clipboard grim jq dbus \
-              mesa alsa-lib fontconfig libxkbcommon-x11 ttf-dejavu > /dev/null
+              seatd mesa alsa-lib fontconfig libxkbcommon-x11 ttf-dejavu > /dev/null
             useradd -m person
-            chmod 666 /dev/dri/* || true
+            chmod 666 /dev/dri/*
+            SEATD_VTBOUND=0 seatd -u person &
             chown -R person /work/native
             su person -c "timeout 600 dbus-run-session -- bash tests/wayland.sh $COMPOSITOR target/rehearsal/release/loquara speech-pl.wav"'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
