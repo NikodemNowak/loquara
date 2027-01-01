@@ -29,7 +29,7 @@ final class SlowText: NSTextView {
 }
 
 /// A window to dictate into. Its text is always in the file as well.
-final class Pad: NSObject, NSApplicationDelegate, NSTextViewDelegate {
+final class Pad: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSOutlineViewDataSource {
     let window = NSWindow(contentRect: NSRect(x: 200, y: 300, width: 600, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
     let text: NSTextView = arguments.last == "slow" ? SlowText() : NSTextView()
     func applicationDidFinishLaunching(_: Notification) {
@@ -60,6 +60,12 @@ final class Pad: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         ]
         guard let view = views[kind] else { return }
         view.frame = text.frame
+        if let list = view as? NSOutlineView {
+            list.addTableColumn(NSTableColumn())
+            list.dataSource = self
+            list.reloadData()
+            list.selectRowIndexes([0], byExtendingSelection: false)
+        }
         window.contentView = view
         window.makeFirstResponder(view)
         guard let field = view as? NSTextField else { return }
@@ -67,6 +73,10 @@ final class Pad: NSObject, NSApplicationDelegate, NSTextViewDelegate {
             try? field.stringValue.write(toFile: arguments[2], atomically: true, encoding: .utf8)
         }
     }
+    func outlineView(_: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int { item == nil ? 1 : 0 }
+    func outlineView(_: NSOutlineView, child _: Int, ofItem _: Any?) -> Any { "A file" }
+    func outlineView(_: NSOutlineView, isItemExpandable _: Any) -> Bool { false }
+    func outlineView(_: NSOutlineView, objectValueFor _: NSTableColumn?, byItem item: Any?) -> Any? { item }
     func textDidChange(_: Notification) {
         try? text.string.write(toFile: arguments[2], atomically: true, encoding: .utf8)
     }
