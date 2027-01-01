@@ -273,6 +273,48 @@ component SwitchRow inherits Rectangle {
     }
 }
 
+component UpdateBanner inherits Rectangle {
+    in property <string> version;
+    in property <bool> is-busy;
+    in property <bool> is-mac;
+    in property <bool> opens-page;
+    callback clicked;
+    border-radius: 12px;
+    background: Theme.fill;
+    vertical-stretch: 0;
+    height: content.preferred-height;
+    content := VerticalLayout {
+        padding: 10px;
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 4px;
+        HorizontalLayout {
+            min-height: 34px;
+            spacing: 12px;
+            Label {
+                text: root.is-busy ? @tr("Updating to {}...", root.version) : @tr("Version {} is ready", root.version);
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            if !root.is-busy: VerticalLayout {
+                alignment: center;
+                TextButton {
+                    text: @tr("Update");
+                    is-strong: true;
+                    clicked => { root.clicked(); }
+                }
+            }
+        }
+        if root.is-mac && !root.opens-page: Text {
+            text: @tr("Because this app is not signed by Apple, macOS may ask again for microphone and typing access after the update.");
+            color: Theme.quiet;
+            font-size: 13px;
+            wrap: word-wrap;
+        }
+    }
+}
+
 export component App inherits Window {
     in property <Phase> phase;
     in property <image> wave;
@@ -306,6 +348,10 @@ export component App inherits Window {
     in property <Music> music;
     in property <bool> is-mac;
     in property <bool> autostart;
+    in property <bool> check-updates: true;
+    in property <string> update-version;
+    in property <bool> update-busy;
+    in property <bool> update-opens-page;
     in property <string> version;
     in property <[string]> shortcuts;
     in property <string> shortcut;
@@ -339,6 +385,8 @@ export component App inherits Window {
     callback choose-microphone(string);
     callback choose-music(Music);
     callback set-autostart(bool);
+    callback set-check-updates(bool);
+    callback update;
     callback choose-size(bool);
     // -1 for whichever somebody writes on.
     callback choose-screen(int);
@@ -388,6 +436,13 @@ export component App inherits Window {
         padding-top: root.top + (root.has-title-bar ? 8px : 20px);
         padding-bottom: 100px;
         spacing: 8px;
+        if root.update-version != "": UpdateBanner {
+            version: root.update-version;
+            is-busy: root.update-busy;
+            is-mac: root.is-mac;
+            opens-page: root.update-opens-page;
+            clicked => { root.update(); }
+        }
         if root.notes.length > 0 || root.query != "": Rectangle {
             height: 40px;
             border-radius: 20px;
@@ -422,6 +477,7 @@ export component App inherits Window {
             }
         }
         if root.notes.length == 0: VerticalLayout {
+            vertical-stretch: 1;
             alignment: center;
             spacing: 10px;
             if root.query == "": HorizontalLayout {
@@ -597,6 +653,22 @@ export component App inherits Window {
                 is-on: root.autostart;
                 clicked => { root.set-autostart(!root.autostart); }
             }
+            SwitchRow {
+                text: @tr("Check for updates");
+                is-on: root.check-updates;
+                clicked => { root.set-check-updates(!root.check-updates); }
+            }
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                padding-top: 2px;
+                Text {
+                    text: @tr("Asks GitHub once a day for the newest version number. Nothing about you is sent.");
+                    color: Theme.quiet;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+            }
             Heading { text: @tr("Your languages. Loquara notices which of them you speak."); }
             for language in root.languages: VerticalLayout {
                 if language.is-chosen || root.shows-all-languages || !root.has-language: Choice {
@@ -612,6 +684,16 @@ export component App inherits Window {
                     text: @tr("More languages");
                     is-quiet: true;
                     clicked => { root.shows-all-languages = true; }
+                }
+            }
+            if root.update-version != "": VerticalLayout {
+                padding-top: 20px;
+                UpdateBanner {
+                    version: root.update-version;
+                    is-busy: root.update-busy;
+                    is-mac: root.is-mac;
+                    opens-page: root.update-opens-page;
+                    clicked => { root.update(); }
                 }
             }
             HorizontalLayout {
@@ -708,6 +790,7 @@ export component App inherits Window {
                     : root.notice == Notice.interrupted ? @tr("Interrupted. The words so far are in your notes.")
                     : root.notice == Notice.not-saved ? @tr("Not saved, the disk may be full. The text is in the clipboard.")
                     : root.notice == Notice.password ? @tr("Nothing is written into a password field.")
+                    : root.notice == Notice.update-failed ? @tr("Could not update. The download page is open.")
                     : root.download >= 0 ? @tr("Downloading, {}%", root.download)
                     : !root.has-language ? @tr("Choose a language in the settings.") : "";
             }
@@ -776,11 +859,14 @@ export component Tray inherits SystemTrayIcon {
     callback paste-last;
     callback copy-last;
     callback set-autostart(bool);
+    callback update;
     callback quit;
     in property <bool> is-listening;
     in property <bool> can-restore;
     in property <bool> has-notes;
     in property <bool> autostart;
+    in property <string> update-version;
+    in property <bool> update-busy;
     // As the menu shows them, behind the name of the command.
     in property <string> keys;
     icon: @image-url("icons/icon-64.png");
@@ -824,6 +910,16 @@ export component Tray inherits SystemTrayIcon {
             checkable: true;
             checked: root.autostart;
             activated => { root.set-autostart(!root.autostart); }
+        }
+        if root.update-version != "": MenuSeparator { }
+        if root.update-version != "": MenuItem {
+            title: @tr("Version {} is ready", root.update-version);
+            enabled: false;
+        }
+        if root.update-version != "": MenuItem {
+            title: @tr("Update");
+            enabled: !root.is-listening && !root.update-busy;
+            activated => { root.update(); }
         }
         MenuSeparator { }
         MenuItem {

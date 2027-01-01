@@ -314,6 +314,24 @@ fn pictures() {
         settle();
         save(for_app, folder, &name("window-discarded"));
         app.set_can_restore(false);
+        app.set_update_version("0.16.0".into());
+        app.set_is_mac(false);
+        app.set_update_busy(false);
+        settle();
+        save(for_app, folder, &name("window-update"));
+        app.set_is_mac(true);
+        settle();
+        save(for_app, folder, &name("window-update-mac"));
+        app.set_is_mac(false);
+        app.set_update_busy(true);
+        settle();
+        save(for_app, folder, &name("window-update-busy"));
+        app.set_update_busy(false);
+        app.set_update_version("".into());
+        app.set_notice(Notice::UpdateFailed);
+        settle();
+        save(for_app, folder, &name("window-update-failed"));
+        app.set_notice(Notice::None);
         app.set_phase(Phase::Listening);
         app.set_words("Jakiekolwiek korekty powinny trafiać najpierw do biura".into());
         app.set_clock("0:42".into());
@@ -360,6 +378,13 @@ fn pictures() {
         app.set_languages(ModelRc::new(VecModel::from(vec![polish])));
         settle();
         save(for_app, folder, &name("settings"));
+        app.set_check_updates(true);
+        app.set_update_version("0.16.0".into());
+        for_app.set_size(PhysicalSize::new((720.0 * scale) as u32, (1120.0 * scale) as u32));
+        settle();
+        save(for_app, folder, &name("settings-update"));
+        app.set_update_version("".into());
+        for_app.set_size(PhysicalSize::new((720.0 * scale) as u32, (640.0 * scale) as u32));
         for count in 1..=ARRANGEMENTS.len() {
             show_screens(&app, count);
             app.set_overlay_follows(true);

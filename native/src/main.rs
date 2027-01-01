@@ -17,6 +17,7 @@ mod preview;
 mod rehearsal;
 mod steps;
 mod store;
+mod update;
 mod wave;
 mod worker;
 
@@ -31,6 +32,10 @@ fn main() {
     if std::env::args().any(|argument| argument == music::GIVE_BACK) {
         return music::guard();
     }
+    if std::env::args().nth(1).as_deref() == Some(update::APPLY_ARG) {
+        return update::apply_from_args();
+    }
+    update::cleanup_from_args();
     if let Err(reason) = app::run() {
         eprintln!("Loquara: {reason}");
         std::process::exit(1);

@@ -18,6 +18,7 @@ use slint::winit_030::{WinitWindowAccessor, winit};
 use slint::{CloseRequestResponse, ComponentHandle, Image, LogicalSize, ModelRc, Timer, TimerMode, VecModel};
 
 use self::downloads::Downloads;
+use self::updates::Updates;
 use self::welcome::Welcome;
 use crate::discard::{Answer, Escape};
 use crate::map::Map;
@@ -33,6 +34,7 @@ use crate::{
 };
 
 mod downloads;
+mod updates;
 mod welcome;
 
 #[cfg(not(target_os = "macos"))]
@@ -105,6 +107,7 @@ struct Main {
     wave: Wave,
     drawn: Instant,
     downloads: Downloads,
+    updates: Updates,
     /// Only during the first start.
     welcome: Option<Welcome>,
     /// Nobody chose anything yet.
@@ -244,6 +247,8 @@ impl Main {
         });
         app.set_is_mac(cfg!(target_os = "macos"));
         app.on_set_autostart(|is_on| later(move |main| main.set_autostart(is_on)));
+        app.on_set_check_updates(|is_on| later(move |main| main.set_check_updates(is_on)));
+        app.on_update(|| later(Main::start_update));
         app.set_version(env!("CARGO_PKG_VERSION").into());
         app.window().on_close_requested(|| CloseRequestResponse::HideWindow);
         app.on_show_overlay_settings(|| later(|main| main.show_overlay_settings()));
@@ -296,6 +301,7 @@ impl Main {
             });
         });
         tray.on_set_autostart(|is_on| later(move |main| main.set_autostart(is_on)));
+        tray.on_update(|| later(Main::start_update));
         // The menu may say so at any moment, also in the middle of a sentence.
         tray.on_quit(|| later(Main::quit));
 
@@ -337,6 +343,7 @@ impl Main {
             wave: Wave::default(),
             drawn: Instant::now(),
             downloads: Downloads::default(),
+            updates: Updates::default(),
             welcome: None,
             languages,
             notice_timer: Timer::default(),
@@ -371,6 +378,7 @@ impl Main {
         self.fetch_missing();
         self.register();
         self.show_autostart();
+        self.begin_updates();
         match Order::from_arguments() {
             Order::Show if std::env::args().any(|arg| arg == "--hidden") => {}
             order => self.obey(order),
@@ -663,6 +671,10 @@ impl Main {
         self.overlay.set_is_listening(phase == Phase::Listening);
         self.overlay.set_is_writing(phase == Phase::Writing);
         self.tray.set_is_listening(phase == Phase::Listening);
+        self.show_update();
+        if phase == Phase::Idle {
+            self.install_ready_update();
+        }
         self.show_welcome();
     }
 
@@ -1131,7 +1143,7 @@ impl Main {
         if notice == Notice::ShortcutTaken {
             return self.notice_timer.stop();
         }
-        if !matches!(notice, Notice::Copied | Notice::NoMicrophone | Notice::DownloadFailed) {
+        if !matches!(notice, Notice::Copied | Notice::NoMicrophone | Notice::DownloadFailed | Notice::UpdateFailed) {
             self.overlay.set_notice(notice);
             self.show_overlay();
         }

@@ -432,3 +432,24 @@ msgstr "Loquara nie pisze w polu hasła."
 
 msgid "Paste the last note"
 msgstr "Wklej ostatnią notatkę"
+
+msgid "Check for updates"
+msgstr "Sprawdzaj aktualizacje"
+
+msgid "Asks GitHub once a day for the newest version number. Nothing about you is sent."
+msgstr "Raz dziennie pyta GitHuba tylko o numer najnowszej wersji. Nic o tobie nie jest wysyłane."
+
+msgid "Version {} is ready"
+msgstr "Wersja {} jest gotowa"
+
+msgid "Update"
+msgstr "Aktualizuj"
+
+msgid "Updating to {}..."
+msgstr "Aktualizowanie do {}..."
+
+msgid "Because this app is not signed by Apple, macOS may ask again for microphone and typing access after the update."
+msgstr "Aplikacja nie jest podpisana przez Apple, więc po aktualizacji macOS może ponownie poprosić o dostęp do mikrofonu i pisania."
+
+msgid "Could not update. The download page is open."
+msgstr "Nie udało się zaktualizować. Otwarto stronę pobierania."

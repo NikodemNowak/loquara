@@ -27,6 +27,8 @@ pub struct Settings {
     pub overlay_screen: Option<String>,
     /// Where the first start goes on. None when it is over, also for whoever had Loquara before there was one.
     pub welcome: Option<Step>,
+    /// Asks GitHub once a day for the newest version number.
+    pub check_updates: bool,
 }
 
 impl Default for Settings {
@@ -40,6 +42,7 @@ impl Default for Settings {
             overlay_place: Place::default(),
             overlay_screen: None,
             welcome: None,
+            check_updates: true,
         }
     }
 }
@@ -314,6 +317,7 @@ mod tests {
             overlay_place: serde_json::from_str(r#"{"x":0.25,"y":0.1}"#).unwrap(),
             overlay_screen: Some("HDMI-1".to_owned()),
             welcome: Some(Step::Shortcut),
+            check_updates: false,
         };
         store.save_settings(&settings).unwrap();
         assert!(!store.is_new());
@@ -327,6 +331,7 @@ mod tests {
             overlay_place: Place::default(),
             overlay_screen: None,
             welcome: None,
+            check_updates: true,
             ..settings
         };
         assert_eq!(store.settings(), old);
