@@ -186,7 +186,11 @@ sleep 6
 
 echo "- begun in the window of Loquara"
 "$loquara"
-sleep 2
+for _ in $(seq 50); do
+    [ "$(xdotool getactivewindow getwindowname 2> /dev/null)" = Loquara ] && break
+    sleep 0.2
+done
+sleep 1
 shortcut
 sleep 1.5
 check "its own window is enough" is_hidden
