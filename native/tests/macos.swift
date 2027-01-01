@@ -115,6 +115,16 @@ case "overlay":
         let bounds = CGRect(dictionaryRepresentation: window[kCGWindowBounds as String] as! CFDictionary)!
         print(Int(bounds.minX), Int(bounds.minY), Int(bounds.width), Int(bounds.height))
     }
+case "window":
+    let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
+    print(all.filter { $0[kCGWindowOwnerName as String] as? String == "loquara" && $0[kCGWindowLayer as String] as? Int == 0 }.count)
+case "focus":
+    // What the program in front tells of the part that gets the keys.
+    let app = AXUIElementCreateApplication(NSWorkspace.shared.frontmostApplication!.processIdentifier)
+    var part: CFTypeRef?, role: CFTypeRef?
+    AXUIElementCopyAttributeValue(app, "AXFocusedUIElement" as CFString, &part)
+    if let part { AXUIElementCopyAttributeValue(part as! AXUIElement, "AXRole" as CFString, &role) }
+    print(role as? String ?? "nothing")
 case "area":
     let screen = NSScreen.screens[0]
     let free = screen.visibleFrame

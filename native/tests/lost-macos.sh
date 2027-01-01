@@ -65,6 +65,7 @@ echo "- nowhere to write"
 for kind in list button; do
     printf 'copied before' | pbcopy
     field $kind
+    echo "  the focus is on: $(hands focus)"
     dictate
     check "a $kind leaves the text in the clipboard" is_ours
     check "a $kind says so" is_shown
@@ -132,7 +133,7 @@ hands shortcut
 sleep 11
 picture failed
 check "the words so far are a note" has_notes $((before + 1))
-check "no window opens" [ "$(cat "$work/text.state")" = key ]
+check "no window opens" [ "$(hands window)" = 0 ]
 end
 
 echo "- the note cannot be saved"
