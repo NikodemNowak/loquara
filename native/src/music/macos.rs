@@ -50,14 +50,17 @@ fn address(property: u32) -> AudioObjectPropertyAddress {
 }
 
 fn get<T: Copy + Default>(object: AudioObjectID, property: u32) -> Option<T> {
+    // Kept until the end, as only its address is passed on.
+    let address = address(property);
     let (mut value, mut size) = (T::default(), size_of::<T>() as u32);
-    let (at, value_at) = (NonNull::from(&address(property)), NonNull::from(&mut value).cast());
+    let (at, value_at) = (NonNull::from(&address), NonNull::from(&mut value).cast());
     let status = unsafe { AudioObjectGetPropertyData(object, at, 0, null(), NonNull::from(&mut size), value_at) };
     (status == 0 && size as usize == size_of::<T>()).then_some(value)
 }
 
 fn set<T>(object: AudioObjectID, property: u32, value: &T) -> bool {
-    let (at, value) = (NonNull::from(&address(property)), NonNull::from(value).cast());
+    let address = address(property);
+    let (at, value) = (NonNull::from(&address), NonNull::from(value).cast());
     unsafe { AudioObjectSetPropertyData(object, at, 0, null(), size_of::<T>() as u32, value) == 0 }
 }
 
