@@ -102,6 +102,17 @@ fn processes(property: u32) -> Option<Vec<Process>> {
         String::from_utf8_lossy(&path).into_owned()
     };
     let own = std::process::id() as i32;
+    for object in list(kAudioHardwarePropertyProcessObjectList)? {
+        let pid = get::<i32>(object, kAudioProcessPropertyPID);
+        let is = |name: &[u8; 4]| get::<u32>(object, u32::from_be_bytes(*name));
+        eprintln!(
+            "TRACE {object} {pid:?} {} any {:?} in {:?} out {:?}",
+            path(pid.unwrap_or(0)),
+            is(b"pir?"),
+            is(b"piri"),
+            is(b"piro")
+        );
+    }
     let active = list(kAudioHardwarePropertyProcessObjectList)?.into_iter().filter_map(|object| {
         let process = get::<i32>(object, kAudioProcessPropertyPID)?;
         let is_active = get::<u32>(object, property).unwrap_or(0) != 0;

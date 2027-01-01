@@ -94,6 +94,7 @@ esac
 
 fail() {
     echo "FAILED: $*"
+    ps -axo pid,etime,comm | grep -i "afplay\|ffmpeg\|loquara" || true
     cat "$work/loquara.log"
     [ ! -f "$data/music.json" ] || cat "$data/music.json"
     exit 1
