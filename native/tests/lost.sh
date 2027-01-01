@@ -2,7 +2,8 @@
 # What becomes of the words and the clipboard under X11 when something goes wrong:
 # tests/lost.sh <rehearsal build> <wav>. Goes through all of it, whatever fails on the way.
 set -u
-export LOQUARA_SOUND=$2 LANG=en_US.UTF-8 XDG_DATA_HOME=$(mktemp -d) WINIT_X11_SCALE_FACTOR=1
+XDG_DATA_HOME=$(mktemp -d)
+export LOQUARA_SOUND=$2 LANG=en_US.UTF-8 XDG_DATA_HOME WINIT_X11_SCALE_FACTOR=1
 loquara=$1
 work=$(mktemp -d)
 notes=$XDG_DATA_HOME/io.loquara.native/notes.jsonl
@@ -29,6 +30,7 @@ end() { kill -9 $app; wait $app 2> /dev/null; }
 shortcut() { xdotool key ctrl+space; }
 dictate() { shortcut; sleep 4; shortcut; sleep 3; }
 escape_twice() { xdotool key Escape; sleep 0.4; xdotool key Escape; }
+# shellcheck disable=SC2120
 field() { # A window to write into; its text ends up in a file.
     zenity --entry "$@" > "$work/inserted" &
     zenity=$!
