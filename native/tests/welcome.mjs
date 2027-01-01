@@ -211,6 +211,10 @@ async function wholeWay(language) {
   asked.length = 0;
   mood = "down";
   const person = new Person(`whole-${language}`, language);
+  if (person.autostarts() && system === "windows") {
+    // The registry is shared with the run before.
+    execFileSync("reg", ["delete", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "/v", "io.loquara.rehearsal", "/f"], { stdio: "ignore" });
+  }
   person.start();
   await person.sees({ step: "Hello" });
   await picture(language, "hello");
