@@ -97,7 +97,9 @@ function Send-Dictation($seconds = 4) { Send-Shortcut; Wait-Events ($seconds * 1
 
 $env:LOQUARA_SOUND = $Sound
 $env:LOCALAPPDATA = Join-Path $env:TEMP ([Guid]::NewGuid())
-[void](New-Item -ItemType Directory $env:LOCALAPPDATA)
+[void](New-Item -ItemType Directory "$env:LOCALAPPDATA\io.loquara.native")
+# Or the first start would come before.
+'{"languages":["en"]}' | Set-Content "$env:LOCALAPPDATA\io.loquara.native\settings.json"
 $notes = "$env:LOCALAPPDATA\io.loquara.native\notes.jsonl"
 $form = New-Object System.Windows.Forms.Form -Property @{ Text = 'Other program'; Width = 700; Height = 300; TopMost = $true }
 $loquara = Start-Process $App --hidden -PassThru

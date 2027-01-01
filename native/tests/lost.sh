@@ -40,6 +40,9 @@ field() { # A window to write into; its text ends up in a file.
 }
 enter() { xdotool key Return; wait $zenity; }
 
+mkdir -p "$XDG_DATA_HOME/io.loquara.native"
+# Or the first start would come before.
+echo '{"languages":["en"]}' > "$XDG_DATA_HOME/io.loquara.native/settings.json"
 openbox &
 begin
 for _ in $(seq 120); do
