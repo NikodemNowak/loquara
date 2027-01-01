@@ -196,12 +196,11 @@ fn receive(address: &str, file: &RemoteFile, packed: &Path, goes_on: &mut impl F
     let mut out = if is_rest { File::options().append(true).open(packed)? } else { File::create(packed)? };
     // One byte too many is enough to notice.
     let mut left = file.gz_bytes + 1 - if is_rest { have } else { 0 };
-    let mut source = response.into_reader();
+    let mut source = response.into_reader().take(left);
     let mut buffer = vec![0; BUFFER];
     let mut broke = "the connection broke".to_owned();
     while left > 0 {
-        let room = BUFFER.min(left as usize);
-        let count = match source.read(&mut buffer[..room]) {
+        let count = match source.read(&mut buffer) {
             Ok(0) => break,
             Ok(count) => count,
             Err(reason) => {
@@ -209,7 +208,7 @@ fn receive(address: &str, file: &RemoteFile, packed: &Path, goes_on: &mut impl F
                 break;
             }
         };
-        out.write_all(&buffer[..count])?;
+        out.write_all(buffer.get(..count).unwrap_or_default())?;
         left -= count as u64;
         if !goes_on() {
             return Err(Problem::Stopped);
@@ -253,8 +252,9 @@ fn unpack_to(file: &RemoteFile, packed: &Path, unpacked: &Path) -> Result<bool, 
         match source.read(&mut buffer) {
             Ok(0) => break,
             Ok(count) => {
-                hasher.update(&buffer[..count]);
-                out.write_all(&buffer[..count])?;
+                let bytes = buffer.get(..count).unwrap_or_default();
+                hasher.update(bytes);
+                out.write_all(bytes)?;
             }
             Err(_) => return Ok(false),
         }

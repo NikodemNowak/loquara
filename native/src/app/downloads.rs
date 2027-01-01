@@ -165,10 +165,11 @@ impl Main {
         };
         let downloads = &mut self.downloads;
         let is_new = downloads.trouble.replace(trouble).is_none();
+        let longest = PATIENCE.last().copied().unwrap_or(60);
         let wait = if trouble == Fetching::Offline {
-            PATIENCE[downloads.failures.min(PATIENCE.len() - 1)]
+            PATIENCE.get(downloads.failures).copied().unwrap_or(longest)
         } else {
-            PATIENCE[PATIENCE.len() - 1]
+            longest
         };
         downloads.failures += 1;
         downloads.pace.forget();

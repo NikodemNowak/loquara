@@ -27,7 +27,7 @@ pub fn likely(tags: &[String], offered: &[Language]) -> Vec<String> {
     let mut codes: Vec<String> = Vec::new();
     for tag in tags {
         let parts: Vec<&str> = tag.split(['-', '_']).collect();
-        let main = match parts[0] {
+        let main = match parts.first().copied().unwrap_or_default() {
             "no" => "nb",
             "ku" => "kmr",
             "iw" => "he",
@@ -68,7 +68,7 @@ impl Pace {
 
     pub fn add(&mut self, now: Instant, left: u64) {
         self.seen.push_back((now, left));
-        while self.seen.len() > 2 && now - self.seen[1].0 > Self::WINDOW {
+        while self.seen.len() > 2 && self.seen.get(1).is_some_and(|&(at, _)| now - at > Self::WINDOW) {
             self.seen.pop_front();
         }
     }

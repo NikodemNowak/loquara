@@ -885,10 +885,11 @@ impl Main {
 
     fn move_light(&mut self, to: LightMove) {
         let Some((index, place)) = Map::of(&self.screens_shown).follow(to.into()) else { return };
+        let Some(screen) = self.screens_shown.get(index) else { return };
         self.settings.overlay_place = place;
         // The same as when somebody drags the overlay itself.
         if self.chosen_screen().is_some() {
-            self.settings.overlay_screen = Some(self.screens_shown[index].id.clone());
+            self.settings.overlay_screen = Some(screen.id.clone());
         }
         self.light_on = index;
         self.show_light();

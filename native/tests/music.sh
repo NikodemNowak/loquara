@@ -43,9 +43,10 @@ pulseaudio | pipewire)
     pactl info
     press() { xdotool key "$1"; }
     play() { paplay --latency-msec=100 "$work/tones.wav" & }
+    output=speakers
     record() {
-        # 1.5 seconds; it takes a moment until the first sound arrives.
-        timeout 10 parec --device=speakers.monitor --latency-msec=20 --format=s16le --rate=48000 --channels=2 |
+        # 1.5 seconds. Without a latency both programs may take two seconds for the first sound.
+        timeout 10 parec --device=$output.monitor --latency-msec=20 --format=s16le --rate=48000 --channels=2 |
             head -c 288000 > "$work/heard.raw"
         ffmpeg -v error -y -f s16le -ar 48000 -ac 2 -i "$work/heard.raw" "$work/heard.wav" < /dev/null
     }
@@ -105,8 +106,13 @@ loudness() {
 }
 # Changes of both tones since `before`, in decibels.
 listen() {
-    record
-    low=$(loudness $LOW) high=$(loudness $HIGH)
+    # On a Mac now and then a recording gets no sound at all, with or without Loquara.
+    for _ in 1 2 3; do
+        record
+        low=$(loudness $LOW) high=$(loudness $HIGH)
+        awk "BEGIN { exit !(${low:--99} < -40) }" || break
+        echo "  heard nothing, once more"
+    done
     if [ "$1" = before ]; then
         low_before=$low high_before=$high
         echo "  before: $low dB and $high dB"
@@ -264,7 +270,7 @@ end
 if [ $system = pulseaudio ] || [ $system = pipewire ]; then
     echo "- leave a call alone"
     cp "$(readlink -f "$(command -v parec)")" "$work/zoom"
-    "$work/zoom" --device=voice.monitor > /dev/null &
+    "$work/zoom" --record --device=voice.monitor > /dev/null &
     call=$!
     sleep 1
     begin "$rehearsal" muffle
