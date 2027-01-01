@@ -2650,7 +2650,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "loquara-core"
 version = "0.3.0"
-source = "git+https://github.com/NikodemNowak/loquara-mobile.git?rev=8cce818f147561c57d3aa0e82f9543d36a9679e3#8cce818f147561c57d3aa0e82f9543d36a9679e3"
+source = "git+https://github.com/NikodemNowak/loquara-mobile.git?rev=87198dc25a2c32f39465fa01709dc2cb469fbe32#87198dc25a2c32f39465fa01709dc2cb469fbe32"
 dependencies = [
  "flate2",
  "libc",
@@ -4895,7 +4895,7 @@ dependencies = [
 [[package]]
 name = "tinyasr"
 version = "0.1.0"
-source = "git+https://github.com/NikodemNowak/loquara-mobile.git?rev=8cce818f147561c57d3aa0e82f9543d36a9679e3#8cce818f147561c57d3aa0e82f9543d36a9679e3"
+source = "git+https://github.com/NikodemNowak/loquara-mobile.git?rev=87198dc25a2c32f39465fa01709dc2cb469fbe32#87198dc25a2c32f39465fa01709dc2cb469fbe32"
 
 [[package]]
 name = "tinystr"
