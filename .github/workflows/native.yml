@@ -87,8 +87,10 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then
             timeout 800 dbus-run-session -- xvfb-run -a -s "-screen 0 1280x960x24" \
               node tests/welcome.mjs target/rehearsal/release/loquara .
+          elif [ "$RUNNER_OS" = Windows ]; then
+            node tests/welcome.mjs target/rehearsal/release/loquara.exe .
           else
-            node tests/welcome.mjs target/rehearsal/release/loquara$([ "$RUNNER_OS" = Windows ] && echo .exe) .
+            node tests/welcome.mjs target/rehearsal/release/loquara .
           fi
 
       - run: cargo build --locked --release
