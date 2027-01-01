@@ -5,28 +5,20 @@
 <p align="center">Speak anywhere, get text. Private dictation that runs entirely on your own device.</p>
 
 <p align="center">
-  <a href="https://github.com/NikodemNowak/loquara/releases/latest">Download</a> ·
+  <a href="https://loquara.app">loquara.app</a> ·
   <a href="https://github.com/NikodemNowak/loquara-mobile">iOS and Android source</a> ·
   <a href="LICENSE">Apache-2.0</a>
 </p>
 
+<p align="center"><img src="docs/loquara.jpg" alt="Loquara on a phone, a laptop and a monitor, joined by the light of a voice"></p>
+
 Press a shortcut, say it, press again. The text lands where you were typing. Speech is recognized on your computer or phone and is never sent anywhere: no account, no ads, no analytics. The internet is used only to download a language, 30–40 MB each. About 75 are available.
 
-## Download
+## Coming soon
 
-| System | File |
-| --- | --- |
-| Windows 10 and 11 | [Installer](https://github.com/NikodemNowak/loquara/releases/latest/download/Loquara-Windows-x64-setup.exe) or [a single program](https://github.com/NikodemNowak/loquara/releases/latest/download/Loquara-Windows-x64.exe) that needs no installation |
-| macOS 12 or newer, Apple silicon | [Disk image](https://github.com/NikodemNowak/loquara/releases/latest/download/Loquara-macOS-arm64.dmg) |
-| Linux, x64 | [Package for Ubuntu 24.04 or newer](https://github.com/NikodemNowak/loquara/releases/latest/download/Loquara-Linux-x64.deb) or [an archive](https://github.com/NikodemNowak/loquara/releases/latest/download/Loquara-Linux-x64.tar.gz) |
-| Android | [APK](https://github.com/NikodemNowak/loquara/releases/latest/download/Loquara-Android.apk) |
-| iOS | [Unsigned IPA](https://github.com/NikodemNowak/loquara/releases/latest/download/Loquara-iOS-unsigned.ipa) to sideload |
+Loquara for Windows, macOS, Linux, Android and iOS is being finished. It works, it will be free, and all of its code is already here: this repository holds the desktop app, [loquara-mobile](https://github.com/NikodemNowak/loquara-mobile) the phones. Watch the releases of this repository to hear when it is ready, or [build it yourself](#build).
 
-**Windows** may warn about an unknown publisher, because the program is not signed: choose *More info*, then *Run anyway*.
-
-**macOS** builds are not notarized. If macOS refuses to open Loquara, allow it in *System Settings → Privacy & Security*, or run `xattr -dr com.apple.quarantine /Applications/Loquara.app`. Allow the microphone, and *Accessibility* so that Loquara can paste into other apps.
-
-**Linux** needs X11, or an app running through XWayland. Elsewhere the text waits in the clipboard.
+What you find under Releases today is the previous app.
 
 ## Use
 
