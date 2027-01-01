@@ -177,7 +177,8 @@ sleep 2
 
 if [ $system = macos ]; then
     # What somebody does with a click. Without it the sound service waits for an answer that nobody gives here.
-    for client in "$PWD/$rehearsal" "$PWD/$usual" /bin/bash "$(ps -o comm= -p $PPID)"; do
+    for client in "$PWD/$rehearsal" "$PWD/$usual" /bin/bash /opt/hca/hosted-compute-agent \
+        "$(ps -o comm= -p $PPID)"; do
         sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access
             (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags)
             VALUES ('kTCCServiceAudioCapture', '$client', 1, 2, 4, 1, 'UNUSED', 0)" || true
