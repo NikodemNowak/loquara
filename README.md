@@ -12,7 +12,7 @@
 
 <p align="center"><img src="docs/loquara.jpg" alt="Loquara on a phone, a laptop and a monitor, joined by the light of a voice"></p>
 
-Press a shortcut, say it, press again. The text lands where you were typing. Speech is recognized on your computer or phone and is never sent anywhere: no account, no ads, no analytics. The internet is used only to download a language, 30–40 MB each. About 75 are available.
+Press a shortcut, say it, press again. The text lands where you were typing. Speech is recognized on your computer or phone and is never sent anywhere: no account, no ads, no analytics. The internet is used to download a language, 30–40 MB each, and once a day the computer app asks GitHub for the newest version number, which you can turn off. About 75 languages are available.
 
 ## Download
 

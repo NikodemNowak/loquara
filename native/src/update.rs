@@ -658,7 +658,13 @@ pub fn apply_from_args() {
     let Some(pid) = rest.get(1).and_then(|s| s.parse::<u32>().ok()) else { return };
     let (Some(src), Some(dst)) = (rest.get(2).map(PathBuf::from), rest.get(3).map(PathBuf::from)) else { return };
 
-    wait_for_exit(pid);
+    if !wait_for_exit(pid) {
+        // A dictation started at the last moment, so the app stayed open: change nothing under it.
+        if kind == "mac" {
+            _ = fs::remove_dir_all(&src);
+        }
+        return;
+    }
 
     let ok = match kind {
         "setup" => {
@@ -820,38 +826,42 @@ fn remove_safe_temp_dir(dir: &Path) {
     });
 }
 
+/// Returns false when the process is still running after the timeout.
 #[cfg(windows)]
-fn wait_for_exit(pid: u32) {
-    use windows_sys::Win32::Foundation::CloseHandle;
+fn wait_for_exit(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
     use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject};
 
     const SYNCHRONIZE: u32 = 0x0010_0000;
     let handle = unsafe { OpenProcess(SYNCHRONIZE, 0, pid) };
     if handle.is_null() {
-        return;
+        return true;
     }
     unsafe {
-        WaitForSingleObject(handle, WAIT_EXIT_TIMEOUT.as_millis() as u32);
+        let waited = WaitForSingleObject(handle, WAIT_EXIT_TIMEOUT.as_millis() as u32);
         CloseHandle(handle);
+        waited == WAIT_OBJECT_0
     }
 }
 
+/// Returns false when the process is still running after the timeout.
 #[cfg(unix)]
-fn wait_for_exit(pid: u32) {
+fn wait_for_exit(pid: u32) -> bool {
     unsafe extern "C" {
         fn kill(pid: i32, sig: i32) -> i32;
     }
-    let Ok(pid) = i32::try_from(pid) else { return };
+    let Ok(pid) = i32::try_from(pid) else { return false };
     if pid <= 0 {
-        return;
+        return false;
     }
     let start = std::time::Instant::now();
     while start.elapsed() < WAIT_EXIT_TIMEOUT {
         if unsafe { kill(pid, 0) } != 0 {
-            return;
+            return true;
         }
         std::thread::sleep(Duration::from_millis(100));
     }
+    false
 }
 
 /// Opens the release page in the user's browser. Only accepts this repository's HTTPS release URLs.

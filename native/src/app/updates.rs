@@ -54,6 +54,7 @@ impl Main {
             self.updates.available = None;
             if let Some(prepared) = self.updates.ready.take() {
                 prepared.cleanup();
+                self.updates.busy = false;
             }
         }
         self.show_update();
