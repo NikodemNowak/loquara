@@ -155,14 +155,18 @@ pub fn muffle(rules: &Rules, _: &mut Volumes, stop: &Stop) -> Option<Muffled> {
     let tap_name = unsafe { muffled.description.UUID() }.UUIDString().to_string();
     muffled.device = combine(&output_name, &CFString::from_str(&tap_name))?;
     eprintln!("TRACE device");
-    let rate = get::<f64>(muffled.device, kAudioDevicePropertyNominalSampleRate)?;
+    let rate = get::<f64>(muffled.device, kAudioDevicePropertyNominalSampleRate);
+    eprintln!("TRACE rate {rate:?}");
+    let rate = rate?;
     muffled.carrier.get_mut().muffler = Muffler::new(rate as u32, 2);
     unsafe {
         let carrier = muffled.carrier.get().cast();
         let callback = NonNull::from(&mut muffled.callback);
-        if AudioDeviceCreateIOProcID(muffled.device, Some(carry), carrier, callback) != 0
-            || AudioDeviceStart(muffled.device, muffled.callback) != 0
-        {
+        let made = AudioDeviceCreateIOProcID(muffled.device, Some(carry), carrier, callback);
+        eprintln!("TRACE callback {made}");
+        let began = AudioDeviceStart(muffled.device, muffled.callback);
+        eprintln!("TRACE start {began}");
+        if made != 0 || began != 0 {
             return None;
         }
     }

@@ -94,7 +94,10 @@ esac
 
 fail() {
     echo "FAILED: $*"
-    ps -axo pid,etime,comm | grep -i "afplay\|ffmpeg\|loquara" || true
+    screencapture -x mac-music-failed.png || true
+    sample $app 1 2> /dev/null | grep -B2 -A45 "music" | head -70 || true
+    sudo log show --last 90s --style compact --predicate 'subsystem == "com.apple.TCC" AND eventMessage CONTAINS "AudioCapture"' | cut -c1-400 | tail -25 || true
+    sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "SELECT service, client, auth_value FROM access WHERE service LIKE '%Audio%' OR service LIKE '%Micro%'" || true
     cat "$work/loquara.log"
     [ ! -f "$data/music.json" ] || cat "$data/music.json"
     exit 1
