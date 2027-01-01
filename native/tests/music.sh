@@ -263,7 +263,7 @@ end
 if [ $system = pulseaudio ] || [ $system = pipewire ]; then
     echo "- leave a call alone"
     cp "$(readlink -f "$(command -v parec)")" "$work/zoom"
-    "$work/zoom" --device=voice.monitor > /dev/null &
+    "$work/zoom" --record --device=voice.monitor > /dev/null &
     call=$!
     sleep 1
     begin "$rehearsal" muffle
