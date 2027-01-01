@@ -136,6 +136,7 @@ fn give_back(file: &Path, was_just_now: bool) {
 }
 
 fn attend(choice: Choice, file: &Path, stop: &Stop) {
+    eprintln!("TRACE attend {choice:?}");
     // It may be over before the one before it was done.
     if stop.came() {
         return;
@@ -145,7 +146,9 @@ fn attend(choice: Choice, file: &Path, stop: &Stop) {
     if file.exists() {
         volumes.recover(system::everything());
     }
-    let Some(mut rules) = Rules::new(system::listeners()) else { return };
+    let who = system::listeners();
+    eprintln!("TRACE listeners {who:?}");
+    let Some(mut rules) = Rules::new(who) else { return };
     if choice == Choice::Pause {
         volumes.paused = system::pause(&rules);
         if !volumes.paused.is_empty() {
@@ -157,6 +160,7 @@ fn attend(choice: Choice, file: &Path, stop: &Stop) {
         // What cannot be paused is lowered.
     }
     let mut muffled = if choice == Choice::Muffle { system::muffle(&rules, &mut volumes, stop) } else { None };
+    eprintln!("TRACE muffled {}, knobs {}", muffled.is_some(), system::knobs(&rules, muffled.as_ref()).len());
     volumes.lower(system::        let now = system::knobs(&rules, None);
         // On a Mac there is none as long as somebody listens, which may be over.
         let may_change = cfg!(target_os = "macos") && now.is_empty();
@@ -166,6 +170,7 @@ s(&rules, muffled.as_ref()), LOWERED, volumes::PACE, stop);
         if let Some(room) = &mut muffled {
             // The headphones may have been pulled out.
             if !room.look(&rules, &mut volumes, stop) {
+                eprintln!("TRACE output gone");
                 muffled = None;
                 volumes.restore();
                 volumes.lower(system::knobs(&rules, None), LOWERED, volumes::PACE, stop);
@@ -179,6 +184,7 @@ s(&rules, muffled.as_ref()), LOWERED, volumes::PACE, stop);
         // By now it may also be a call.
         let Some(newest) = Rules::new(system::listeners()) else { continue };
         rules = newest;
+        eprintln!("TRACE once more");
         if choice == Choice::Muffle && volumes.is_untouched() {
             muffled = system::muffle(&rules, &mut volumes, stop);
         }

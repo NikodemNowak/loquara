@@ -116,6 +116,7 @@ fn combine(output: &CFString, tap: &CFString) -> Option<AudioObjectID> {
 pub fn muffle(rules: &Rules, _: &mut Volumes, stop: &Stop) -> Option<Muffled> {
     let (create, destroy) = functions()?;
     let mut playing = processes(kAudioProcessPropertyIsRunningOutput)?;
+    eprintln!("TRACE playing {:?}", playing.iter().map(|process| (process.object, &process.path)).collect::<Vec<_>>());
     playing.retain(|process| rules.allow(&process.path));
     if playing.is_empty() {
         return None;
@@ -132,7 +133,9 @@ pub fn muffle(rules: &Rules, _: &mut Volumes, stop: &Stop) -> Option<Muffled> {
         description
     };
     let mut tap = 0;
-    if unsafe { create(&*description, &mut tap) } != 0 {
+    let status = unsafe { create(&*description, &mut tap) };
+    eprintln!("TRACE tap {status}");
+    if status != 0 {
         return None;
     }
     let shared = Arc::new(Shared::default());
@@ -151,6 +154,7 @@ pub fn muffle(rules: &Rules, _: &mut Volumes, stop: &Stop) -> Option<Muffled> {
     };
     let tap_name = unsafe { muffled.description.UUID() }.UUIDString().to_string();
     muffled.device = combine(&output_name, &CFString::from_str(&tap_name))?;
+    eprintln!("TRACE device");
     let rate = get::<f64>(muffled.device, kAudioDevicePropertyNominalSampleRate)?;
     muffled.carrier.get_mut().muffler = Muffler::new(rate as u32, 2);
     unsafe {
@@ -162,6 +166,7 @@ pub fn muffle(rules: &Rules, _: &mut Volumes, stop: &Stop) -> Option<Muffled> {
             return None;
         }
     }
+    eprintln!("TRACE started");
     let start = Instant::now();
     while !muffled.shared.has_sound.load(Relaxed) {
         if start.elapsed() > ARRIVAL {
@@ -172,7 +177,10 @@ pub fn muffle(rules: &Rules, _: &mut Volumes, stop: &Stop) -> Option<Muffled> {
             return None;
         }
     }
-    if !muffled.mute(true) {
+    eprintln!("TRACE sound after {:?}", start.elapsed());
+    let is_mute = muffled.mute(true);
+    eprintln!("TRACE mute {is_mute}");
+    if !is_mute {
         return None;
     }
     muffled.shared.dial.is_audible.store(true, Relaxed);

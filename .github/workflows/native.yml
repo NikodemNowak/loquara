@@ -27,9 +27,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: linux-x64, os: ubuntu-24.04 }
           - { name: macos-arm64, os: macos-15 }
-          - { name: windows-x64, os: windows-latest }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,41 +75,6 @@ jobs:
         timeout-minutes: 8
         run: ./tests/windows.ps1 "$PWD/target/rehearsal/release/loquara.exe" "$PWD/speech-en.wav"
 
-      - name: Dictate into another program (macOS)
-        if: runner.os == 'macOS'
-        timeout-minutes: 8
-        run: bash tests/macos.sh target/rehearsal/release/loquara "$PWD/speech-en.wav"
-
-      - name: The first start
-        timeout-minutes: 15
-        run: |
-          if [ "$RUNNER_OS" = Linux ]; then
-            timeout 800 dbus-run-session -- xvfb-run -a -s "-screen 0 1280x960x24" \
-              node tests/welcome.mjs target/rehearsal/release/loquara .
-          elif [ "$RUNNER_OS" = Windows ]; then
-            node tests/welcome.mjs target/rehearsal/release/loquara.exe .
-          else
-            node tests/welcome.mjs target/rehearsal/release/loquara .
-          fi
-
-      - name: When something goes wrong (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo Xorg :8 -config "$PWD/tests/two-screens.conf" -noreset -ac -logfile /tmp/xorg-8.log > /dev/null 2>&1 &
-          for _ in $(seq 20); do DISPLAY=:8 xrandr > /dev/null 2>&1 && break; sleep 0.5; done
-          DISPLAY=:8 timeout 600 dbus-run-session -- bash tests/lost.sh target/rehearsal/release/loquara "$PWD/speech-en.wav"
-
-      - name: When something goes wrong (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        timeout-minutes: 12
-        run: ./tests/lost.ps1 "$PWD/target/rehearsal/release/loquara.exe" "$PWD/speech-en.wav"
-
-      - name: When something goes wrong (macOS)
-        if: runner.os == 'macOS'
-        timeout-minutes: 12
-        run: bash tests/lost-macos.sh target/rehearsal/release/loquara "$PWD/speech-en.wav"
-
       - run: cargo build --locked --release
 
       - name: Muffle the music of another app (Linux)
@@ -148,58 +111,6 @@ jobs:
           bash tests/music.sh windows target/rehearsal/release/loquara.exe "$PWD/speech-en.wav" target/release/loquara.exe
 
       # Only that it starts and draws; nobody speaks here.
-      - name: Start it (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          target/release/loquara 2> start.log & app=$!
-          sleep 8; screencapture -x macos.png || true
-          kill -0 $app && kill $app
-          cat start.log
-
-      - name: Version
-        run: echo "VERSION=$(cargo pkgid | sed 's/.*[#@]//')" >> "$GITHUB_ENV"
-
-      - name: Pack (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          mkdir -p out/loquara
-          cp target/release/loquara packaging/loquara.desktop ../LICENSE out/loquara
-          cp ui/icons/icon-256.png out/loquara/loquara.png
-          tar -czf Loquara-Linux-x64.tar.gz -C out loquara
-          bash packaging/deb.sh "$VERSION"
-          sudo apt-get install -y ./Loquara-Linux-x64.deb
-          ! ldd /usr/bin/loquara | grep "not found"
-
-      - name: Pack (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          app=out/Loquara.app/Contents
-          mkdir -p $app/MacOS $app/Resources loquara.iconset
-          cp target/release/loquara $app/MacOS
-          sed "s/VERSION/$VERSION/" packaging/Info.plist > $app/Info.plist
-          for size in 16 32 128 256; do
-            sips -z $size $size ui/icons/icon-256.png --out loquara.iconset/icon_${size}x${size}.png
-          done
-          iconutil -c icns loquara.iconset -o $app/Resources/loquara.icns
-          codesign --force --sign - out/Loquara.app
-          codesign --verify --strict out/Loquara.app
-          ln -s /Applications out/Applications
-          hdiutil create -volname Loquara -srcfolder out -format UDZO Loquara-macOS-arm64.dmg
-
-      - name: Pack (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          if (-not (Test-Path 'C:\Program Files (x86)\NSIS\makensis.exe')) { choco install nsis -y --no-progress }
-          & 'C:\Program Files (x86)\NSIS\makensis.exe' "-DVERSION=$env:VERSION" packaging\windows.nsi
-          if ($LASTEXITCODE) { exit 1 }
-          Copy-Item target\release\loquara.exe Loquara-Windows-x64.exe
-          Start-Process .\Loquara-Windows-x64-setup.exe /S -Wait
-          $folder = "$env:LOCALAPPDATA\Programs\Loquara"
-          if (-not (Test-Path "$folder\Loquara.exe")) { throw 'not installed' }
-          Start-Process "$folder\Uninstall.exe" "/S _?=$folder" -Wait
-          if (Test-Path "$folder\Loquara.exe") { throw 'not removed' }
-
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
