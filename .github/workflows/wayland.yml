@@ -62,9 +62,10 @@ jobs:
         with:
           name: rehearsal
           path: native
-      - name: A graphics card that shows nothing
+      - name: A graphics card that shows nothing and a keyboard
         run: |
           sudo modprobe vkms
+          sudo modprobe uinput
           sudo udevadm settle
           ls -l /dev/dri
           for card in /sys/class/drm/card?; do echo "$card $(readlink -f "$card")"; done
@@ -75,13 +76,15 @@ jobs:
           COMPOSITOR: ${{ matrix.compositor }}
         run: |
           chmod +x native/target/rehearsal/release/loquara
-          docker run --rm --privileged -v /run/udev:/run/udev:ro -v "$PWD:/work" -w /work/native \
-            -e COMPOSITOR -e AQ_DRM_DEVICES="$CARD" -e LIBSEAT_BACKEND=seatd archlinux:latest bash -c '
+          docker run --rm --privileged --net=host -v /dev:/dev -v /run/udev:/run/udev:ro -v "$PWD:/work" -w /work/native \
+            -e COMPOSITOR -e AQ_DRM_DEVICES="$CARD" -e LIBSEAT_BACKEND=seatd -e YDOTOOL_SOCKET=/tmp/keys archlinux:latest bash -c '
             pacman -Syu --noconfirm --needed hyprland sway xorg-xwayland foot zenity wtype wl-clipboard grim jq dbus \
-              seatd mesa alsa-lib fontconfig libxkbcommon-x11 ttf-dejavu > /dev/null
+              seatd ydotool mesa alsa-lib fontconfig libxkbcommon-x11 ttf-dejavu > /dev/null
             useradd -m person
             chmod 666 /dev/dri/*
             SEATD_VTBOUND=0 seatd -u person &
+            ydotoold --socket-path=/tmp/keys --socket-perm=0666 &
+            sleep 2
             chown -R person /work/native
             su person -c "timeout 600 dbus-run-session -- bash tests/wayland.sh $COMPOSITOR target/rehearsal/release/loquara speech-pl.wav"'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

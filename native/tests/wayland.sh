@@ -41,9 +41,9 @@ close() {
     if [ "$compositor" = hyprland ]; then hyprctl dispatch 'hl.dsp.window.close()'; else swaymsg kill; fi > /dev/null
     sleep 1
 }
-# As somebody at the keyboard.
+# As somebody at the keyboard: Hyprland looks up shortcuts only for keys of a real one.
 shortcut() {
-    if [ "$compositor" = hyprland ]; then wtype -M ctrl -k space -m ctrl; else "$loquara" --toggle; fi
+    if [ "$compositor" = hyprland ]; then ydotool key 29:1 57:1 57:0 29:0; else "$loquara" --toggle; fi
 }
 # With a pause, because a program first has to learn the keys of a new keyboard.
 enter() { wtype -s 500 -k Return -s 500; }
@@ -87,6 +87,8 @@ echo '{"languages":["pl"]}' > "$settings"
 "$loquara" --hidden 2> >(tee loquara-"$compositor".log >&2) &
 app=$!
 wait_for 120 'find "$XDG_DATA_HOME" -name "model.tzf.verified" | grep -q .'
+
+[ "$compositor" != hyprland ] || hyprctl binds -j | jq -c ".[] | {modmask, key, dispatcher, arg}"
 
 echo "- into a program of Wayland"
 printf 'what was there' | wl-copy
@@ -136,7 +138,7 @@ foot -e sleep 100 &
 sleep 2
 shortcut
 sleep 2
-if [ "$compositor" = hyprland ]; then wtype -k Escape; else "$loquara" --discard; fi
+if [ "$compositor" = hyprland ]; then ydotool key 1:1 1:0; else "$loquara" --discard; fi
 sleep 3
 has_notes 3
 
