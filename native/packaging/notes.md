@@ -1,4 +1,10 @@
-Loquara is now a new app: smaller, faster and written in Rust from the window to the speech recognition. Press a shortcut anywhere, speak, press it again, and the text lands where you were typing. Everything happens on your computer. No account, no ads, free.
+Loquara now follows you when you change the language in the middle of a dictation, and it can update itself.
+
+## New
+
+- **Switch languages while you speak.** Choose more than one language in the settings and just talk. A new sentence in another language is noticed on its own. Single foreign words inside a sentence still come out in the language around them.
+- **Updates.** Once a day Loquara asks GitHub for the newest version number. Nothing about you is sent, and nothing is downloaded until you press *Update*. On Linux the button opens this page. You can turn the check off in the settings. Version 0.15 does not have this yet, so download this one yourself.
+- **Older processors** without AVX recognize speech about twice as fast.
 
 ## Install
 
@@ -30,8 +36,8 @@ In Hyprland, Omarchy included, the shortcut works at once. In Sway, bind a key t
 
 ## Good to know
 
-- It does not update itself. New versions appear here; watch the releases to hear of them.
 - The previous app, up to 0.13, is a separate program with its own larger models. You can remove it.
+- After an update macOS may ask for Accessibility again, as the app is not signed by Apple.
 - `SHA256SUMS` lets you check the files.
 
 Something does not work? [Open an issue](https://github.com/NikodemNowak/loquara/issues).

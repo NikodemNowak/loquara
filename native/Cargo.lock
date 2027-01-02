@@ -2663,7 +2663,7 @@ dependencies = [
 
 [[package]]
 name = "loquara-native"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "arboard",
  "block2 0.6.2",

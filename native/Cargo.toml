@@ -1,6 +1,6 @@
 [package]
 name = "loquara-native"
-version = "0.15.0"
+version = "0.16.0"
 description = "Local dictation without a browser inside"
 edition = "2024"
 rust-version = "1.95"
