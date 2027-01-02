@@ -506,7 +506,7 @@ dependencies = [
  "regex",
  "rustc-hash 2.1.5",
  "shlex",
- "syn 3.0.14",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -2650,7 +2650,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "loquara-core"
 version = "0.3.0"
-source = "git+https://github.com/NikodemNowak/loquara-mobile.git?rev=87198dc25a2c32f39465fa01709dc2cb469fbe32#87198dc25a2c32f39465fa01709dc2cb469fbe32"
+source = "git+https://github.com/NikodemNowak/loquara-mobile.git?rev=80f6d2d5307ae69b4c162a858a5143fcd94f9b1b#80f6d2d5307ae69b4c162a858a5143fcd94f9b1b"
 dependencies = [
  "flate2",
  "libc",
@@ -2985,7 +2985,7 @@ dependencies = [
  "proc-macro-crate",
  "proc-macro2",
  "quote",
- "syn 3.0.14",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -4895,7 +4895,7 @@ dependencies = [
 [[package]]
 name = "tinyasr"
 version = "0.1.0"
-source = "git+https://github.com/NikodemNowak/loquara-mobile.git?rev=87198dc25a2c32f39465fa01709dc2cb469fbe32#87198dc25a2c32f39465fa01709dc2cb469fbe32"
+source = "git+https://github.com/NikodemNowak/loquara-mobile.git?rev=80f6d2d5307ae69b4c162a858a5143fcd94f9b1b#80f6d2d5307ae69b4c162a858a5143fcd94f9b1b"
 
 [[package]]
 name = "tinystr"

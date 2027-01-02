@@ -298,3 +298,197 @@ impl Worker {
         });
     }
 }
+
+#[cfg(all(test, feature = "rehearsal"))]
+mod tests {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::sync::mpsc::channel;
+    use std::time::{Duration, Instant};
+
+    use loquara_core::store as packs;
+
+    use super::{Command, Event, Store, join, spawn};
+    use crate::rehearsal;
+
+    struct TempDir(PathBuf);
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn temp_dir(name: &str) -> Result<TempDir, String> {
+        let dir = std::env::temp_dir().join(format!("loquara-native-{name}-{}", std::process::id()));
+        _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        Ok(TempDir(dir))
+    }
+
+    fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
+        fs::create_dir_all(dst).map_err(|e| e.to_string())?;
+        for entry in fs::read_dir(src).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let target = dst.join(entry.file_name());
+            if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
+                copy_tree(&entry.path(), &target)?;
+            } else {
+                fs::copy(entry.path(), &target).map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(())
+    }
+
+    fn write_joined_wav(out: &Path, pause_secs: f32, inputs: &[PathBuf]) -> Result<Duration, String> {
+        let rate = 16_000usize;
+        let pause_bytes = ((pause_secs * rate as f32).round() as usize) * 2;
+        let mut pcm = Vec::new();
+        for (index, path) in inputs.iter().enumerate() {
+            if index > 0 {
+                pcm.resize(pcm.len() + pause_bytes, 0);
+            }
+            let bytes = fs::read(path).map_err(|e| e.to_string())?;
+            pcm.extend_from_slice(bytes.get(44..).ok_or_else(|| format!("short wav: {}", path.display()))?);
+        }
+        let data_len = u32::try_from(pcm.len()).map_err(|_| "wav too large".to_owned())?;
+        let mut wav = Vec::with_capacity(44 + pcm.len());
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36 + data_len).to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&(rate as u32).to_le_bytes());
+        wav.extend_from_slice(&(rate as u32 * 2).to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&data_len.to_le_bytes());
+        wav.extend_from_slice(&pcm);
+        fs::write(out, wav).map_err(|e| e.to_string())?;
+        Ok(Duration::from_secs_f64(pcm.len() as f64 / (rate as f64 * 2.0)))
+    }
+
+    fn run_clip(
+        commands: &std::sync::mpsc::Sender<Command>,
+        events: &std::sync::mpsc::Receiver<(u32, Event)>,
+        number: u32,
+        languages: &[&str],
+        wav: &Path,
+        duration: Duration,
+    ) -> Result<(loquara_core::recognizer::Transcript, String), String> {
+        rehearsal::set_sound(Some(wav.to_owned()));
+        let langs = languages.iter().map(|&code| code.to_owned()).collect();
+        commands.send(Command::Start(number, langs, None)).map_err(|e| e.to_string())?;
+        let deadline = Instant::now() + duration + Duration::from_millis(600);
+        let mut live_words = String::new();
+        while Instant::now() < deadline {
+            let wait = deadline.saturating_duration_since(Instant::now());
+            if let Ok((n, event)) = events.recv_timeout(wait)
+                && n == number
+            {
+                match event {
+                    Event::Heard(update) => {
+                        for phrase in &update.phrases {
+                            live_words = join(&live_words, phrase);
+                        }
+                    }
+                    Event::NoMicrophone(reason) => return Err(format!("no microphone: {reason}")),
+                    Event::Failed(reason, _, _) => return Err(format!("failed: {reason}")),
+                    Event::Finished(transcript, _) => return Ok((transcript, live_words)),
+                    Event::Lost => return Err("microphone lost".to_owned()),
+                }
+            }
+        }
+        commands.send(Command::Finish(number)).map_err(|e| e.to_string())?;
+        let finish_deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let wait = finish_deadline.saturating_duration_since(Instant::now());
+            let (n, event) = events.recv_timeout(wait).map_err(|e| format!("timed out waiting for finish: {e}"))?;
+            if n != number {
+                continue;
+            }
+            match event {
+                Event::Heard(update) => {
+                    for phrase in &update.phrases {
+                        live_words = join(&live_words, phrase);
+                    }
+                }
+                Event::Finished(transcript, _) => {
+                    rehearsal::set_sound(None);
+                    return Ok((transcript, live_words));
+                }
+                Event::Failed(reason, _, _) => return Err(format!("failed: {reason}")),
+                Event::NoMicrophone(reason) => return Err(format!("no microphone: {reason}")),
+                Event::Lost => return Err("microphone lost".to_owned()),
+            }
+        }
+    }
+
+    fn flat(text: &str) -> String {
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    #[ignore = "uses downloaded models and real-time audio playback"]
+    fn switches_languages_through_worker() -> Result<(), String> {
+        let dir = temp_dir("switch")?;
+        let store = Store::open(dir.0.join("store")).map_err(|e| e.to_string())?;
+        let models_dir = store.models();
+        if let Some(existing) = std::env::var_os("LOQUARA_MODELS").map(PathBuf::from)
+            && existing.is_dir()
+        {
+            for pack in ["shared", "pl-cs-sk", "en-es-it-pt", "ar"] {
+                let src = existing.join(pack);
+                if src.is_dir() {
+                    copy_tree(&src, &models_dir.join(pack))?;
+                }
+            }
+        }
+        for pack in ["pl-cs-sk", "en-es-it-pt", "ar"] {
+            packs::download(&models_dir, pack, |_, _| true).map_err(|e| e.to_string())?;
+        }
+        let pl = PathBuf::from(std::env::var("LOQUARA_AUDIO_PL").map_err(|e| e.to_string())?);
+        let en = PathBuf::from(std::env::var("LOQUARA_AUDIO_EN").map_err(|e| e.to_string())?);
+        let ar = PathBuf::from(std::env::var("LOQUARA_AUDIO_AR").map_err(|e| e.to_string())?);
+
+        let (tx, rx) = channel();
+        let commands = spawn(store, move |n, event| {
+            _ = tx.send((n, event));
+        })
+        .map_err(|e| e.to_string())?;
+
+        // pl -> en -> pl
+        let wav_pl_en_pl = dir.0.join("pl-en-pl.wav");
+        let dur1 = write_joined_wav(&wav_pl_en_pl, 1.0, &[pl.clone(), en.clone(), pl])?;
+        let (tr1, live1) = run_clip(&commands, &rx, 1, &["pl", "en"], &wav_pl_en_pl, dur1)?;
+        println!("pl->en->pl ({}): {:?}", tr1.language, tr1.text);
+        assert_eq!(tr1.language, "pl");
+        assert!(!tr1.text.contains("\n\n"), "unexpected blank line: {:?}", tr1.text);
+        let pl_hits: Vec<usize> = tr1.text.match_indices("biura podróży").map(|(i, _)| i).collect();
+        let en_hits: Vec<usize> = tr1.text.match_indices("satellite").map(|(i, _)| i).collect();
+        assert_eq!(pl_hits.len(), 2, "expected two Polish sentences: {:?}", tr1.text);
+        assert_eq!(en_hits.len(), 1, "expected one English sentence: {:?}", tr1.text);
+        let (first_pl, second_pl) = (pl_hits.first(), pl_hits.get(1));
+        let only_en = en_hits.first();
+        assert!(first_pl < only_en && only_en < second_pl, "out of order: {:?}", tr1.text);
+        assert!(flat(&tr1.text).starts_with(&flat(&live1)), "live={live1:?} final={:?}", tr1.text);
+
+        // en -> ar
+        let wav_en_ar = dir.0.join("en-ar.wav");
+        let dur2 = write_joined_wav(&wav_en_ar, 1.0, &[en, ar])?;
+        let (tr2, live2) = run_clip(&commands, &rx, 2, &["en", "ar"], &wav_en_ar, dur2)?;
+        println!("en->ar ({}): {:?}", tr2.language, tr2.text);
+        assert_eq!(tr2.language, "ar");
+        assert!(!tr2.text.contains("\n\n"), "unexpected blank line: {:?}", tr2.text);
+        let en2: Vec<usize> = tr2.text.match_indices("satellite").map(|(i, _)| i).collect();
+        let ar2: Vec<usize> = tr2.text.match_indices("القطار").map(|(i, _)| i).collect();
+        assert_eq!(en2.len(), 1, "expected one English sentence: {:?}", tr2.text);
+        assert_eq!(ar2.len(), 1, "expected one Arabic sentence: {:?}", tr2.text);
+        assert!(en2.first() < ar2.first(), "out of order: {:?}", tr2.text);
+        assert!(flat(&tr2.text).starts_with(&flat(&live2)), "live={live2:?} final={:?}", tr2.text);
+
+        Ok(())
+    }
+}

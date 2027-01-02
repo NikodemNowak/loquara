@@ -249,6 +249,28 @@ cat inserted.txt
 grep -q "najpierw do biura" inserted.txt # Without letters that the terminal may lack.
 end
 
+if [ -n "${3:-}" ]; then
+    echo "- switch languages"
+    LOQUARA_SOUND=$3 "$loquara" --hidden &
+    app=$!
+    zenity --entry > switch-inserted.txt &
+    sleep 3
+    xdotool mousemove 640 413 click 1
+    sleep 1
+    xdotool key ctrl+space
+    sleep 27
+    xdotool key ctrl+space
+    sleep 6
+    xdotool key Return
+    sleep 1
+    cat switch-inserted.txt
+    [ "$(grep -o "najpierw do biura" switch-inserted.txt | wc -l)" = 2 ] || fail "expected two Polish sentences"
+    [ "$(grep -o "satellite" switch-inserted.txt | wc -l)" = 1 ] || fail "expected one English sentence"
+    grep -q "najpierw do biura.*satellite.*najpierw do biura" switch-inserted.txt || fail "sentences out of order"
+    if tail -n 1 "$notes" | grep -q '\\n\\n'; then fail "empty line between switched languages"; fi
+    end
+fi
+
 xrandr | grep -q DUMMY1 || exit 0
 echo "- two screens, twice the pixels"
 xrandr --addmode DUMMY1 1280x800

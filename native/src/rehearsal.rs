@@ -2,14 +2,22 @@
 //! named in `LOQUARA_SOUND`. With `LOQUARA_QUIT` the program ends that many seconds after it began to listen.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{sleep, spawn};
 use std::time::{Duration, Instant};
+
+#[cfg(test)]
+static TEST_SOUND: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
+
+#[cfg(test)]
+pub fn set_sound(path: Option<std::path::PathBuf>) {
+    *TEST_SOUND.lock().unwrap_or_else(PoisonError::into_inner) = path;
+}
 
 /// Tells a test what the window of the first start shows, whenever that changes.
 pub fn report(shown: String) {
     static LAST: Mutex<String> = Mutex::new(String::new());
-    let mut last = LAST.lock().unwrap();
+    let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
     if *last != shown {
         eprintln!("welcome: {shown}");
         *last = shown;
@@ -33,10 +41,16 @@ impl Microphone {
         mut on_sound: impl FnMut(Vec<f32>) + Send + 'static,
         _: impl FnMut(String) + Send + 'static,
     ) -> Result<Self, String> {
+        #[cfg(test)]
+        let path = TEST_SOUND.lock().unwrap_or_else(PoisonError::into_inner).clone().map_or_else(
+            || std::env::var("LOQUARA_SOUND").map(std::path::PathBuf::from).map_err(|e| e.to_string()),
+            Ok,
+        )?;
+        #[cfg(not(test))]
         let path = std::env::var("LOQUARA_SOUND").map_err(|e| e.to_string())?;
         let file = std::fs::read(path).map_err(|e| e.to_string())?;
-        let samples: Vec<f32> =
-            file[44..].chunks_exact(2).map(|s| f32::from(i16::from_le_bytes([s[0], s[1]])) / 32768.0).collect();
+        let (pcm, _) = file.get(44..).unwrap_or_default().as_chunks::<2>();
+        let samples: Vec<f32> = pcm.iter().map(|s| f32::from(i16::from_le_bytes(*s)) / 32_768.0).collect();
         if let Some(seconds) = std::env::var("LOQUARA_QUIT").ok().and_then(|seconds| seconds.parse().ok()) {
             spawn(move || {
                 sleep(Duration::from_secs(seconds));

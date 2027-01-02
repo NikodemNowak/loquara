@@ -60,17 +60,27 @@ jobs:
 
       - name: Fetch a recording to dictate
         run: |
-          audio=https://raw.githubusercontent.com/NikodemNowak/loquara-mobile/c033d221a8a4237c976eb79cf2c3787306dc953c/crates/loquara-core/tests/audio
+          audio=https://raw.githubusercontent.com/NikodemNowak/loquara-mobile/80f6d2d5307ae69b4c162a858a5143fcd94f9b1b/crates/loquara-core/tests/audio
           curl -fsSLo speech-pl.wav "$audio/pl.wav"
           curl -fsSLo speech-en.wav "$audio/en.wav"
+          curl -fsSLo speech-ar.wav "$audio/ar.wav"
+          node tests/join-wav.mjs speech-pl-en-pl.wav 1 speech-pl.wav speech-en.wav speech-pl.wav
           cargo build --locked --release --features rehearsal --config profile.release.lto=false --target-dir target/rehearsal
+
+      - name: Switch languages while speaking
+        timeout-minutes: 10
+        run: |
+          LOQUARA_AUDIO_PL="$PWD/speech-pl.wav" \
+          LOQUARA_AUDIO_EN="$PWD/speech-en.wav" \
+          LOQUARA_AUDIO_AR="$PWD/speech-ar.wav" \
+          cargo test --locked --release --features rehearsal --config profile.release.lto=false --target-dir target/rehearsal switches_languages_through_worker -- --ignored --nocapture
 
       - name: Dictate into another program (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo Xorg :9 -config "$PWD/tests/two-screens.conf" -noreset -ac -logfile /tmp/xorg.log > /dev/null 2>&1 &
           for _ in $(seq 20); do DISPLAY=:9 xrandr > /dev/null 2>&1 && break; sleep 0.5; done
-          DISPLAY=:9 timeout 500 dbus-run-session -- bash tests/linux.sh target/rehearsal/release/loquara "$PWD/speech-pl.wav"
+          DISPLAY=:9 timeout 500 dbus-run-session -- bash tests/linux.sh target/rehearsal/release/loquara "$PWD/speech-pl.wav" "$PWD/speech-pl-en-pl.wav"
 
       - name: Dictate into another program (Windows)
         if: runner.os == 'Windows'
