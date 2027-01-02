@@ -128,6 +128,22 @@ jobs:
 
       - run: cargo build --locked --release
 
+      - name: What it costs (Linux, macOS)
+        if: runner.os != 'Windows'
+        timeout-minutes: 6
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            dbus-run-session -- xvfb-run -a -s "-screen 0 1280x960x24" bash tests/cost.sh target/release/loquara
+          else
+            bash tests/cost.sh target/release/loquara
+          fi
+
+      - name: What it costs (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 6
+        run: ./tests/cost.ps1 "$PWD/target/release/loquara.exe"
+
       - name: Muffle the music of another app (Linux)
         if: runner.os == 'Linux'
         run: |
