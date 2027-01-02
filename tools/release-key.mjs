@@ -3,7 +3,7 @@
 //   node tools/release-key.mjs sign v0.16.0  signs the SHA256SUMS of a release on GitHub
 // The key stays in ~/LoquaraKlucze (or LOQUARA_KEY), locked with a password.
 import { execFileSync } from "node:child_process";
-import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -51,14 +51,36 @@ async function make() {
     console.log(`Key: ${keyFile}\nKeep a copy of this file and the password somewhere safe.`);
 }
 
+/** Every file has to be the one in the list, and made by the release workflow on main. */
+function check(folder, sums) {
+    const files = fs.readdirSync(folder).filter((name) => !name.startsWith("SHA256SUMS"));
+    const listed = new Map();
+    for (const line of sums.toString("utf8").split("\n").filter(Boolean)) {
+        const [, hash, name] = /^([0-9a-f]{64}) [ *](Loquara-[A-Za-z0-9._-]+)$/.exec(line) ?? [];
+        if (!name || listed.has(name)) fail("SHA256SUMS has a line that does not belong there.");
+        listed.set(name, hash);
+    }
+    if (!files.length || files.length !== listed.size) fail("SHA256SUMS lists other files than the release has.");
+    for (const name of files) {
+        const file = path.join(folder, name);
+        const hash = createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+        if (listed.get(name) !== hash) fail(`${name} is not the file in SHA256SUMS.`);
+        const workflow = `${repo}/.github/workflows/release.yml`;
+        execFileSync("gh", ["attestation", "verify", file, "-R", repo, "--signer-workflow", workflow,
+            "--source-ref", "refs/heads/main", "--deny-self-hosted-runners"], { stdio: ["ignore", "ignore", "inherit"] });
+        console.log(`ok  ${hash}  ${name}`);
+    }
+}
+
 async function signRelease(tag) {
     if (!/^v\d+\.\d+\.\d+$/.test(tag ?? "")) fail("Which release? For example: sign v0.16.0");
     if (!fs.existsSync(keyFile)) fail(`No key in ${keyFile}`);
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), "loquara-sign-"));
     try {
-        execFileSync("gh", ["release", "download", tag, "-R", repo, "-p", "SHA256SUMS", "-D", folder]);
+        execFileSync("gh", ["release", "download", tag, "-R", repo, "-D", folder]);
         const sums = fs.readFileSync(path.join(folder, "SHA256SUMS"));
-        console.log(`Loquara ${tag}\n${sums}`);
+        console.log(`Loquara ${tag}`);
+        check(folder, sums);
         const password = await ask("Password of the key: ");
         let key;
         try {
@@ -82,3 +104,5 @@ const [command, tag] = process.argv.slice(2);
 if (command === "new") await make();
 else if (command === "sign") await signRelease(tag);
 else fail("usage: release-key.mjs new | sign <tag>");
+// A terminal can keep the process alive after a question.
+process.exit(0);

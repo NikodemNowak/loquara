@@ -93,6 +93,20 @@ pub fn target() -> Option<Target> {
     })
 }
 
+/// The shortcut grabs the keyboard, and X11 then tells our window that it lost the focus. The window manager knows better.
+pub fn is_ours_in_front() -> bool {
+    if wayland::is_talkative() {
+        return false;
+    }
+    let ask = || -> Result<bool, Box<dyn Error>> {
+        let (x, screen) = RustConnection::connect(None)?;
+        let Some(window) = in_front(&x, root(&x, screen)?)? else { return Ok(false) };
+        let process = numbers(&x, window, b"_NET_WM_PID", AtomEnum::CARDINAL)?;
+        Ok(process.first() == Some(&std::process::id()))
+    };
+    ask().unwrap_or(false)
+}
+
 fn root(x: &RustConnection, screen: usize) -> Result<u32, &'static str> {
     x.setup().roots.get(screen).map(|screen| screen.root).ok_or("no such screen")
 }

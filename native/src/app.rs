@@ -753,10 +753,13 @@ impl Main {
     fn show_overlay(&mut self) {
         // The window itself shows everything already. An overlay that is there anyway may need another size.
         let window = self.app.window();
-        if !self.overlay.window().is_visible()
-            && window.is_visible()
-            && window.with_winit_window(winit::window::Window::has_focus).unwrap_or(false)
-        {
+        let is_in_front = || {
+            let has_focus = window.with_winit_window(winit::window::Window::has_focus).unwrap_or(false);
+            #[cfg(target_os = "linux")]
+            let has_focus = has_focus || platform::is_ours_in_front();
+            has_focus
+        };
+        if !self.overlay.window().is_visible() && window.is_visible() && is_in_front() {
             return;
         }
         self.place_overlay();
