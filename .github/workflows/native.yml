@@ -60,7 +60,7 @@ jobs:
 
       - name: Fetch a recording to dictate
         run: |
-          audio=https://raw.githubusercontent.com/NikodemNowak/loquara-mobile/80f6d2d5307ae69b4c162a858a5143fcd94f9b1b/crates/loquara-core/tests/audio
+          audio=https://raw.githubusercontent.com/NikodemNowak/loquara-mobile/c823104d6d33b279b3fa9295cad58886d6f51a58/crates/loquara-core/tests/audio
           curl -fsSLo speech-pl.wav "$audio/pl.wav"
           curl -fsSLo speech-en.wav "$audio/en.wav"
           curl -fsSLo speech-ar.wav "$audio/ar.wav"
