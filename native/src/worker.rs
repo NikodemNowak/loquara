@@ -20,6 +20,8 @@ use crate::store::{Draft, Store};
 const LAST_WORD: Duration = Duration::from_millis(300);
 /// Loading the model again takes a moment that nobody notices, as it happens while they speak.
 const UNLOAD_AFTER: Duration = Duration::from_secs(120);
+/// The sound of a longer dictation is not kept to be read again: 5 minutes, 19 MB.
+const WORTH_KEEPING: usize = 5 * 60 * 16_000;
 
 pub enum Command {
     /// Every dictation has a number, which also comes with its events.
@@ -31,6 +33,9 @@ pub enum Command {
     /// Gives the text of the one that is held, which has this number from now on.
     Restore(u32),
     Forget,
+    /// Gives the text of the sound after `Event::Foreign` in other languages.
+    ReadAgain(u32, Vec<String>),
+    ForgetSound,
     /// Sound from the microphone with this number.
     Sound(u32, Vec<f32>),
     Lost(u32, String),
@@ -42,6 +47,10 @@ pub enum Event {
     Lost,
     /// The text and the seconds it took to say.
     Finished(Transcript, u32),
+    /// After `Finished`: somebody spoke this language, which was none of theirs, for so many seconds. The sound is kept
+    /// until `Command::ReadAgain` or `Command::ForgetSound`.
+    Foreign(&'static str, u32),
+    ReadAgain(Result<Transcript, String>),
     NoMicrophone(String),
     /// The reason, what had been said until then and for how many seconds.
     Failed(String, String, u32),
@@ -52,6 +61,9 @@ struct Session {
     microphone: Option<Microphone>,
     downsampler: Downsampler,
     stream: Stream,
+    languages: Vec<String>,
+    /// None when it became too long.
+    sound: Option<Vec<f32>>,
     since: Instant,
     /// How long a held one took.
     seconds: Option<u32>,
@@ -92,6 +104,7 @@ impl Session {
         #[cfg(feature = "rehearsal")]
         crate::rehearsal::fail(self.since)?;
         let samples = self.downsampler.push(samples);
+        keep(&mut self.sound, &samples);
         let update = self.stream.push(&samples)?;
         self.pause.hear(update.level, samples.len());
         for phrase in &update.phrases {
@@ -110,6 +123,15 @@ impl Session {
     }
 }
 
+fn keep(sound: &mut Option<Vec<f32>>, samples: &[f32]) {
+    if let Some(kept) = sound {
+        kept.extend_from_slice(samples);
+        if kept.len() > WORTH_KEEPING {
+            *sound = None;
+        }
+    }
+}
+
 pub fn join(words: &str, more: &str) -> String {
     [words, more].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ")
 }
@@ -117,23 +139,26 @@ pub fn join(words: &str, more: &str) -> String {
 struct Worker {
     recognizer: Arc<Mutex<Recognizer>>,
     commands: Sender<Command>,
-    on_event: Box<dyn Fn(u32, Event) + Send>,
+    on_event: Arc<dyn Fn(u32, Event) + Send + Sync>,
     session: Option<Session>,
     held: Option<Session>,
+    /// Waits for an answer whether to read it in another language.
+    foreign: Option<Vec<f32>>,
     store: Store,
     /// Of the newest dictation. Whatever belongs to an older one is ignored.
     number: u32,
 }
 
 /// Starts the thread. It ends with the program.
-pub fn spawn(store: Store, on_event: impl Fn(u32, Event) + Send + 'static) -> io::Result<Sender<Command>> {
+pub fn spawn(store: Store, on_event: impl Fn(u32, Event) + Send + Sync + 'static) -> io::Result<Sender<Command>> {
     let (commands, queue) = channel();
     let mut worker = Worker {
         recognizer: Arc::new(Mutex::new(Recognizer::new(store.models(), 0))),
         commands: commands.clone(),
-        on_event: Box::new(on_event),
+        on_event: Arc::new(on_event),
         session: None,
         held: None,
+        foreign: None,
         store,
         number: 0,
     };
@@ -196,6 +221,11 @@ impl Worker {
                     self.finish(queue);
                 }
                 Command::Forget => self.held = None,
+                Command::ReadAgain(number, languages) => {
+                    is_loaded = true;
+                    self.read_again(number, languages);
+                }
+                Command::ForgetSound => self.foreign = None,
                 Command::Lost(number, reason) if number == self.number => {
                     eprintln!("microphone lost: {reason}");
                     self.tell(Event::Lost);
@@ -229,12 +259,14 @@ impl Worker {
             move |reason| _ = lost.send(Command::Lost(number, reason)),
         )
         .map_err(Event::NoMicrophone)?;
-        let languages: Vec<&str> = languages.iter().map(String::as_str).collect();
+        let codes: Vec<&str> = languages.iter().map(String::as_str).collect();
         Ok(Session {
             downsampler: Downsampler::new(microphone.rate).map_err(Event::NoMicrophone)?,
             microphone: Some(microphone),
-            stream: Stream::start(self.recognizer.clone(), &languages, &[])
+            stream: Stream::start(self.recognizer.clone(), &codes, &[])
                 .map_err(|reason| Event::Failed(reason, String::new(), 0))?,
+            languages: languages.to_vec(),
+            sound: Some(Vec::new()),
             since: Instant::now(),
             seconds: None,
             words: String::new(),
@@ -280,7 +312,7 @@ impl Worker {
         };
         let heard = if session.microphone.is_some() { self.hear_the_end(&mut session, queue) } else { Ok(()) };
         let (said, seconds) = (session.said(), session.seconds());
-        let Session { microphone, mut downsampler, mut stream, .. } = session;
+        let Session { microphone, mut downsampler, mut stream, languages, mut sound, .. } = session;
         drop(microphone);
         let mut rest = Vec::new();
         for command in queue.try_iter() {
@@ -291,10 +323,45 @@ impl Worker {
             }
         }
         rest.extend(downsampler.finish());
+        keep(&mut sound, &rest);
         let result = heard.and_then(|()| stream.push(&rest)).and_then(|_| stream.finish());
-        self.tell(match result {
-            Ok(transcript) => Event::Finished(transcript, seconds),
-            Err(reason) => Event::Failed(reason, said, seconds),
+        match result {
+            Ok(transcript) => self.tell(Event::Finished(transcript, seconds)),
+            Err(reason) => return self.tell(Event::Failed(reason, said, seconds)),
+        }
+        // Nobody waits for this.
+        if self.foreign.is_none()
+            && let Some(sound) = sound
+            && let Some(language) = self.foreign_language(&sound, &languages)
+        {
+            self.foreign = Some(sound);
+            self.tell(Event::Foreign(language, seconds));
+        }
+    }
+
+    fn foreign_language(&self, sound: &[f32], languages: &[String]) -> Option<&'static str> {
+        let languages: Vec<&str> = languages.iter().map(String::as_str).collect();
+        let mut recognizer = self.recognizer.lock().unwrap_or_else(PoisonError::into_inner);
+        let found = recognizer.foreign_language(sound, &languages);
+        found.unwrap_or_else(|reason| {
+            eprintln!("the language was not checked: {reason}");
+            None
+        })
+    }
+
+    /// On a thread, so that the next dictation can begin meanwhile.
+    fn read_again(&mut self, number: u32, languages: Vec<String>) {
+        let Some(sound) = self.foreign.take() else {
+            return (self.on_event)(number, Event::ReadAgain(Err("the sound is gone".to_owned())));
+        };
+        let (recognizer, on_event) = (self.recognizer.clone(), self.on_event.clone());
+        thread::spawn(move || {
+            let languages: Vec<&str> = languages.iter().map(String::as_str).collect();
+            let text = Stream::start(recognizer, &languages, &[]).and_then(|mut stream| {
+                stream.push(&sound)?;
+                stream.finish()
+            });
+            on_event(number, Event::ReadAgain(text));
         });
     }
 }
@@ -306,6 +373,7 @@ mod tests {
     use std::sync::mpsc::channel;
     use std::time::{Duration, Instant};
 
+    use loquara_core::catalogue::packs_for;
     use loquara_core::store as packs;
 
     use super::{Command, Event, Store, join, spawn};
@@ -397,6 +465,7 @@ mod tests {
                     Event::NoMicrophone(reason) => return Err(format!("no microphone: {reason}")),
                     Event::Failed(reason, _, _) => return Err(format!("failed: {reason}")),
                     Event::Finished(transcript, _) => return Ok((transcript, live_words)),
+                    Event::Foreign(..) | Event::ReadAgain(_) => {}
                     Event::Lost => return Err("microphone lost".to_owned()),
                 }
             }
@@ -421,6 +490,7 @@ mod tests {
                 }
                 Event::Failed(reason, _, _) => return Err(format!("failed: {reason}")),
                 Event::NoMicrophone(reason) => return Err(format!("no microphone: {reason}")),
+                Event::Foreign(..) | Event::ReadAgain(_) => {}
                 Event::Lost => return Err("microphone lost".to_owned()),
             }
         }
@@ -489,6 +559,37 @@ mod tests {
         assert!(en2.first() < ar2.first(), "out of order: {:?}", tr2.text);
         assert!(flat(&tr2.text).starts_with(&flat(&live2)), "live={live2:?} final={:?}", tr2.text);
 
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "uses downloaded models and real-time audio playback"]
+    fn reads_a_language_that_nobody_chose_again() -> Result<(), String> {
+        let dir = temp_dir("foreign")?;
+        let store = Store::open(dir.0.join("store")).map_err(|e| e.to_string())?;
+        let models = store.models();
+        let pack = |code| packs_for(code).first().map(|pack| pack.key).ok_or("no pack");
+        packs::download(&models, pack("pl")?, |_, _| true).map_err(|e| e.to_string())?;
+        let de = PathBuf::from(std::env::var("LOQUARA_AUDIO_DE").map_err(|e| e.to_string())?);
+        let wav = dir.0.join("de.wav");
+        let duration = write_joined_wav(&wav, 0.0, &[de])?;
+        let (tx, rx) = channel();
+        let commands = spawn(store, move |n, event| _ = tx.send((n, event))).map_err(|e| e.to_string())?;
+        let (before, _) = run_clip(&commands, &rx, 1, &["pl"], &wav, duration)?;
+        let asked = rx.recv_timeout(Duration::from_secs(10)).map_err(|e| e.to_string())?;
+        assert!(matches!(asked, (1, Event::Foreign("de", _))), "it does not ask");
+        packs::download(&models, pack("de")?, |_, _| true).map_err(|e| e.to_string())?;
+        commands.send(Command::ReadAgain(1, vec!["de".to_owned(), "pl".to_owned()])).map_err(|e| e.to_string())?;
+        let Ok((1, Event::ReadAgain(after))) = rx.recv_timeout(Duration::from_secs(60)) else {
+            return Err("nothing was read again".to_owned());
+        };
+        let after = after?;
+        println!("{:?} -> {:?}", before.text, after.text);
+        assert_eq!(after.language, "de");
+        assert_ne!(after.text, before.text);
+        // The sound is gone now.
+        commands.send(Command::ReadAgain(1, vec!["de".to_owned()])).map_err(|e| e.to_string())?;
+        assert!(matches!(rx.recv_timeout(Duration::from_secs(10)), Ok((1, Event::ReadAgain(Err(_))))));
         Ok(())
     }
 }

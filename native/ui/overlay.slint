@@ -2,6 +2,50 @@ import { Theme, Label, TextButton } from "theme.slint";
 
 export enum Notice { none, copied, clipboard, shortcut-taken, no-microphone, no-speech, failed, download-failed, interrupted, not-saved, password, update-failed }
 
+// Somebody spoke a language they never chose.
+export enum OfferStep { none, asks, fetching, reading, done }
+
+component SmallButton inherits TextButton {
+    height: 28px;
+    border-radius: 14px;
+    font-size: 13px;
+}
+
+/// What happened, and two answers.
+component OfferRow inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> quiet;
+    in property <string> strong;
+    callback quiet-clicked;
+    callback strong-clicked;
+    width: self.preferred-width;
+    height: 100%;
+    padding-left: 18px;
+    padding-right: 8px;
+    spacing: 6px;
+    Label {
+        text: root.text;
+        font-size: 13px;
+        vertical-alignment: center;
+    }
+    VerticalLayout {
+        alignment: center;
+        SmallButton {
+            text: root.quiet;
+            is-quiet: true;
+            clicked => { root.quiet-clicked(); }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        SmallButton {
+            text: root.strong;
+            is-strong: true;
+            clicked => { root.strong-clicked(); }
+        }
+    }
+}
+
 component RoundButton inherits Rectangle {
     in property <string> label;
     in property <string> commands;
@@ -54,11 +98,16 @@ export component Overlay inherits Window {
     // Told here when nobody sees the main window.
     in property <Notice> notice;
     in property <string> paste-keys;
+    in property <OfferStep> offer;
+    in property <string> offer-language;
+    // Megabytes to download, 0 when it is there already.
+    in property <int> offer-size;
+    in property <int> offer-percent;
     out property <bool> is-dark: Theme.is-dark;
 
     // The size it should have. Words that have to be read may need more than the wave.
     out property <length> box-width: max(is-small ? 148px : 300px,
-        can-restore ? discarded.preferred-width : notice != Notice.none ? message.preferred-width + 36px
+        can-restore ? discarded.preferred-width : shows-offer ? offer-width : notice != Notice.none ? message.preferred-width + 36px
             // With room for the buttons.
             : asks && is-small ? question.preferred-width + 80px : shows-silence ? silence.preferred-width + 36px
             : has-clock-beside ? 184px : 0px);
@@ -69,7 +118,10 @@ export component Overlay inherits Window {
     out property <length> wave-inset: !is-over ? 0px : is-small ? 34px : 48px;
     animate wave-inset { duration: 120ms; }
 
-    property <bool> shows-wave: notice == Notice.none && !can-restore;
+    out property <bool> shows-offer: offer != OfferStep.none && notice == Notice.none && !can-restore && !is-listening && !is-writing;
+    property <length> offer-width: offer == OfferStep.asks ? asked.preferred-width : offer == OfferStep.done ? added.preferred-width
+        : offer == OfferStep.fetching ? fetched.preferred-width : reading.preferred-width + 36px;
+    property <bool> shows-wave: notice == Notice.none && !can-restore && !shows-offer;
     property <bool> is-over: is-listening && (body.has-hover || discard.has-hover || finish.has-hover);
     property <string> hint: !is-over ? "" : discard.has-hover ? discard.label : finish.has-hover ? finish.label : "";
     property <bool> shows-question: asks && shows-wave && hint == "";
@@ -79,6 +131,10 @@ export component Overlay inherits Window {
     callback finished;
     callback discarded-it;
     callback restored;
+    callback accepted;
+    callback declined;
+    callback pasted;
+    callback copied;
     // The pointer went down on the body at this point, moved and went up.
     callback grabbed(length, length);
     callback dragged;
@@ -210,7 +266,8 @@ export component Overlay inherits Window {
             : root.notice == Notice.failed ? @tr("That did not work. Try again.")
             : root.notice == Notice.interrupted ? @tr("Interrupted. The words so far are in your notes.")
             : root.notice == Notice.not-saved ? @tr("Not saved, the disk may be full. The text is in the clipboard.")
-            : root.notice == Notice.password ? @tr("Nothing is written into a password field.") : "";
+            : root.notice == Notice.password ? @tr("Nothing is written into a password field.")
+            : root.notice == Notice.download-failed ? @tr("The language could not be downloaded yet. Loquara tries again.") : "";
         color: Theme.ink;
         font-size: 13px;
         font-weight: 500;
@@ -231,15 +288,80 @@ export component Overlay inherits Window {
         }
         VerticalLayout {
             alignment: center;
-            TextButton {
-                height: 28px;
-                border-radius: 14px;
-                font-size: 13px;
+            SmallButton {
                 text: @tr("Restore");
                 is-strong: true;
                 clicked => { root.restored(); }
             }
         }
+    }
+
+    asked := OfferRow {
+        x: (root.width - self.width) / 2;
+        visible: root.shows-offer && root.offer == OfferStep.asks;
+        text: @tr("That sounded like {}", root.offer-language);
+        quiet: @tr("Not now");
+        strong: root.offer-size > 0 ? @tr("Add, {} MB", root.offer-size) : @tr("Add");
+        quiet-clicked => { root.declined(); }
+        strong-clicked => { root.accepted(); }
+    }
+    added := OfferRow {
+        x: (root.width - self.width) / 2;
+        visible: root.shows-offer && root.offer == OfferStep.done;
+        text: @tr("Added {}", root.offer-language);
+        quiet: @tr("Copy");
+        strong: @tr("Paste the corrected text");
+        quiet-clicked => { root.copied(); }
+        strong-clicked => { root.pasted(); }
+    }
+    fetched := HorizontalLayout {
+        visible: root.shows-offer && root.offer == OfferStep.fetching;
+        x: (root.width - self.width) / 2;
+        width: self.preferred-width;
+        height: 100%;
+        padding-left: 18px;
+        padding-right: 8px;
+        spacing: 12px;
+        Label {
+            text: @tr("Downloading {}", root.offer-language);
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 90px;
+                height: 4px;
+                border-radius: 2px;
+                background: Theme.pressed;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * root.offer-percent / 100;
+                    border-radius: 2px;
+                    background: Theme.ink;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            SmallButton {
+                text: @tr("Cancel");
+                is-quiet: true;
+                clicked => { root.declined(); }
+            }
+        }
+    }
+    reading := Text {
+        visible: root.shows-offer && root.offer == OfferStep.reading;
+        width: 100%;
+        height: 100%;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: no-wrap;
+        text: @tr("Reading it again");
+        color: Theme.ink;
+        font-size: 13px;
+        font-weight: 500;
     }
 
     discard := RoundButton {

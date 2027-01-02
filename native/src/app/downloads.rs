@@ -106,6 +106,7 @@ impl Main {
             self.downloads.retry.stop();
         }
         self.show_languages();
+        self.go_on_with_offer();
     }
 
     /// Whoever asks for it does not want to wait for the next attempt.
@@ -144,6 +145,7 @@ impl Main {
         // Something comes again.
         (downloads.trouble, downloads.failures) = (None, 0);
         self.show_languages();
+        self.go_on_with_offer();
     }
 
     fn on_fetched(&mut self, pack: &str, result: Result<(), Problem>) {
@@ -178,6 +180,7 @@ impl Main {
             self.tell(Notice::DownloadFailed);
         }
         self.show_languages();
+        self.give_up_offer();
     }
 
     /// A model that cannot be read may have been damaged on the disk.

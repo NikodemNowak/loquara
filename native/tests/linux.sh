@@ -271,6 +271,47 @@ if [ -n "${3:-}" ]; then
     end
 fi
 
+if [ -n "${4:-}" ]; then
+    echo "- a language that nobody chose"
+    echo '{"languages":["pl"]}' > "$settings"
+    LOQUARA_SOUND=$4 "$loquara" --hidden &
+    app=$!
+    zenity --entry > foreign-inserted.txt &
+    sleep 3
+    xdotool mousemove 640 413 click 1
+    sleep 1
+    field=$(xdotool getwindowfocus)
+    xdotool key ctrl+space
+    sleep 8
+    xdotool key ctrl+space
+    sleep 3
+    picture foreign-asks
+    geometry
+    [ "$WIDTH" -gt 320 ] || fail "it does not ask"
+    point $((WIDTH - 50)) 30
+    xdotool click 1
+    sleep 1.5
+    picture foreign-fetching
+    for _ in $(seq 90); do
+        tail -n 1 "$notes" | grep -q Amazonas && break
+        sleep 1
+    done
+    tail -n 1 "$notes" | grep -q Amazonas || fail "the note was not corrected"
+    saved '"languages":\["pl","de"\]'
+    sleep 1
+    picture foreign-done
+    keeps_focus
+    point $((WIDTH - 80)) 30
+    xdotool click 1
+    sleep 2
+    is_gone "after the corrected text"
+    xdotool key Return
+    sleep 1
+    cat foreign-inserted.txt
+    grep -q Amazonas foreign-inserted.txt || fail "the corrected text was not inserted"
+    end
+fi
+
 xrandr | grep -q DUMMY1 || exit 0
 echo "- two screens, twice the pixels"
 xrandr --addmode DUMMY1 1280x800

@@ -1,9 +1,10 @@
-Loquara now follows you when you change the language in the middle of a dictation, and it can update itself.
+Loquara now follows you when you change the language in the middle of a dictation, offers a language you forgot to add, and can update itself.
 
 ## New
 
 - **Switch languages while you speak.** Choose more than one language in the settings and just talk. A new sentence in another language is noticed on its own. Single foreign words inside a sentence still come out in the language around them.
-- **Updates.** Once a day Loquara asks GitHub for the newest version number. Nothing about you is sent, and nothing is downloaded until you press *Update*. On Linux the button opens this page. You can turn the check off in the settings. Version 0.15 does not have this yet, so download this one yourself.
+- **A language you did not add?** When Loquara hears one, it asks whether to add it, downloads it only if you agree and then reads the same words again. Until then the sound stays in memory and is never saved.
+- **Updates.** Loquara installs only files signed with its own key. Once a day Loquara asks GitHub for the newest version number. Nothing about you is sent, and nothing is downloaded until you press *Update*. On Linux the button opens this page. You can turn the check off in the settings. Version 0.15 does not have this yet, so download this one yourself.
 - **Older processors** without AVX recognize speech about twice as fast.
 
 ## Install

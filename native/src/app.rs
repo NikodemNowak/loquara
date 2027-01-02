@@ -18,6 +18,7 @@ use slint::winit_030::{WinitWindowAccessor, winit};
 use slint::{CloseRequestResponse, ComponentHandle, Image, LogicalSize, ModelRc, Timer, TimerMode, VecModel};
 
 use self::downloads::Downloads;
+use self::offer::Offers;
 use self::updates::Updates;
 use self::welcome::Welcome;
 use crate::discard::{Answer, Escape};
@@ -34,6 +35,7 @@ use crate::{
 };
 
 mod downloads;
+mod offer;
 mod updates;
 mod welcome;
 
@@ -107,6 +109,7 @@ struct Main {
     wave: Wave,
     drawn: Instant,
     downloads: Downloads,
+    offers: Offers,
     updates: Updates,
     /// Only during the first start.
     welcome: Option<Welcome>,
@@ -270,6 +273,10 @@ impl Main {
         });
         overlay.on_discarded_it(|| later(|main| main.discard(platform::target())));
         overlay.on_restored(|| later(Main::restore));
+        overlay.on_accepted(|| later(Main::accept_offer));
+        overlay.on_declined(|| later(Main::decline_offer));
+        overlay.on_pasted(|| later(|main| main.paste_offer(platform::target())));
+        overlay.on_copied(|| later(Main::copy_offer));
         overlay.on_grabbed(|x, y| later(move |main| main.grab(x, y)));
         overlay.on_dragged(|| later(|main| main.drag(false)));
         overlay.on_dropped(|| later(Main::drop));
@@ -343,6 +350,7 @@ impl Main {
             wave: Wave::default(),
             drawn: Instant::now(),
             downloads: Downloads::default(),
+            offers: Offers::default(),
             updates: Updates::default(),
             welcome: None,
             languages,
@@ -525,6 +533,7 @@ impl Main {
         if ready.is_empty() {
             return self.open();
         }
+        self.make_room();
         // The one before comes back when this one only began by accident.
         self.undo_timer.stop();
         self.number += 1;
@@ -674,11 +683,17 @@ impl Main {
         self.show_update();
         if phase == Phase::Idle {
             self.install_ready_update();
+            self.go_on_with_offer();
         }
         self.show_welcome();
     }
 
     fn on_event(&mut self, number: u32, event: Event) {
+        match event {
+            Event::Foreign(code, seconds) => return self.on_foreign(number, code, seconds),
+            Event::ReadAgain(result) => return self.on_read_again(number, result),
+            _ => {}
+        }
         // Also those of a discarded one.
         if number != self.number || self.phase == Phase::Idle {
             return;
@@ -696,9 +711,10 @@ impl Main {
             }
             // Nobody asked for the text just now, so it does not go into whatever is in front.
             Event::Lost if self.phase == Phase::Listening => self.finish(None),
-            Event::Heard(_) | Event::Lost => {}
+            Event::Heard(_) | Event::Lost | Event::Foreign(..) | Event::ReadAgain(_) => {}
             Event::Finished(transcript, seconds) => {
                 self.set_phase(Phase::Idle);
+                self.offers.note = None;
                 if transcript.text.is_empty() {
                     self.store.draft().remove();
                     self.set_trial(Trial::NothingHeard);
@@ -709,6 +725,7 @@ impl Main {
                         self.forget();
                     }
                     let is_saved = self.save(Note::new(transcript.text.clone(), transcript.language, seconds));
+                    self.offers.note = self.notes.first().map(|note| note.at);
                     if !self.land(&transcript.text) && !self.is_quitting {
                         insert(transcript.text, self.target.take(), is_saved);
                     }
@@ -762,6 +779,10 @@ impl Main {
         if !self.overlay.window().is_visible() && window.is_visible() && is_in_front() {
             return;
         }
+        self.show_overlay_anywhere();
+    }
+
+    fn show_overlay_anywhere(&mut self) {
         self.place_overlay();
         if !self.overlay.window().is_visible() {
             _ = self.overlay.show();
@@ -775,7 +796,7 @@ impl Main {
         if self.phase != Phase::Idle || self.discarded.is_some() {
             return;
         }
-        if self.overlay.get_notice() != Notice::None {
+        if self.overlay.get_notice() != Notice::None || self.overlay.get_shows_offer() {
             return self.place_overlay();
         }
         _ = self.overlay.hide();

@@ -194,12 +194,24 @@ impl Store {
 
     pub fn delete(&self, notes: &mut Vec<Note>, at: u64) -> io::Result<()> {
         notes.retain(|note| note.at != at);
+        self.write(notes)
+    }
+
+    fn write(&self, notes: &[Note]) -> io::Result<()> {
         let mut file = Vec::new();
         for note in notes.iter().rev() {
             serde_json::to_writer(&mut file, note)?;
             file.push(b'\n');
         }
         replace(&self.notes_file(), &file)
+    }
+
+    /// The same words, understood better.
+    pub fn correct(&self, notes: &mut [Note], at: u64, text: String, language: String) -> io::Result<()> {
+        if let Some(note) = notes.iter_mut().find(|note| note.at == at) {
+            (note.text, note.language) = (text, language);
+        }
+        self.write(notes)
     }
 
     fn notes_file(&self) -> PathBuf {
@@ -269,6 +281,10 @@ mod tests {
         store.delete(&mut notes, second).unwrap();
         let left: Vec<String> = store.notes().into_iter().map(|note| note.text).collect();
         assert_eq!(left, ["three", "one"]);
+        let first = notes[1].at;
+        store.correct(&mut notes, first, "eins".to_owned(), "de".to_owned()).unwrap();
+        assert_eq!((&*notes[1].text, &*notes[1].language), ("eins", "de"));
+        assert_eq!(store.notes(), notes);
     }
 
     #[test]

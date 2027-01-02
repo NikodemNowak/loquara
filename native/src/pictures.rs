@@ -14,7 +14,7 @@ use slint::{ComponentHandle, Global, LogicalPosition, ModelRc, PhysicalSize, Vec
 use crate::map::Map;
 use crate::platform::{Area, Screen};
 use crate::wave::Wave;
-use crate::{App, LanguageRow, MicrophoneRow, Notice, Overlay, Palette, Phase};
+use crate::{App, LanguageRow, MicrophoneRow, Notice, OfferStep, Overlay, Palette, Phase};
 
 mod welcome;
 
@@ -301,6 +301,20 @@ fn pictures() {
                 take(what);
             }
             overlay.set_notice(Notice::None);
+            overlay.set_offer_language(if language == "pl" { "niemiecki" } else { "German" }.into());
+            overlay.set_offer_size(35);
+            overlay.set_offer_percent(62);
+            for (what, step) in [
+                ("asks", OfferStep::Asks),
+                ("fetching", OfferStep::Fetching),
+                ("reading", OfferStep::Reading),
+                ("done", OfferStep::Done),
+            ] {
+                overlay.set_offer(step);
+                take(&format!("offer-{what}"));
+                assert!(overlay.get_box_width() < 480.0, "{what} is too wide");
+            }
+            overlay.set_offer(OfferStep::None);
         }
 
         for_app.set_size(PhysicalSize::new((720.0 * scale) as u32, (640.0 * scale) as u32));

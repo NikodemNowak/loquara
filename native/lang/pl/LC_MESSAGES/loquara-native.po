@@ -453,3 +453,36 @@ msgstr "Aplikacja nie jest podpisana przez Apple, więc po aktualizacji macOS mo
 
 msgid "Could not update. The download page is open."
 msgstr "Nie udało się zaktualizować. Otwarto stronę pobierania."
+
+msgid "That sounded like {}"
+msgstr "To brzmiało jak {}"
+
+msgid "Downloading {}"
+msgstr "Pobieram {}"
+
+msgid "Reading it again"
+msgstr "Odczytuję jeszcze raz"
+
+msgid "Added {}"
+msgstr "Dodano {}"
+
+msgid "Not now"
+msgstr "Nie teraz"
+
+msgid "Add, {} MB"
+msgstr "Dodaj, {} MB"
+
+msgid "Add"
+msgstr "Dodaj"
+
+msgid "Paste the corrected text"
+msgstr "Wklej poprawiony tekst"
+
+msgid "The language could not be downloaded yet. Loquara tries again."
+msgstr "Nie udało się jeszcze pobrać języka. Loquara spróbuje ponownie."
+
+msgid "Cancel"
+msgstr "Anuluj"
+
+msgid "Copy"
+msgstr "Kopiuj"
