@@ -1,6 +1,6 @@
 // Serves one fake GitHub release from a local loopback port for update tests:
 // node tests/update-server.mjs <file> <tag> <asset-name>
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 
@@ -13,6 +13,9 @@ if (!file || !tag || !asset) {
 const body = readFileSync(file);
 const hash = createHash("sha256").update(body).digest("hex");
 const sums = `${hash}  ${asset}\n`;
+const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+const signature = sign(null, Buffer.from(`loquara release ${tag}\n${sums}`), privateKey).toString("hex");
+const key = publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("hex");
 const prefix = `/NikodemNowak/loquara/releases/download/${tag}`;
 
 const server = createServer((req, res) => {
@@ -25,6 +28,7 @@ const server = createServer((req, res) => {
             prerelease: false,
             assets: [
                 { name: "SHA256SUMS", browser_download_url: `${base}${prefix}/SHA256SUMS` },
+                { name: "SHA256SUMS.sig", browser_download_url: `${base}${prefix}/SHA256SUMS.sig` },
                 { name: asset, browser_download_url: `${base}${prefix}/${asset}` },
             ],
         });
@@ -33,6 +37,10 @@ const server = createServer((req, res) => {
     } else if (req.url === `${prefix}/SHA256SUMS`) {
         res.writeHead(200, { "Content-Type": "text/plain" });
         res.end(sums);
+    } else if (req.url === `${prefix}/SHA256SUMS.sig`) {
+        res.end(`${signature}\n`);
+    } else if (req.url === "/key") {
+        res.end(key);
     } else if (req.url === `${prefix}/${asset}`) {
         res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": body.length });
         res.end(body);

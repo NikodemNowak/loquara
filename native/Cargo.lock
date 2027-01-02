@@ -2682,6 +2682,7 @@ dependencies = [
  "png",
  "proptest",
  "raw-window-handle",
+ "ring",
  "rubato",
  "serde",
  "serde_json",

@@ -8,6 +8,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use ring::signature::{ED25519, UnparsedPublicKey};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -29,8 +30,12 @@ const ALLOWED_HOSTS: [&str; 3] =
     ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"];
 
 const SUMS_ASSET: &str = "SHA256SUMS";
+const SIGNATURE_ASSET: &str = "SHA256SUMS.sig";
+/// The public half of the key that signs releases, see `tools/release-key.mjs`.
+const RELEASE_KEY: &str = include_str!("../packaging/update-key.txt");
 const MAX_API_BYTES: u64 = 512 * 1024;
 const MAX_SUMS_BYTES: u64 = 64 * 1024;
+const MAX_SIGNATURE_BYTES: u64 = 1024;
 const MAX_ASSET_BYTES: u64 = 200 * 1024 * 1024;
 const MAX_REDIRECTS: usize = 5;
 const API_TIMEOUT: Duration = Duration::from_secs(15);
@@ -151,7 +156,11 @@ pub fn find_app_bundle(exe: &Path) -> Option<PathBuf> {
     name.ends_with(".app").then(|| bundle.to_path_buf())
 }
 
-pub fn detect_action() -> Action {
+/// Without a key nothing can be trusted, so the button only opens the page.
+pub fn detect_action(source: &Source) -> Action {
+    if !source.is_rehearsal() && from_hex::<32>(RELEASE_KEY).is_none() {
+        return Action::OpenPage;
+    }
     let Ok(exe) = std::env::current_exe() else { return Action::OpenPage };
     let exe = fs::canonicalize(&exe).unwrap_or(exe);
     detect_action_for(&exe)
@@ -325,6 +334,7 @@ pub enum UpdateError {
     InvalidResponse(String),
     TooLarge,
     ChecksumMismatch,
+    WrongSignature,
     MissingAsset(&'static str),
     Io(io::Error),
     Launch(String),
@@ -337,6 +347,7 @@ impl fmt::Display for UpdateError {
             Self::InvalidResponse(reason) => write!(f, "invalid release data: {reason}"),
             Self::TooLarge => f.write_str("file exceeds size limit"),
             Self::ChecksumMismatch => f.write_str("checksum verification failed"),
+            Self::WrongSignature => f.write_str("the release is not signed by Loquara"),
             Self::MissingAsset(name) => write!(f, "missing asset: {name}"),
             Self::Io(error) => write!(f, "io error: {error}"),
             Self::Launch(reason) => write!(f, "could not start installer: {reason}"),
@@ -383,6 +394,35 @@ pub fn check(source: &Source, current: Version) -> Result<Option<Available>, Upd
     let sums_url = sums_url.ok_or(UpdateError::MissingAsset(SUMS_ASSET))?;
     let page_url = format!("{TAG_PAGE_PREFIX}{}", release.tag_name);
     Ok(Some(Available { version, tag: release.tag_name, page_url, sums_url, assets }))
+}
+
+fn release_key(source: &Source) -> Result<[u8; 32], UpdateError> {
+    #[cfg(feature = "rehearsal")]
+    if let Some(base) = &source.local_base {
+        let key = ureq::get(&format!("{base}/key")).call().map_err(|e| UpdateError::Network(e.to_string()))?;
+        return from_hex(&key.into_string()?).ok_or(UpdateError::WrongSignature);
+    }
+    let _ = source;
+    from_hex(RELEASE_KEY).ok_or(UpdateError::WrongSignature)
+}
+
+/// The tag is signed too, so that an old release cannot be passed off as a new one.
+fn is_signed(key: &[u8; 32], tag: &str, sums: &[u8], signature: &[u8]) -> bool {
+    let Some(signature) = std::str::from_utf8(signature).ok().and_then(from_hex::<64>) else { return false };
+    let message = [format!("loquara release {tag}\n").as_bytes(), sums].concat();
+    UnparsedPublicKey::new(&ED25519, key).verify(&message, &signature).is_ok()
+}
+
+fn from_hex<const N: usize>(text: &str) -> Option<[u8; N]> {
+    let text = text.trim();
+    if text.len() != 2 * N || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut out = [0; N];
+    for (i, byte) in out.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(text.get(2 * i..2 * i + 2)?, 16).ok()?;
+    }
+    Some(out)
 }
 
 /// Parses a `SHA256SUMS` file and returns the lowercase hex SHA-256 for `expected_name`.
@@ -462,11 +502,16 @@ impl Prepared {
     }
 }
 
-/// Downloads `SHA256SUMS` and the release asset into a private temp folder and verifies its SHA-256.
+/// Downloads the release asset into a private temp folder and verifies its SHA-256 against the signed `SHA256SUMS`.
 pub fn prepare_update(source: &Source, update: &Available, action: &Action) -> Result<Prepared, UpdateError> {
     let asset_name = action.asset_name().ok_or(UpdateError::MissingAsset("installer"))?;
     let asset_url = update.asset_url(asset_name).ok_or(UpdateError::MissingAsset(asset_name))?;
     let sums_bytes = fetch_bytes(&update.sums_url, source, MAX_SUMS_BYTES, API_TIMEOUT, false)?;
+    let signature_url = update.asset_url(SIGNATURE_ASSET).ok_or(UpdateError::MissingAsset(SIGNATURE_ASSET))?;
+    let signature = fetch_bytes(signature_url, source, MAX_SIGNATURE_BYTES, API_TIMEOUT, false)?;
+    if !is_signed(&release_key(source)?, &update.tag, &sums_bytes, &signature) {
+        return Err(UpdateError::WrongSignature);
+    }
     let sums_text = String::from_utf8(sums_bytes).map_err(|e| UpdateError::InvalidResponse(e.to_string()))?;
     let expected_hash = find_checksum(&sums_text, asset_name)
         .ok_or_else(|| UpdateError::InvalidResponse(format!("no checksum for {asset_name}")))?;
@@ -1122,6 +1167,24 @@ mod tests {
         assert_eq!(find_checksum(&sums, "../evil.exe"), None);
         let dup = format!("{hash}  Loquara-Windows-x64-setup.exe\n{other}  Loquara-Windows-x64-setup.exe\n");
         assert_eq!(find_checksum(&dup, "Loquara-Windows-x64-setup.exe"), None);
+    }
+
+    #[test]
+    fn trusts_only_what_was_signed() {
+        use ring::signature::{Ed25519KeyPair, KeyPair};
+        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let pair = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
+        let key = from_hex::<32>(&hex(pair.public_key().as_ref())).unwrap();
+        let sums = b"abc  Loquara-macOS-arm64.dmg\n";
+        let signature = hex(pair.sign(&[b"loquara release v1.2.3\n", &sums[..]].concat()).as_ref()) + "\n";
+        assert!(is_signed(&key, "v1.2.3", sums, signature.as_bytes()));
+        assert!(!is_signed(&key, "v1.2.4", sums, signature.as_bytes()), "another version");
+        assert!(!is_signed(&key, "v1.2.3", b"abd  Loquara-macOS-arm64.dmg\n", signature.as_bytes()), "another file");
+        assert!(!is_signed(&[1; 32], "v1.2.3", sums, signature.as_bytes()), "another key");
+        for bad in ["", "00", &"0".repeat(128), &"zz".repeat(64)] {
+            assert!(!is_signed(&key, "v1.2.3", sums, bad.as_bytes()), "{bad}");
+        }
+        assert!(RELEASE_KEY.trim().is_empty() || from_hex::<32>(RELEASE_KEY).is_some(), "the key in packaging");
     }
 
     #[test]

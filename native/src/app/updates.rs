@@ -22,10 +22,11 @@ pub struct Updates {
 
 impl Default for Updates {
     fn default() -> Self {
+        let source = Source::from_env();
         Self {
             timer: Timer::default(),
-            source: Source::from_env(),
-            action: update::detect_action(),
+            action: update::detect_action(&source),
+            source,
             available: None,
             ready: None,
             checking: false,
