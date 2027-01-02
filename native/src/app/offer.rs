@@ -54,7 +54,9 @@ impl Main {
             return self.end_offer();
         };
         let (_, left) = fetch::bytes(&fetch::missing(&self.store.models(), [*pack]));
-        self.overlay.set_offer_language(name.as_str().into());
+        // Polish writes it with a small letter inside a sentence.
+        let name = if platform::locale().starts_with("pl") { name.to_lowercase() } else { name.clone() };
+        self.overlay.set_offer_language(name.into());
         self.overlay.set_offer_size(left.div_ceil(1_000_000) as i32);
         if self.overlay.get_notice() == Notice::NoSpeech {
             self.clear_notice();
