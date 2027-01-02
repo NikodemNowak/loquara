@@ -33,11 +33,16 @@ fn json(program: &str, arguments: &[&str]) -> Option<Value> {
     serde_json::from_slice(&run(program, arguments)?).ok()
 }
 
+/// Nothing where there is none.
+fn part<'a>(of: &'a Value, name: &str) -> &'a Value {
+    of.get(name).unwrap_or(&Value::Null)
+}
+
 fn focused(node: &Value) -> Option<&Value> {
-    if node["focused"] == true {
+    if part(node, "focused") == true {
         return Some(node);
     }
-    ["nodes", "floating_nodes"].iter().filter_map(|kind| node[kind].as_array()).flatten().find_map(focused)
+    ["nodes", "floating_nodes"].iter().filter_map(|kind| part(node, kind).as_array()).flatten().find_map(focused)
 }
 
 /// The window in front, where the compositor tells.
@@ -51,8 +56,8 @@ pub fn window() -> Option<Window> {
         let tree = json("swaymsg", &["-t", "get_tree", "-r"])?;
         let window = focused(&tree)?.clone();
         // An empty workspace has the focus as well.
-        window["pid"].as_u64()?;
-        let class = window["window_properties"]["class"].as_str().map(str::to_owned);
+        part(&window, "pid").as_u64()?;
+        let class = part(part(&window, "window_properties"), "class").as_str().map(str::to_owned);
         (window, class)
     } else if env::var_os("NIRI_SOCKET").is_some() {
         (json("niri", &["msg", "--json", "focused-window"])?, None)
@@ -60,9 +65,9 @@ pub fn window() -> Option<Window> {
         return None;
     };
     Some(Window {
-        number: window["id"].as_u64()? as usize,
-        process: window["pid"].as_u64().and_then(|process| process.try_into().ok()).unwrap_or(0),
-        app: window["app_id"].as_str().map(str::to_owned).or(class).unwrap_or_default(),
+        number: part(&window, "id").as_u64()? as usize,
+        process: part(&window, "pid").as_u64().and_then(|process| process.try_into().ok()).unwrap_or(0),
+        app: part(&window, "app_id").as_str().map(str::to_owned).or(class).unwrap_or_default(),
     })
 }
 
@@ -78,11 +83,11 @@ pub fn screen() -> Option<String> {
     }
     if env::var_os("SWAYSOCK").is_some() {
         let outputs = json("swaymsg", &["-t", "get_outputs", "-r"])?;
-        let output = outputs.as_array()?.iter().find(|output| output["focused"] == true)?;
-        return output["name"].as_str().map(str::to_owned);
+        let output = outputs.as_array()?.iter().find(|output| part(output, "focused") == true)?;
+        return part(output, "name").as_str().map(str::to_owned);
     }
     if env::var_os("NIRI_SOCKET").is_some() {
-        return json("niri", &["msg", "--json", "focused-output"])?["name"].as_str().map(str::to_owned);
+        return part(&json("niri", &["msg", "--json", "focused-output"])?, "name").as_str().map(str::to_owned);
     }
     None
 }
