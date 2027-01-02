@@ -51,8 +51,18 @@ async function make() {
     console.log(`Key: ${keyFile}\nKeep a copy of this file and the password somewhere safe.`);
 }
 
-/** Every file has to be the one in the list, and made by the release workflow on main. */
-function check(folder, sums) {
+/** The newest commit on main, which has to be the version to sign: an older build must not pass for a new one. */
+function commitOf(tag) {
+    const api = (...args) => execFileSync("gh", ["api", ...args], { encoding: "utf8" }).trim();
+    const commit = api(`repos/${repo}/commits/main`, "-q", ".sha");
+    if (!/^[0-9a-f]{40}$/.test(commit)) fail("Cannot tell the newest commit on main.");
+    const manifest = api(`repos/${repo}/contents/native/Cargo.toml?ref=${commit}`, "-H", "Accept: application/vnd.github.raw");
+    if (`v${/^version = "(.+)"$/m.exec(manifest)?.[1]}` !== tag) fail(`main is not at ${tag}.`);
+    return commit;
+}
+
+/** Every file has to be the one in the list, and made by the release workflow from that commit. */
+function check(folder, sums, commit) {
     const files = fs.readdirSync(folder).filter((name) => !name.startsWith("SHA256SUMS"));
     const listed = new Map();
     for (const line of sums.toString("utf8").split("\n").filter(Boolean)) {
@@ -66,8 +76,11 @@ function check(folder, sums) {
         const hash = createHash("sha256").update(fs.readFileSync(file)).digest("hex");
         if (listed.get(name) !== hash) fail(`${name} is not the file in SHA256SUMS.`);
         const workflow = `${repo}/.github/workflows/release.yml`;
-        execFileSync("gh", ["attestation", "verify", file, "-R", repo, "--signer-workflow", workflow,
-            "--source-ref", "refs/heads/main", "--deny-self-hosted-runners"], { stdio: ["ignore", "ignore", "inherit"] });
+        const proof = execFileSync("gh", ["attestation", "verify", file, "-R", repo, "--signer-workflow", workflow,
+            "--source-ref", "refs/heads/main", "--source-digest", commit, "--deny-self-hosted-runners",
+            "--format", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+        const made = JSON.parse(proof).flatMap((one) => one.verificationResult.statement.subject);
+        if (!made.some((one) => one.name === name && one.digest.sha256 === hash)) fail(`${name} was made under another name.`);
         console.log(`ok  ${hash}  ${name}`);
     }
 }
@@ -80,7 +93,7 @@ async function signRelease(tag) {
         execFileSync("gh", ["release", "download", tag, "-R", repo, "-D", folder]);
         const sums = fs.readFileSync(path.join(folder, "SHA256SUMS"));
         console.log(`Loquara ${tag}`);
-        check(folder, sums);
+        check(folder, sums, commitOf(tag));
         const password = await ask("Password of the key: ");
         let key;
         try {
